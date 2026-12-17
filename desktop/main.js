@@ -90,15 +90,57 @@ async function confirm(message,detail){
   const {response}=await dialog.showMessageBox(win,{type:'question',message,detail,buttons:['取消','确认'],defaultId:0,cancelId:0})
   return response===1
 }
-let updateRequest
+const updates=require('./updates')
+let updateRequest,release,transfer
+async function installUpdate(){
+  if(!app.isPackaged||!release?.available||transfer||updateRequest)return {error:'请先检查更新，或等待当前操作完成。'}
+  const selected=release
+  const controller=new AbortController()
+  transfer=controller
+  const timeout=setTimeout(()=>controller.abort(),30*60*1000)
+  let file
+  try{
+    file=await updates.download(selected,app.getPath('temp'),controller.signal,pct=>{
+      if(!win.isDestroyed())win.webContents.send('update-progress',pct)
+    })
+    clearTimeout(timeout)
+    if(controller.signal.aborted)return {cancel:true}
+    if(!await confirm('安装 PerceptLeap Net v'+selected.latest+'？','已验证发布签名和安装包。请保存工作，更新会退出桌面程序，网络可能暂时断开。请选择原地更新以保留配置。'))return {cancel:true}
+    const run=require('node:util').promisify(require('node:child_process').execFile)
+    if(process.platform==='win32'){
+      await run(path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'),
+        ['-NoProfile','-NonInteractive','-Command',"$ErrorActionPreference='Stop'; Start-Process -FilePath $env:PL_SETUP -Verb RunAs"],
+        {windowsHide:true,env:{...process.env,PL_SETUP:file}})
+      file=null // the Windows installer still needs this executable
+    }else{
+      await run('/usr/bin/pkexec',['/usr/bin/dpkg','--install',file])
+      app.relaunch()
+    }
+    app.quit()
+    return {ok:true}
+  }catch{
+    return {error:controller.signal.aborted?'下载已取消或超时。':file?'安装已取消或失败，请检查系统授权。':'下载或校验失败，安装包未运行。'}
+  }finally{
+    clearTimeout(timeout)
+    if(file)await fs.promises.rm(path.dirname(file),{recursive:true,force:true}).catch(()=>{})
+    transfer=null
+  }
+}
 async function handle(op,value){
+  if(op==='cancelUpdate'){transfer?.abort();return {ok:true}}
+  if(op==='installUpdate')return installUpdate()
   if(op==='checkUpdates'){
-    if(!updateRequest)updateRequest=require('./updates').check(app.getVersion())
-      .catch(()=>({error:'暂时无法访问 GitHub 或读取版本，请稍后重试。'}))
-      .finally(()=>{updateRequest=null})
+    if(transfer)return {error:'正在下载更新。'}
+    if(!updateRequest){
+      release=null
+      updateRequest=updates.check(app.getVersion())
+        .then(r=>{release=r;return r})
+        .catch(()=>({error:'无法获取或验证 GitHub 发布信息，请稍后重试。'}))
+        .finally(()=>{updateRequest=null})
+    }
     return updateRequest
   }
-  if(op==='settings')return {...preferences,version:app.getVersion()}
+  if(op==='settings')return {...preferences,version:app.getVersion(),host:new URL(require('./site').server).hostname}
   if(op==='setting'){
     if(!Object.hasOwn(preferences,value.key)||typeof value.enabled!=='boolean')throw Error('Invalid input')
     const next={...preferences,[value.key]:value.enabled}
@@ -111,7 +153,7 @@ async function handle(op,value){
     await authWindow.clear()
     return {ok:true}
   }
-  if(op==='uninstall')return uninstall()
+  if(op==='uninstall')return transfer?{error:'请先结束更新。'}:uninstall()
   if(op==='copyLogin'){
     const {auth}=await net.status()
     if(!auth)throw Error('Invalid input')
@@ -160,7 +202,7 @@ else app.whenReady().then(()=>{
   tray=new Tray(icon.resize({width:24,height:24}))
   tray.on('click',show)
   app.on('second-instance',show)
-  app.on('before-quit',()=>{quitting=true})
+  app.on('before-quit',()=>{quitting=true;transfer?.abort()})
   win.on('close',e=>{if(!quitting&&app.isPackaged&&preferences.keepTray){e.preventDefault();win.hide()}})
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
   win.webContents.on('will-navigate',e=>e.preventDefault())

@@ -1,25 +1,43 @@
 const test=require('node:test')
 const assert=require('node:assert/strict')
 const {Readable}=require('node:stream')
-const {EventEmitter}=require('node:events')
-const {check,compare}=require('../desktop/updates')
-function reply(body,statusCode=200,type='application/json'){
-  return (url,opts,cb)=>{
-    assert.equal(url,'https://raw.githubusercontent.com/shenmi175/perceptleap-net/main/desktop/package.json')
-    assert.deepEqual(opts.headers,{Accept:'application/json, text/plain'})
-    cb(Object.assign(Readable.from([body]),{statusCode,headers:{'content-type':type}}))
-    return new EventEmitter()
-  }
-}
-test('compare stable versions numerically',()=>{
-  assert.ok(compare('0.4.9','0.4.10'))
-  assert.ok(!compare('0.5.0','0.4.10'))
-  assert.ok(!compare('1.2.3','1.2.3'))
+const {compare,files,verify,download,trusted}=require('../desktop/updates')
+const {validate}=require('../desktop/site')
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
+const {generateKeyPairSync,sign,createHash}=require('node:crypto')
+const {publicKey,privateKey}=generateKeyPairSync('ed25519')
+const content=Buffer.from('test-only')
+const file=files[process.platform]
+const bytes=Buffer.from(JSON.stringify({name:'perceptleap-net',version:'0.5.0',
+  assets:{[file]:{sha256:createHash('sha256').update(content).digest('hex'),size:content.length}}}))
+const signed={payload:bytes.toString('base64'),signature:sign(null,bytes,privateKey).toString('base64')}
+const release=verify(JSON.stringify(signed),'0.4.6',process.platform,publicKey)
+test('allow only newer signed versions',()=>{
+ assert.ok(compare('0.4.9','0.4.10'))
+ assert.equal(verify(JSON.stringify(signed),'0.5.0',process.platform,publicKey).available,false)
+ assert.equal(verify(JSON.stringify(signed),'0.6.0',process.platform,publicKey).available,false)
+ assert.throws(()=>verify(JSON.stringify({...signed,payload:'e30='}),'0.4.6',process.platform,publicKey))
+ assert.throws(()=>verify(JSON.stringify(signed),'0.4.6',process.platform))
 })
-test('check only contacts the fixed public source without client metadata',async()=>{
-  assert.deepEqual(await check('0.4.5',reply('{"name":"perceptleap-net","version":"0.4.6"}',200,'text/plain; charset=utf-8')),{latest:'0.4.6',available:true})
+test('reject foreign download locations',()=>{
+ for(const url of ['http://github.com/shenmi175/perceptleap-net/releases/','https://github.com/other/repo','https://release-assets.githubusercontent.com.evil.org/','https://user@objects.githubusercontent.com/'])assert.equal(trusted(url),false)
+ assert.ok(trusted('https://release-assets.githubusercontent.com/path?test'))
 })
-test('reject redirects, invalid or oversized responses',async()=>{
-  for(const get of [reply('',302),reply('bad'),reply('{"name":"wrong","version":"1.0.0"}'),reply('{"version":"latest"}'),reply(' '.repeat(4100)),reply('{}',200,'text/html')])
-    await assert.rejects(check('0.4.6',get))
+test('download integrity, progress and cleanup',async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'test-pl-'))
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+ const get=chunk=>async()=>Object.assign(Readable.from([chunk]),{headers:{}})
+ for(const chunk of [Buffer.from('bad-only!'),Buffer.from('too long payload'),Buffer.from('bad')]){
+   await assert.rejects(download(release,dir,new AbortController().signal,()=>{},get(chunk)))
+   assert.deepEqual(fs.readdirSync(dir),[])
+ }
+ const progress=[]
+ const output=await download(release,dir,new AbortController().signal,p=>progress.push(p),get(content))
+ assert.deepEqual(fs.readFileSync(output),content)
+ assert.equal(progress.at(-1),100)
+})
+test('accept only deployment hostnames',()=>{
+ assert.throws(()=>validate({network:'https://evil.test',identity:'auth.test'}))
+ assert.throws(()=>validate({network:'vpn.test',identity:'evil.test/path'}))
+ assert.equal(validate({network:'vpn.test',identity:'auth.test'}).server,'https://vpn.test')
 })

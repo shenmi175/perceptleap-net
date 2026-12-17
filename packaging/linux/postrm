@@ -3,3 +3,4 @@ set -e
 case "$1" in
   remove|purge) rm -rf -- /var/lib/perceptleap-net /run/perceptleap-net /var/lib/perceptleap-net-owner; systemctl daemon-reload ;;
 esac
+if [ "$1" = purge ]; then rm -f -- /etc/perceptleap-net/site.json; fi

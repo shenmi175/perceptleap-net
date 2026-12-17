@@ -227,20 +227,47 @@ $('#clearIdentity').onclick=()=>perform('clearIdentity')
 $('#checkUpdates').onclick=async()=>{
  const button=$('#checkUpdates'),result=$('#updateResult')
  button.disabled=true
+ $('#updateActions').hidden=true
  button.textContent='正在检查…'
  try{
    const r=await network.call('checkUpdates')
+   $('#updateActions').hidden=!r.available
    result.textContent=r.error||(r.available?
-     '发现新版 v'+r.latest+'。请向管理员获取为本网络构建的安装包。':
-     '已是最新版本。GitHub 源码版本 v'+r.latest+'。')
+     '发现新版 v'+r.latest+'（'+Math.ceil(r.size/1048576)+' MB）。原地更新将保留配置。':
+     '已是最新版本。GitHub 发布版本 v'+r.latest+'。')
  }catch{result.textContent='检查失败，请稍后重试。'}
  finally{button.disabled=false;button.textContent='检查更新'}
+}
+network.onProgress(pct=>{
+ $('#updateActions progress').value=pct
+ $('#updateResult').textContent=pct===100?'正在校验安装包…':'正在下载更新 '+pct+'%'
+ if(pct===100)$('#cancelUpdate').hidden=true
+})
+$('#cancelUpdate').onclick=()=>network.call('cancelUpdate')
+$('#installUpdate').onclick=async()=>{
+ $('#checkUpdates').disabled=true
+ $('#installUpdate').hidden=true
+ $('#cancelUpdate').hidden=false
+ const bar=$('#updateActions progress')
+ bar.value=0;bar.hidden=false
+ $('#updateResult').textContent='正在连接 GitHub…'
+ try{
+   const r=await network.call('installUpdate')
+   $('#updateResult').textContent=r.error||(r.cancel?'已取消安装。':'已启动安装。')
+ }catch{$('#updateResult').textContent='更新未完成，请重试。'}
+ finally{
+   bar.hidden=true
+   $('#checkUpdates').disabled=false
+   $('#installUpdate').hidden=false
+   $('#cancelUpdate').hidden=true
+ }
 }
 $('#uninstall').onclick=()=>perform('uninstall')
 network.onIdentityClosed(()=>{refresh();setTimeout(refresh,1200)})
 network.onIdentityError(()=>notify('无法加载身份服务，请检查网络或在设置中切换到系统浏览器。'))
 async function initialize(){
  const prefs=await network.call('settings')
+ $('#serverName').textContent=prefs.host
  $('#version').textContent='版本 '+prefs.version
  for(const key of ['externalBrowser','keepTray','autoRefresh','offline']){
    const input=$('#'+key)

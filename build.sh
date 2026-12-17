@@ -1,5 +1,5 @@
 #!/bin/bash
-[ -f "$(dirname "$0")/.configured" ] || { echo "Run python3 configure.py and use .local/ first" >&2; exit 1; }
+[ "${GENERIC:-0}" = 1 ] || [ -f "$(dirname "$0")/.configured" ] || { echo "Run python3 configure.py and use .local/ first" >&2; exit 1; }
 set -euo pipefail
 cd "$(dirname "$0")"
 mkdir -p dist .cache
@@ -16,6 +16,7 @@ while read -r hash file; do
     mkdir -p "$dest/resources/app"
     unzip -qo ".cache/$file" -d "$dest"
     cp desktop/*.{js,html,css,json,png} "$dest/resources/app/"
+    cp desktop/update-public.pem "$dest/resources/app/"
     if [[ "$file" == *win32* ]]; then
         mv "$dest/electron.exe" "$dest/PerceptLeap Net.exe"
         cp tests/windows.ps1 "$dest/Verify.ps1"
@@ -41,12 +42,12 @@ while read -r hash file; do
         install -m755 .cache/linux-engine/{tailscale,tailscaled} "$dest/engine/"
         install -m644 .cache/linux-engine/LICENSE "$dest/engine/"
         install -m755 packaging/linux/{authorize,launch,configure} "$dest/"
-        install -m755 packaging/linux/{postinst,prerm,postrm} "$work/DEBIAN/"
+        install -m755 packaging/linux/{preinst,postinst,prerm,postrm} "$work/DEBIAN/"
         install -Dm644 packaging/linux/perceptleap-net.service "$work/lib/systemd/system/perceptleap-net.service"
         install -Dm644 desktop/icon.png "$work/usr/share/icons/hicolor/256x256/apps/perceptleap-net.png"
         cat > "$work/DEBIAN/control" <<CTRL
 Package: perceptleap-net
-Version: 0.4.6
+Version: 0.5.0
 Architecture: amd64
 Maintainer: PerceptLeap
 Conflicts: tailscale

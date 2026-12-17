@@ -39,6 +39,7 @@ Function .onInit
     ${If} $OldVersion != "0.4.3"
     ${AndIf} $OldVersion != "0.4.4"
     ${AndIf} $OldVersion != "0.4.5"
+    ${AndIf} $OldVersion != "0.4.6"
     ${AndIf} $OldVersion != "${VERSION}"
       Goto conflict
     ${EndIf}
@@ -92,7 +93,7 @@ FunctionEnd
     checkRunning:
       StrCpy $0 1
       ${DisableX64FSRedirection}
-      ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\preflight.ps1"' $0
+      ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\preflight.ps1" -Preserve "$Preserve"' $0
       ${EnableX64FSRedirection}
       ${If} $0 == 10
         MessageBox MB_RETRYCANCEL|MB_ICONINFORMATION "请右键系统托盘图标，退出 PerceptLeap Net 后重试。仅关闭窗口可能仍在后台运行。" IDRETRY checkRunning

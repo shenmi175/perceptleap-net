@@ -18,3 +18,4 @@ local.json
 *.exe
 *.msi
 __pycache__/
+!desktop/update-public.pem

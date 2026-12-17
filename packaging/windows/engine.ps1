@@ -1,4 +1,4 @@
-param([switch]$Remove)
+param([switch]$Remove,[string]$ConfigFile)
 $ErrorActionPreference = 'Stop'
 $marker = 'HKLM:\SOFTWARE\PerceptLeapNet'
 $service = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tailscale'
@@ -6,7 +6,19 @@ $policy = 'HKLM:\SOFTWARE\Policies\Tailscale'
 $state = Join-Path $env:ProgramData 'Tailscale'
 $binary = Join-Path $PSScriptRoot 'tailscaled.exe'
 $image = '"' + $binary + '"'
-$settings = @{LoginURL='https://net.example.com'; InstallUpdates='never'; CheckUpdates='never'}
+$site = Join-Path $PSScriptRoot 'site.json'
+$config = @{network='net.example.com';identity='auth.example.com'}
+if ($Remove) {
+    $config = Get-Content -LiteralPath $site -Raw | ConvertFrom-Json
+} elseif ($config.network -eq ('net.'+'example.com')) {
+    if (!(Test-Path -LiteralPath $ConfigFile -PathType Leaf)) { exit 20 }
+    $config = Get-Content -LiteralPath $ConfigFile -Raw | ConvertFrom-Json
+}
+foreach ($hostName in @($config.network,$config.identity)) {
+    if ($hostName -notmatch '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$' -or $hostName -like '*.example.com') { exit 20 }
+}
+if ($config.network -eq $config.identity) { exit 20 }
+$settings = @{LoginURL=('https://'+$config.network); InstallUpdates='never'; CheckUpdates='never'}
 function Remove-Engine {
     if (Test-Path $service) {
         if ((Get-ItemProperty $service).ImagePath -ne $image) { throw 'Unrelated service' }
@@ -36,6 +48,7 @@ foreach ($path in @($service,$marker,$state,$policy,"$env:ProgramFiles\Tailscale
 foreach ($file in 'tailscaled.exe','tailscale.exe','wintun.dll') {
     if ((Get-AuthenticodeSignature (Join-Path $PSScriptRoot $file)).Status -ne 'Valid') { exit 19 }
 }
+@{network=$config.network;identity=$config.identity} | ConvertTo-Json | Set-Content -LiteralPath $site -Encoding ASCII
 New-Item $marker | Out-Null
 New-ItemProperty $marker -Name Engine -Value $binary | Out-Null
 try {

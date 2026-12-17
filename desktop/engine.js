@@ -3,7 +3,11 @@ const exec=require('node:util').promisify(execFile)
 const fs=require('node:fs/promises')
 const os=require('node:os')
 const path=require('node:path')
-const server='https://net.example.com'
+const {server}=require('./site')
+function registration(url){
+  const prefix=server+'/register/'
+  return typeof url==='string'&&url.startsWith(prefix)&&/^hskey-authreq-[\w-]{24}$/.test(url.slice(prefix.length))?url:''
+}
 function binary(platform){
   return platform==='win32' ? path.win32.join(process.env.ProgramFiles||'C:\\Program Files','PerceptLeap Engine','tailscale.exe') : '/opt/perceptleap-net/engine/tailscale'
 }
@@ -12,7 +16,7 @@ function project(status,prefs){
   if(!ours && !(prefs.LoggedOut && status.BackendState==='NeedsLogin'))
     return {state:'Foreign', peers:[]}
   const url=status.BackendState==='NeedsLogin'?status.AuthURL||'':''
-  const auth=/^https:\/\/net\.example\.com\/register\/hskey-authreq-[\w-]{24}$/.test(url)?url:''
+  const auth=registration(url)
   const node=n=>({name:n.DNSName?.split('.')[0]||n.HostName,ip:n.TailscaleIPs?.[0],online:n.Online,os:({linux:"Linux",windows:"Windows",darwin:"macOS",android:"Android",ios:"iOS"})[n.OS]||n.OS,
     dns:n.DNSName?.replace(/\.$/,'')||'',version:n.Version?.split('-')[0]||'',seen:Date.parse(n.LastSeen)||0,
     route:n.CurAddr?'直连':n.Active&&n.Relay?'中继 · '+n.Relay.toUpperCase():''})
@@ -25,8 +29,9 @@ function loginOutput(proc){
     let output=''
     proc.child.stdout.on('data',chunk=>{
       output+=chunk
-      const match=output.match(/"AuthURL"\s*:\s*"(https:\/\/net\.example\.com\/register\/hskey-authreq-[\w-]{24})"/)
-      if(match)resolve(match[1])
+      for(const match of output.matchAll(/"AuthURL"\s*:\s*"([^"]+)"/g)){
+        if(registration(match[1]))resolve(match[1])
+      }
     })
     proc.then(()=>resolve(''),reject)
   })

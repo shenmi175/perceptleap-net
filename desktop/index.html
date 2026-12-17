@@ -15,7 +15,7 @@
     <button id="account"><i data-icon="shield"></i>账号中心</button>
   </nav>
   <div class="bottom"><button data-page="settings"><i data-icon="settings"></i>设置</button><button data-open="about"><i data-icon="help"></i>使用帮助</button>
-  <div class="host"><i data-icon="server"></i><div>私有网络<small>net.example.com</small></div></div></div>
+  <div class="host"><i data-icon="server"></i><div>私有网络<small id="serverName"></small></div></div></div>
 </aside>
 <main>
 <header><h1>我的网络</h1><button id="refresh" title="刷新设备" aria-label="刷新设备"><i data-icon="refresh"></i></button><button class="primary" data-open="invite"><i data-icon="plus"></i>添加设备</button></header>
@@ -31,7 +31,8 @@
 <div class="preferences"><div><span>应用内登录会话<small>登录和账号中心共用会话。清除后不会断开组网。</small></span><button id="clearIdentity">清除会话</button></div></div>
 <h3>应用管理</h3>
 <div class="preferences"><div><span>PerceptLeap Net <small id="version"></small></span><button id="checkUpdates">检查更新</button></div>
-<p id="updateResult" role="status">仅点击时访问 GitHub 查询源码版本。访问会暴露来源 IP，不发送账号或设备信息。</p>
+<p id="updateResult" role="status">手动检查 GitHub Releases，安装前验证签名和哈希。访问会暴露来源 IP，不发送账号或设备信息。</p>
+<div id="updateActions" hidden><progress max="100" value="0" hidden></progress><button id="installUpdate" class="primary">下载并安装</button><button id="cancelUpdate" hidden>取消下载</button></div>
 <div><span>移除本机客户端</span><button class="danger" id="uninstall">卸载应用</button></div>
 <p>卸载会断开本机连接并移除专用网络服务和本机登录状态。服务器上的设备记录将保留。</p></div>
 </div>

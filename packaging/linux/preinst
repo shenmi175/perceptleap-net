@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+# Preserve the deployment separately from the files managed by dpkg.
+dir=/etc/perceptleap-net
+app=/opt/perceptleap-net/resources/app
+if [ -s "$dir/site.json" ]; then exit 0; fi
+network=net.example.com
+identity=auth.example.com
+if [ -f "$app/engine.js" ] && [ -f "$app/auth.js" ]; then
+    network=$(sed -n "s|^const server='https://\\([a-z0-9.-]*\\)'$|\\1|p" "$app/engine.js")
+    identity=$(sed -n "s|^const accountURL='https://\\([a-z0-9.-]*\\)/if/user/'$|\\1|p" "$app/auth.js")
+fi
+if [ -z "$network" ] || [ -z "$identity" ] || [ "$network" = 'net.'example.com ]; then
+    echo "Provide /etc/perceptleap-net/site.json with network and identity hostnames before installing." >&2
+    exit 1
+fi
+install -d -m755 "$dir"
+tmp=$(mktemp "$dir/site.XXXXXX")
+printf '{"network":"%s","identity":"%s"}\n' "$network" "$identity" > "$tmp"
+chmod 644 "$tmp"
+mv "$tmp" "$dir/site.json"

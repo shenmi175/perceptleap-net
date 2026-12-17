@@ -1,11 +1,13 @@
 $ErrorActionPreference = 'Stop'
+$site = Get-Content -Raw -LiteralPath (Join-Path $env:ProgramFiles 'PerceptLeap Engine\site.json') | ConvertFrom-Json
+$control = 'https://' + $site.network
 $engine = Join-Path $env:ProgramFiles 'PerceptLeap Engine\tailscale.exe'
 if (Test-Path "$env:ProgramFiles\Tailscale\tailscale-ipn.exe") {throw 'Unexpected second GUI'}
 if ((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PerceptLeapNet').InstallLocation -ne $PSScriptRoot) {throw 'Install directory mismatch'}
 if (!(Test-Path $engine)) {throw 'Missing PerceptLeap engine.'}
 if ((Get-Service Tailscale).Status -ne 'Running') {throw 'Start Tailscale service first.'}
 if ((Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\Tailscale").Environment -notcontains "TS_NO_LOGS_NO_SUPPORT=true") {throw "Service logging opt-out missing"}
-if ((Invoke-RestMethod 'https://net.example.com/health').status -ne 'pass') {throw 'Control server not ready'}
+if ((Invoke-RestMethod "$control/health").status -ne 'pass') {throw 'Control server not ready'}
 $p = Start-Process (Join-Path $PSScriptRoot 'PerceptLeap Net.exe') -PassThru
 Start-Sleep 6
 $p.Refresh()
@@ -14,5 +16,5 @@ Write-Host 'Window and HTTPS passed. Sign in with your existing account and conf
 Read-Host 'Press Enter after authorization'
 $prefs = & $engine debug prefs | ConvertFrom-Json
 $status = & $engine status --json | ConvertFrom-Json
-if ($prefs.ControlURL -ne 'https://net.example.com' -or $status.BackendState -ne 'Running') {throw 'Private network is not connected'}
+if ($prefs.ControlURL -ne $control -or $status.BackendState -ne 'Running') {throw 'Private network is not connected'}
 Write-Host 'Connected:' $status.TailscaleIPs[0]

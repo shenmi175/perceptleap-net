@@ -1,10 +1,11 @@
 const path=require('node:path')
-const accountURL='https://auth.example.com/if/user/'
+const {issuer,server}=require('./site')
+const accountURL=issuer+'/if/user/'
 function allowed(url){
   try{
     const u=new URL(url)
     return u.protocol==='https:'&&!u.username&&!u.password&&
-      ['https://auth.example.com','https://net.example.com'].includes(u.origin)
+      [issuer,server].includes(u.origin)
   }catch{return false}
 }
 function identity(parent){

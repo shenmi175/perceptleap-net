@@ -1,11 +1,21 @@
 # PerceptLeap Net
 
-为自建 Headscale 网络提供中文桌面客户端、服务端部署模板和独立管理控制台。支持 Ubuntu 24.04 amd64 和 Windows x64。每个部署者用自己的域名生成客户端，仓库不提供公共组网服务或预配置安装包。
+为自建 Headscale 网络提供中文桌面客户端、服务端部署模板和独立管理控制台。支持 Ubuntu 24.04 amd64 和 Windows x64。每个部署者使用自己的域名。GitHub Releases 提供不含实际站点信息的通用安装包，项目不提供公共组网服务。
 
 - 桌面端支持设备登录、同账号设备列表、地址复制、托盘和手动检查更新。
 - 控制端使用 [Headscale](https://github.com/juanfont/headscale) 和内置 DERP，部署模板关闭公共 DERP 列表。身份服务独立运行，默认对接 [Authentik](https://github.com/goauthentik/authentik)。
 - 管理端使用 [Headscale UI](https://github.com/munmunmiao/headscale-ui)，仅通过管理机 SSH 隧道访问。桌面客户端不需要服务器 SSH 权限。
 - 桌面使用 [Electron](https://github.com/electron/electron) 和 [Tailscale](https://github.com/tailscale/tailscale) 网络引擎。本项目独立维护，与上游产品无官方关联。
+
+## 下载和原地更新
+
+在 [GitHub Releases](https://github.com/shenmi175/perceptleap-net/releases/latest) 获取 Windows x64 或 Ubuntu amd64 安装包。旧版 0.4.6 只能提示版本，需手动安装一次。0.5.0 起在「设置 → 检查更新」中选择「下载并安装」，下载时可取消。客户端验证签名、文件大小和 SHA-256 后请求安装确认及系统授权。
+
+- Windows 用户退出托盘程序，在 0.4.3 至 0.4.6 的原安装目录选择「是，原地更新」。安装器只替换客户端，保留当前网络服务、设备状态及用户数据。更早版本使用不同安装架构，卸载重装会清除组网状态。
+- Ubuntu 用户退出托盘后执行 `sudo apt install ./perceptleap-net_amd64.deb`。升级时网络服务可能短暂中断，设备密钥保留。不要在仅有的远程组网连接上执行升级。
+- 更新会将旧版的控制和身份域名迁移到独立的 site.json，后续升级沿用此文件。网页登录仍受身份服务过期策略约束。无法确认旧配置时请先核对原安装，不要通过卸载来修复登录。
+- 首次使用通用包时，请向自己的管理员获取仅包含 network 和 identity 两个域名的 `site.json`，例如 `{"network":"net.example.com","identity":"auth.example.com"}`。必须替换示例域名，不要添加密码。Windows 将文件放在安装器旁边，安装后配置保存在 Program Files 下的 PerceptLeap Engine 目录。Ubuntu 在安装前执行 `sudo install -Dm644 site.json /etc/perceptleap-net/site.json`。仅使用可信管理员提供的地址。
+- 已配置的私有构建仍可用于首次安装。请勿将其上传到公共仓库。
 
 ## 1. 生成你的配置
 
@@ -69,7 +79,9 @@ Windows 安装器需要管理员权限，使用固定的系统服务目录。检
 
 ## 隐私和更新
 
-设置中的「检查更新」仅在点击时通过 HTTPS 读取此仓库 main 分支的 `desktop/package.json`。GitHub 能看到来源 IP。请求不附带设备名、用户、当前版本、登录凭据或组网信息，不自动下载或执行代码。检查结果只代表上游源码版本。部署者需审阅源码并重新构建自己的安装包。
+只有点击检查或下载时才访问 GitHub Releases。GitHub 能看到来源 IP 和请求的发布文件名。请求不附带用户、设备名、凭据或组网信息。若维护自己的分支，请更换 desktop/updates.js 中的发布源及 desktop/update-public.pem 公钥，并独立管理签名私钥。
+
+维护者从未配置的干净模板执行 `GENERIC=1 ./build.sh`，再运行 `node packaging/sign-release.cjs /path/to/signing.key` 生成 Ed25519 签名清单。核对包中没有实际部署信息后，将两个安装包、update.json 和 SHA256SUMS 作为 v版本号 的同一正式 Release 发布。严禁上传签名私钥。清单签名用于应用内检查，不能替代 Windows Authenticode 或发行版签名。
 
 自建控制面不等于完全无外部流量。证书签发、DNS、依赖下载和系统组件仍可能访问外部服务。请根据自己的运行环境审计网络行为。
 
