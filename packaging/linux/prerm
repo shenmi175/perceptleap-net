@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+case "$1" in
+  remove|deconfigure) systemctl disable --now perceptleap-net.service ;;
+  upgrade) systemctl stop perceptleap-net.service ;;
+esac

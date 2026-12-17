@@ -1,0 +1,17 @@
+#!/bin/sh
+# Restore settings lost when the engine restarts before the first login.
+set -eu
+export TS_NO_LOGS_NO_SUPPORT=true
+for i in $(seq 1 50); do
+    test -S /run/perceptleap-net/engine.sock && break
+    sleep 0.2
+done
+set -- --update-check=false
+if [ -f /var/lib/perceptleap-net-owner ]; then
+    uid=$(cat /var/lib/perceptleap-net-owner)
+    case "$uid" in ''|0|*[!0-9]*) exit 1;; esac
+    if name=$(id -un "$uid"); then
+        set -- "$@" --operator="$name"
+    fi
+fi
+/opt/perceptleap-net/engine/tailscale --socket=/run/perceptleap-net/engine.sock set "$@"

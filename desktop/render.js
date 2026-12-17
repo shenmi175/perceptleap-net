@@ -1,0 +1,260 @@
+const $=s=>document.querySelector(s)
+const paths={
+ settings:'M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
+ network:'M12 4 3 19h18L12 4ZM9 4a3 3 0 1 0 6 0 3 3 0 1 0-6 0M1 19a2 2 0 1 0 4 0 2 2 0 1 0-4 0M19 19a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
+ devices:'M12 17H2V4h17v4M5 21h7M9 17v4M15 10h7v11h-7z',
+ laptop:'M5 16V5h14v11M2 19h20l-2-3H4l-2 3Z',
+ plus:'M12 5v14M5 12h14',shield:'M12 2 3 6v5q0 7 9 11 9-4 9-11V6zM8 12l3 3 5-6',
+ server:'M3 3h18v7H3zM3 14h18v7H3zM7 6h1M7 17h1',
+ refresh:'M20 10a8 8 0 0 0-14-3L3 10m0-6v6h6M4 14a8 8 0 0 0 14 3l3-3m0 6v-6h-6',
+ search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',
+ copy:'M8 8h13v13H8zM4 16H3V3h13v1',
+ help:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 5 2l-2 2v1M12 17v.3',
+ phone:'M6 2h12v20H6zM11 19h2'
+}
+function el(tag,text,cls){
+ const n=document.createElement(tag)
+ if(text!=null)n.textContent=text
+ if(cls)n.className=cls
+ return n
+}
+function icon(key){
+ const i=el('i')
+ i.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[key]+'"/></svg>'
+ return i
+}
+document.querySelectorAll('[data-icon]').forEach(i=>i.replaceWith(icon(i.dataset.icon)))
+function button(text,fn,cls){
+ const b=el('button',text,cls)
+ b.onclick=fn
+ return b
+}
+const modal=$('dialog'),content=$('#content')
+let refreshing=false
+let data={},view='home',busy=false,timer,serial=0
+function notify(text){
+ clearTimeout(timer)
+ if(modal.open){
+   content.querySelector('.feedback')?.remove()
+   content.append(el('div',text,'feedback'))
+ }else{
+   $('#toast').hidden=false
+   $('#toast').textContent=text
+   timer=setTimeout(()=>$('#toast').hidden=true,4500)
+ }
+}
+function copy(text,label=text,cls='ip'){
+ const b=button(label,async e=>{
+   e.stopPropagation()
+   const r=await network.call('copy',text)
+   notify(r.ok?'已复制到剪贴板':r.error)
+ },cls)
+ if(cls==='ip')b.append(icon('copy'))
+ return b
+}
+const labels={Running:'已连接',Stopped:'已断开',Starting:'正在连接',NeedsLogin:'未连接',Foreign:'已有其他网络',NeedsMachineAuth:'等待批准'}
+function draw(){
+ const on=data.state==='Running',self=data.self||{},auth=data.auth
+ const state=$('#state'),toggle=$('#toggle')
+ state.textContent=auth?'等待确认设备':labels[data.state]||'引擎不可用'
+ state.className=auth?'wait':on?'online':''
+ $('#device').textContent=self.name||'本机'
+ $('#system').textContent=(data.account||'此设备')+(self.os?'  ·  '+self.os:'')+(self.version?'  ·  v'+self.version:'')
+ toggle.setAttribute('aria-checked',String(on))
+ toggle.disabled=busy||!['Running','NeedsLogin','Stopped'].includes(data.state)
+ toggle.title=on?'断开连接':'连接网络'
+ const step=$('#step')
+ step.replaceChildren()
+ if(on){
+   step.append(el('span','本机地址'),copy(self.ip))
+   if(self.dns)step.append(copy(self.dns))
+ }else if(auth||data.state==='NeedsLogin'){
+   step.append(el('p','使用已有账号登录并确认本机。'),
+     button(auth?'继续登录':'登录并注册设备',()=>perform('login'),'primary'),
+     button('使用邀请码',()=>openPanel('join'),'link'))
+   if(auth)step.append(button('复制登录链接',()=>perform('copyLogin'),'link'))
+ }else if(!toggle.disabled){
+   step.append(el('p','重新连接即可访问网络设备。'),button('重新连接',()=>toggle.click(),'primary'))
+ }else step.append(el('p',data.error||(data.state==='Foreign'?'请先检查已有的网络账户。':'正在同步连接状态…')))
+ if(view==='home')devices()
+}
+function devices(){
+ const list=$('#list')
+ const query=$('#find').value.trim().toLowerCase(),filter=$('#filter').value
+ const all=data.state==='Running'?data.peers:[]
+ const peers=all.filter(n=>[n.name,n.ip,n.os,n.dns].join(' ').toLowerCase().includes(query)&&
+    (filter==='all'||n.online===(filter==='online'))).sort((a,b)=>Number(b.online)-Number(a.online))
+ $('#count').textContent=peers.length
+ list.replaceChildren()
+ for(const n of peers){
+   const row=el('div',null,'peer grid'),name=el('div',null,'rowname')
+   const glyph=el('div',null,'glyph')
+   glyph.append(icon(/android|ios/i.test(n.os)?'phone':'laptop'))
+   const title=el('div')
+   title.append(el('strong',n.name),el('small',n.os||'未知系统'))
+   name.append(glyph,title)
+   row.append(name,copy(n.ip),el('span',n.online?'在线':'离线','badge'+(n.online?' online':'')),
+     el('small',n.route||'—'))
+   row.onclick=()=>details(n)
+   row.tabIndex=0
+   row.onkeydown=e=>{if(e.currentTarget===e.target&&e.key==='Enter')row.click()}
+   list.append(row)
+ }
+ if(peers.length)return
+ const box=el('div',null,'empty')
+ const disconnected=data.state!=='Running'
+ box.append(icon('devices'),el('strong',all.length?'未找到匹配设备':disconnected?'连接后查看设备':'还没有其他设备'))
+ if(disconnected)box.append(el('p',data.auth?'完成登录并确认设备后自动刷新。':'加入网络后，可查看在线状态和复制 IP。'))
+ else if(!all.length)box.append(button('添加新设备',()=>openPanel('invite'),'link'))
+ list.append(box)
+}
+async function refresh(){
+ if(busy||refreshing)return
+ refreshing=true
+ const id=++serial
+ const next=await network.call('status').catch(()=>({error:'无法读取网络状态'}))
+ refreshing=false
+ if(id!==serial||busy)return
+ if(JSON.stringify(next)!==JSON.stringify(data)){
+   data=next
+   draw()
+ }
+}
+function page(key){
+ view=key
+ const settings=key==='settings'
+ $('#settings').hidden=!settings
+ $('#workspace').hidden=settings
+ document.querySelectorAll('header button').forEach(b=>b.hidden=settings)
+ document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('selected',b.dataset.page===key))
+ if(settings){$('h1').textContent='设置';return}
+ $('h1').textContent='我的网络'
+ $('#find').value='';$('#filter').value=$('#offline').checked?'all':'online'
+ devices()
+}
+async function perform(op,value){
+ if(busy)return
+ busy=true;serial++
+ const buttons=[...document.querySelectorAll('button:not(:disabled):not([data-page]):not(#close)')]
+ buttons.forEach(b=>b.disabled=true)
+ notify(op==='login'?'正在获取登录链接…':'正在处理，请稍候…')
+ const r=await network.call(op,value).catch(()=>({error:'操作失败，请重试。'}))
+ buttons.forEach(b=>b.disabled=false)
+ busy=false
+ content.querySelector('.feedback')?.remove()
+ $('#toast').hidden=true
+ if(r.cancel)return
+ if(op==='uninstall'&&!r.error)return
+ if(r.error){notify(r.error);await refresh();return}
+ if(op==='copyLogin'){notify('已复制登录链接，请在本机浏览器打开，勿转发。');return}
+ modal.close()
+ notify(({clearIdentity:'已清除应用内登录会话',login:'请核对设备信息并确认登录',join:'已加入网络',connect:'已发起连接',disconnect:'已断开'})[op])
+ await refresh()
+}
+function panel(title,tabs=false){
+ $('#title').textContent=title
+ $('#tabs').hidden=!tabs
+ content.replaceChildren()
+ if(!modal.open)modal.showModal()
+}
+function openPanel(key){
+ if(key==='about'){
+   panel('使用帮助')
+   for(const [heading,text] of [
+     ['加入网络','点击「登录并注册设备」，在身份窗口登录已有账号，然后核对设备名称并确认注册。同一账号下的设备可互访。'],
+     ['设备管理','桌面仅显示同账号设备。全网管理和邀请码签发由管理员在独立控制台完成。'],
+     ['系统托盘','关闭窗口后继续联网。右键托盘图标可复制地址、断开或退出桌面程序。Windows 建议保留托盘以维持网络会话。'],
+     ['卸载','进入「设置」选择「卸载应用」，按系统提示确认。管理员可在设备管理中要求旧设备重新认证。']
+   ])content.append(el('strong',heading),el('p',text))
+   return
+ }
+ panel('添加设备',true)
+ document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('active',b.dataset.open===key))
+ if(key==='invite'){
+   let platform
+   const controls=el('div',null,'actions'),guide=el('p')
+   const locate=button('查看本地安装包',async()=>{
+     const r=await network.call('installer',platform)
+     if(r.error)notify(r.error)
+   },'link')
+   for(const [name,text] of Object.entries({
+     'Ubuntu':'在新电脑上双击 perceptleap-net_amd64.deb，确认安装。首次启动时按系统提示授权。',
+     'Windows':'在新电脑上运行 PerceptLeap-Net-Setup-x64.exe，确认安装。若有其他 Tailscale 账户，请先检查已有配置。'
+   })){
+     const b=button(name,()=>{
+       for(const item of controls.children)item.classList.toggle('active',item===b);content.querySelector('.feedback')?.remove()
+       platform=name;guide.textContent=text
+     })
+     controls.append(b)
+   }
+   controls.append(locate);controls.firstChild.click()
+   content.append(el('strong','1　安装 PerceptLeap Net'),controls,guide,
+     el('strong','2　在新电脑上登录同一账号'),el('p','在身份窗口核对并确认新设备。同一账号下的设备会自动显示，无需邀请码。'))
+ }else{
+   if(data.state==='Running'){content.append(el('p','本机已连接。如需加入另一台设备，请在那台设备上输入邀请码。'));return}
+   const input=el('input')
+   input.autocomplete='off'
+   input.type='password'
+   input.placeholder='粘贴一次性邀请码'
+   const go=button('加入网络',()=>perform('join',input.value.trim()),'primary')
+   go.disabled=true
+   input.oninput=()=>go.disabled=!input.value.trim()
+   input.onkeydown=e=>{if(e.key==='Enter')go.click()}
+   content.append(el('p','仅使用管理员提供的一次性邀请码。个人设备请直接登录同一账号。'),input,go)
+   input.focus()
+ }
+}
+function details(n){
+ panel(n.name)
+ for(const [k,v] of Object.entries({'地址':n.ip,'设备域名':n.dns,'客户端版本':n.version,'连接方式':n.route,'最近在线':n.online?'现在':n.seen?new Date(n.seen).toLocaleString():''})){
+   if(!v)continue
+   const line=el('div',null,'detail')
+   line.append(el('span',k),el('strong',v))
+   content.append(line)
+ }
+ content.append(copy(n.ip,'复制 IP 地址','primary'))
+}
+$('#account').onclick=async()=>{const r=await network.call('account');if(r.error)notify(r.error)}
+$('#close').onclick=()=>modal.close()
+modal.onclose=()=>content.replaceChildren()
+document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openPanel(b.dataset.open))
+document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>page(b.dataset.page))
+$('#find').oninput=devices
+$('#filter').onchange=devices
+$('#refresh').onclick=refresh
+$('#toggle').onclick=()=>perform(data.state==='Running'?'disconnect':'connect')
+$('#clearIdentity').onclick=()=>perform('clearIdentity')
+$('#checkUpdates').onclick=async()=>{
+ const button=$('#checkUpdates'),result=$('#updateResult')
+ button.disabled=true
+ button.textContent='正在检查…'
+ try{
+   const r=await network.call('checkUpdates')
+   result.textContent=r.error||(r.available?
+     '发现新版 v'+r.latest+'。请向管理员获取为本网络构建的安装包。':
+     '已是最新版本。GitHub 源码版本 v'+r.latest+'。')
+ }catch{result.textContent='检查失败，请稍后重试。'}
+ finally{button.disabled=false;button.textContent='检查更新'}
+}
+$('#uninstall').onclick=()=>perform('uninstall')
+network.onIdentityClosed(()=>{refresh();setTimeout(refresh,1200)})
+network.onIdentityError(()=>notify('无法加载身份服务，请检查网络或在设置中切换到系统浏览器。'))
+async function initialize(){
+ const prefs=await network.call('settings')
+ $('#version').textContent='版本 '+prefs.version
+ for(const key of ['externalBrowser','keepTray','autoRefresh','offline']){
+   const input=$('#'+key)
+   input.checked=prefs[key]
+   input.onchange=async()=>{
+     input.disabled=true
+     const r=await network.call('setting',{key,enabled:input.checked})
+     input.disabled=false
+     if(r.error){input.checked=!input.checked;notify(r.error)}
+     else if(key==='autoRefresh'&&input.checked)refresh()
+   }
+ }
+ page('home')
+ refresh()
+ setInterval(()=>{if($('#autoRefresh').checked||data.auth||data.state==='Starting')refresh()},4000)
+}
+initialize()

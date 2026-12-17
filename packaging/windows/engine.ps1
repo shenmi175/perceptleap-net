@@ -1,0 +1,54 @@
+param([switch]$Remove)
+$ErrorActionPreference = 'Stop'
+$marker = 'HKLM:\SOFTWARE\PerceptLeapNet'
+$service = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tailscale'
+$policy = 'HKLM:\SOFTWARE\Policies\Tailscale'
+$state = Join-Path $env:ProgramData 'Tailscale'
+$binary = Join-Path $PSScriptRoot 'tailscaled.exe'
+$image = '"' + $binary + '"'
+$settings = @{LoginURL='https://net.example.com'; InstallUpdates='never'; CheckUpdates='never'}
+function Remove-Engine {
+    if (Test-Path $service) {
+        if ((Get-ItemProperty $service).ImagePath -ne $image) { throw 'Unrelated service' }
+        Stop-Service Tailscale
+        & "$env:SystemRoot\System32\sc.exe" delete Tailscale | Out-Null
+        if ($LASTEXITCODE) { throw 'Service removal failed' }
+    }
+    if (Test-Path $policy) {
+        $current = Get-ItemProperty $policy
+        foreach ($key in $settings.Keys) {
+            if ($current.$key -eq $settings[$key]) { Remove-ItemProperty $policy -Name $key }
+        }
+        $item = Get-Item $policy
+        if (!$item.ValueCount -and !$item.SubKeyCount) { Remove-Item $policy }
+    }
+    if (Test-Path $state) { Remove-Item -LiteralPath $state -Recurse -Force }
+    Remove-Item $marker -Force
+}
+if ($Remove) {
+    if ((Get-ItemProperty $marker).Engine -ne $binary) { throw 'Missing ownership marker' }
+    Remove-Engine
+    exit 0
+}
+foreach ($path in @($service,$marker,$state,$policy,"$env:ProgramFiles\Tailscale\tailscale.exe")) {
+    if (Test-Path $path) { exit 17 }
+}
+foreach ($file in 'tailscaled.exe','tailscale.exe','wintun.dll') {
+    if ((Get-AuthenticodeSignature (Join-Path $PSScriptRoot $file)).Status -ne 'Valid') { exit 19 }
+}
+New-Item $marker | Out-Null
+New-ItemProperty $marker -Name Engine -Value $binary | Out-Null
+try {
+    New-Item $policy | Out-Null
+    foreach ($key in $settings.Keys) {
+        New-ItemProperty $policy -Name $key -PropertyType String -Value $settings[$key] | Out-Null
+    }
+    New-Service -Name Tailscale -DisplayName 'PerceptLeap Net Engine' -BinaryPathName $image -StartupType Manual | Out-Null
+    New-ItemProperty $service -Name Environment -PropertyType MultiString -Value @('TS_NO_LOGS_NO_SUPPORT=true') | Out-Null
+    Set-Service Tailscale -StartupType Automatic
+    Start-Service Tailscale
+    (Get-Service Tailscale).WaitForStatus('Running',[TimeSpan]::FromSeconds(15))
+} catch {
+    Remove-Engine
+    throw
+}

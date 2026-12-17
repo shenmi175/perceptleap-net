@@ -1,0 +1,179 @@
+const {app,BrowserWindow,ipcMain,clipboard,session,Tray,Menu,nativeImage,shell,dialog,nativeTheme}=require('electron')
+const {engine,binary,watchSession}=require('./engine')
+const {identity,accountURL}=require('./auth')
+let authWindow
+const path=require('node:path')
+const fs=require('node:fs')
+const net=engine(!app.isPackaged && process.env.PLNET_TEST_SOCKET)
+app.name='PerceptLeap Net'
+app.commandLine.appendSwitch('class','perceptleap-net')
+app.commandLine.appendSwitch('disable-background-networking')
+app.commandLine.appendSwitch('disable-component-update')
+let win,tray,quitting=false,lastMenu='',changing=false
+const preferences={externalBrowser:false,keepTray:true,autoRefresh:true,offline:true}
+const prefFile=path.join(app.getPath('userData'),'preferences.json')
+try{
+  const saved=JSON.parse(fs.readFileSync(prefFile,'utf8'))
+  for(const key of Object.keys(preferences))if(typeof saved[key]==='boolean')preferences[key]=saved[key]
+}catch{}
+async function uninstall(){
+  if(!app.isPackaged)return {error:'开发模式不能卸载已安装的客户端。'}
+  if(!await confirm('卸载 PerceptLeap Net？','将立即断开本机网络，移除客户端、专用服务和本机登录状态。服务器上的设备记录将保留。'))return {cancel:true}
+  const run=require('node:util').promisify(require('node:child_process').execFile)
+  try{
+    if(process.platform==='win32'){
+      const target=path.join(path.dirname(process.execPath),'Uninstall.exe')
+      await run(path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'),
+        ['-NoProfile','-NonInteractive','-Command',"$ErrorActionPreference='Stop'; Start-Process -FilePath $env:PL_UNINSTALL -Verb RunAs -ArgumentList '/S'"],
+        {windowsHide:true,env:{...process.env,PL_UNINSTALL:target}})
+    }else{
+      const desktop=path.join(app.getPath('desktop'),'perceptleap-net.desktop')
+      const launcher=fs.readFileSync('/usr/share/applications/perceptleap-net.desktop','utf8')
+      await run('/usr/bin/pkexec',['/usr/bin/dpkg','--remove','perceptleap-net'])
+      try{if(fs.readFileSync(desktop,'utf8')===launcher)fs.unlinkSync(desktop)}catch{}
+    }
+    await authWindow.clear().catch(()=>{})
+    app.quit()
+    return {ok:true}
+  }catch{return {error:'卸载已取消或未能启动，请检查系统授权或使用系统应用管理。'}}
+}
+function show(){win.show();win.focus()}
+function copy(value,secret=false){
+  clipboard.writeText(value)
+  if(secret)setTimeout(()=>{if(clipboard.readText()===value)clipboard.clear()},600000).unref()
+}
+async function authorize(url){
+  if(!preferences.externalBrowser)return authWindow.open(url)
+  try{await shell.openExternal(url)}
+  catch{authWindow.open(url)}
+}
+async function change(op,value){
+  if(changing)throw Error('Busy')
+  changing=true
+  try{
+    if(op==='account')return await authorize(accountURL)
+    if(op==='login'||op==='connect'){
+      const before=await net.status()
+      if(before.state==='Running')return
+      const url=before.auth||await net.action('connect',null,before)
+      const current=url?{auth:url}:await net.status()
+      if(current.auth){
+        await authorize(current.auth)
+      }else if(current.state!=='Running')throw Error('Login not ready')
+      return
+    }
+    await net.action(op,value)
+  }finally{changing=false}
+}
+function updateTray(s){
+  const on=s.state==='Running'
+  const signature=JSON.stringify(s)
+  if(signature===lastMenu)return
+  lastMenu=signature
+  tray.setToolTip('PerceptLeap Net · '+(on?'已连接':'未连接'))
+  const peer=n=>({label:n.name+'   '+n.ip,click:()=>copy(n.ip)})
+  tray.setContextMenu(Menu.buildFromTemplate([
+    {label:'打开 PerceptLeap Net',click:show},
+    ...(s.account?[{label:s.account,enabled:false}]:[]),
+    {label:on?'断开连接':s.auth?'查看注册进度':'连接网络',click:async()=>{
+      if(!on&&(!['Stopped','NeedsLogin'].includes(s.state)||s.auth))return show()
+      try{
+        await change(on?'disconnect':'connect')
+        if(!on)show()
+      }catch{show()}
+    }},
+    ...(on?[{type:'separator'},peer(s.self),...s.peers.filter(n=>n.ip).slice(0,10).map(peer)]:[]),
+    {type:'separator'},{label:'退出桌面程序',click:()=>app.quit()}
+  ]))
+}
+async function confirm(message,detail){
+  const {response}=await dialog.showMessageBox(win,{type:'question',message,detail,buttons:['取消','确认'],defaultId:0,cancelId:0})
+  return response===1
+}
+let updateRequest
+async function handle(op,value){
+  if(op==='checkUpdates'){
+    if(!updateRequest)updateRequest=require('./updates').check(app.getVersion())
+      .catch(()=>({error:'暂时无法访问 GitHub 或读取版本，请稍后重试。'}))
+      .finally(()=>{updateRequest=null})
+    return updateRequest
+  }
+  if(op==='settings')return {...preferences,version:app.getVersion()}
+  if(op==='setting'){
+    if(!Object.hasOwn(preferences,value.key)||typeof value.enabled!=='boolean')throw Error('Invalid input')
+    const next={...preferences,[value.key]:value.enabled}
+    fs.writeFileSync(prefFile,JSON.stringify(next),{mode:0o600})
+    Object.assign(preferences,next)
+    return {ok:true}
+  }
+  if(op==='clearIdentity'){
+    if(!await confirm('清除应用内登录会话？','下次访问账号中心时需重新登录。已注册设备的网络连接不受影响。'))return {cancel:true}
+    await authWindow.clear()
+    return {ok:true}
+  }
+  if(op==='uninstall')return uninstall()
+  if(op==='copyLogin'){
+    const {auth}=await net.status()
+    if(!auth)throw Error('Invalid input')
+    copy(auth,true)
+    return {ok:true}
+  }
+  if(op==='status'){
+    const s=await net.status()
+    if(s.state==='Running')authWindow.complete()
+    updateTray(s)
+    return s
+  }
+  if(op==='installer'){
+    const file=value==='Windows'?'PerceptLeap-Net-Setup-x64.exe':'perceptleap-net_amd64.deb'
+    for(const folder of [app.getPath('downloads'),app.getPath('desktop')]){
+      const source=path.join(folder,file)
+      if(fs.statSync(source,{throwIfNoEntry:false})?.isFile()){
+        shell.showItemInFolder(source)
+        return {ok:true}
+      }
+    }
+    return {error:'未找到安装包。请向管理员索取 '+file+'。'}
+  }
+  if(op==='copy'){
+    const s=await net.status()
+    if(!value||![s.self,...s.peers].flatMap(n=>[n?.ip,n?.dns]).includes(value))throw Error('Invalid input')
+    copy(value)
+  }else if(['login','connect','join','account','disconnect'].includes(op))await change(op,value)
+  else throw Error('Invalid input')
+  return {ok:true}
+}
+if(!app.requestSingleInstanceLock())app.quit()
+else app.whenReady().then(()=>{
+  app.once('will-quit',net.close)
+  if(process.platform==='win32'){
+    const stop=watchSession(binary('win32'))
+    app.once('will-quit',stop)
+  }
+  nativeTheme.themeSource='dark'
+  session.defaultSession.setPermissionRequestHandler((wc,p,done)=>done(false))
+  session.defaultSession.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*']},(_,done)=>done({cancel:true}))
+  const icon=nativeImage.createFromPath(path.join(__dirname,'icon.png'))
+  win=new BrowserWindow({width:1040,height:728,minWidth:800,minHeight:580,icon,autoHideMenuBar:true,
+    backgroundColor:'#131419',webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,preload:path.join(__dirname,'preload.js')}})
+  authWindow=identity(win)
+  tray=new Tray(icon.resize({width:24,height:24}))
+  tray.on('click',show)
+  app.on('second-instance',show)
+  app.on('before-quit',()=>{quitting=true})
+  win.on('close',e=>{if(!quitting&&app.isPackaged&&preferences.keepTray){e.preventDefault();win.hide()}})
+  win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
+  win.webContents.on('will-navigate',e=>e.preventDefault())
+  ipcMain.handle('net',async(event,op,value)=>{
+    if(event.senderFrame!==win.webContents.mainFrame)return
+    try{return await handle(op,value)}
+    catch(e){
+      if(e.message==='Invalid input')return {error:'内容格式不正确，请检查后重试。'}
+      if(op==='account')return {error:'无法打开账号中心，请检查网络。'}
+      if(op==='login'||op==='connect')return {error:'未获取到登录链接，请检查网络服务和控制服务器连接。'}
+      return {error:op==='join'?'接入失败，请检查网络或重新获取一次性邀请码。':'无法操作网络引擎，请检查服务状态和本机授权。'}
+    }
+  })
+  win.loadFile('index.html')
+})
+app.on('window-all-closed',()=>app.quit())

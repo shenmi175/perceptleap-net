@@ -1,0 +1,69 @@
+#!/bin/bash
+[ -f "$(dirname "$0")/.configured" ] || { echo "Run python3 configure.py and use .local/ first" >&2; exit 1; }
+set -euo pipefail
+cd "$(dirname "$0")"
+mkdir -p dist .cache
+sha256sum -c packaging/hashes
+while read -r hash file; do
+    file=${file#\*}
+    if [[ -n "${PLATFORM:-}" && "$file" != *"-$PLATFORM-x64.zip" ]]; then continue; fi
+    if ! test -f ".cache/$file"; then
+        curl -fLSs --retry 3 "https://github.com/electron/electron/releases/download/v45.8.1/$file" -o ".cache/$file"
+    fi
+    echo "$hash  .cache/$file" | sha256sum -c -
+    work=$(mktemp -d "$PWD/.cache/build.XXXXXX")
+    dest=$work/opt/perceptleap-net
+    mkdir -p "$dest/resources/app"
+    unzip -qo ".cache/$file" -d "$dest"
+    cp desktop/*.{js,html,css,json,png} "$dest/resources/app/"
+    if [[ "$file" == *win32* ]]; then
+        mv "$dest/electron.exe" "$dest/PerceptLeap Net.exe"
+        cp tests/windows.ps1 "$dest/Verify.ps1"
+        seven=.cache/7zip/usr/lib/7zip/7z
+        if ! test -x "$seven"; then seven=7z; fi
+        mkdir "$work/engine"
+        "$seven" e -y "-o$work/engine" .cache/tailscale.msi ClientCmd Service WinTunApiLib >/dev/null
+        mv "$work/engine/ClientCmd" "$work/engine/tailscale.exe"
+        mv "$work/engine/Service" "$work/engine/tailscaled.exe"
+        mv "$work/engine/WinTunApiLib" "$work/engine/wintun.dll"
+        cp .cache/linux-engine/LICENSE "$work/engine/"
+        # Only delete files shipped with this version, even in a custom folder.
+        (cd "$dest"
+         find . -type f -printf '%P\n' | tr / '\\' | while IFS= read -r f; do printf 'Delete /REBOOTOK "$INSTDIR\\%s"\n' "$f"; done
+         find . -depth -mindepth 1 -type d -printf '%P\n' | tr / '\\' | while IFS= read -r d; do printf 'RMDir /REBOOTOK "$INSTDIR\\%s"\n' "$d"; done) > "$work/remove.nsh"
+        export NSISDIR="$PWD/.cache/nsis/usr/share/nsis"
+        .cache/nsis/usr/bin/makensis -V2 "-DPAYLOAD=$dest" "-DENGINE=$work/engine" "-DREMOVE=$work/remove.nsh" "-DOUT=$PWD/dist/PerceptLeap-Net-Setup-x64.exe" packaging/windows/setup.nsi
+    else
+        mv "$dest/electron" "$dest/perceptleap-net"
+        chmod 4755 "$dest/chrome-sandbox"
+        mkdir -p "$work/DEBIAN" "$work/usr/share/applications"
+        install -d "$dest/engine"
+        install -m755 .cache/linux-engine/{tailscale,tailscaled} "$dest/engine/"
+        install -m644 .cache/linux-engine/LICENSE "$dest/engine/"
+        install -m755 packaging/linux/{authorize,launch,configure} "$dest/"
+        install -m755 packaging/linux/{postinst,prerm,postrm} "$work/DEBIAN/"
+        install -Dm644 packaging/linux/perceptleap-net.service "$work/lib/systemd/system/perceptleap-net.service"
+        install -Dm644 desktop/icon.png "$work/usr/share/icons/hicolor/256x256/apps/perceptleap-net.png"
+        cat > "$work/DEBIAN/control" <<CTRL
+Package: perceptleap-net
+Version: 0.4.6
+Architecture: amd64
+Maintainer: PerceptLeap
+Conflicts: tailscale
+Depends: pkexec, systemd, libgtk-3-0, libnss3, libasound2t64, libgbm1
+Description: PerceptLeap Net desktop controller
+CTRL
+        cat > "$work/usr/share/applications/perceptleap-net.desktop" <<ENTRY
+[Desktop Entry]
+Name=PerceptLeap Net
+Type=Application
+Exec=/opt/perceptleap-net/launch
+Icon=perceptleap-net
+StartupWMClass=perceptleap-net
+Categories=Network;
+ENTRY
+        chmod 755 "$work"
+        dpkg-deb --root-owner-group -Zgzip -z2 --build "$work" dist/perceptleap-net_amd64.deb
+    fi
+done < desktop/checksums
+(cd dist && sha256sum *.deb *.exe > SHA256SUMS)

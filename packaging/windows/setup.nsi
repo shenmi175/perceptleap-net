@@ -1,0 +1,93 @@
+Unicode true
+!include "x64.nsh"
+!include "LogicLib.nsh"
+!include "MUI2.nsh"
+Name "PerceptLeap Net"
+OutFile "${OUT}"
+InstallDir "$PROGRAMFILES64\PerceptLeap Net"
+RequestExecutionLevel admin
+SetCompress off
+!define MUI_ICON "app.ico"
+!define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\PerceptLeapNet"
+!define ENGINE_DIR "$PROGRAMFILES64\PerceptLeap Engine"
+!define VERSION "0.4.6"
+!define MUI_DIRECTORYPAGE_TEXT_TOP "选择客户端安装目录。如已安装 PerceptLeap Net，点击「安装」后可选择原地更新或卸载重装。网络服务将安装在受保护的系统目录中。"
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE ValidateDirectory
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "SimpChinese"
+!include "reinstall.nsh"
+!macro RemoveEngineFiles
+  Delete /REBOOTOK "${ENGINE_DIR}\tailscale.exe"
+  Delete /REBOOTOK "${ENGINE_DIR}\tailscaled.exe"
+  Delete /REBOOTOK "${ENGINE_DIR}\wintun.dll"
+  Delete "${ENGINE_DIR}\LICENSE"
+  Delete "${ENGINE_DIR}\engine.ps1"
+  RMDir /REBOOTOK "${ENGINE_DIR}"
+!macroend
+Section
+  SetShellVarContext all
+  SetRegView 64
+  Call ValidateDirectory
+  !insertmacro Reinstall
+  StrCmp $Preserve 1 clientFiles
+  IfFileExists "$INSTDIR\*.*" 0 +3
+    MessageBox MB_ICONSTOP "目录仍有其他文件，已保留这些文件。请重新运行安装包并选择新目录。" /SD IDOK
+    Abort
+  clientFiles:
+  SetOutPath "$INSTDIR"
+  File /r "${PAYLOAD}/*"
+  File "app.ico"
+  StrCmp $Preserve 1 registration
+  SetOutPath "${ENGINE_DIR}"
+  File "${ENGINE}/*"
+  File "engine.ps1"
+  StrCpy $0 1
+  ${DisableX64FSRedirection}
+  ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${ENGINE_DIR}\engine.ps1"' $0
+  ${EnableX64FSRedirection}
+  ${If} $0 != 0
+    MessageBox MB_ICONSTOP "网络引擎安装失败 ($0)。17 表示已有服务、数据或策略，19 表示签名验证失败。"
+    SetOutPath "$TEMP"
+    !insertmacro RemoveEngineFiles
+    !include "${REMOVE}"
+    Delete "$INSTDIR\app.ico"
+    RMDir "$INSTDIR"
+    Abort
+  ${EndIf}
+  registration:
+  WriteRegStr HKLM "${REGKEY}" "InstallLocation" "$INSTDIR"
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
+  CreateShortcut "$SMPROGRAMS\PerceptLeap Net.lnk" "$INSTDIR\PerceptLeap Net.exe" "" "$INSTDIR\app.ico"
+  CreateShortcut "$DESKTOP\PerceptLeap Net.lnk" "$INSTDIR\PerceptLeap Net.exe" "" "$INSTDIR\app.ico"
+  WriteRegStr HKLM "${REGKEY}" "DisplayName" "PerceptLeap Net"
+  WriteRegStr HKLM "${REGKEY}" "DisplayIcon" "$INSTDIR\app.ico"
+  WriteRegStr HKLM "${REGKEY}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKLM "${REGKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+SectionEnd
+Section "Uninstall"
+  SetShellVarContext all
+  SetRegView 64
+  ReadRegStr $INSTDIR HKLM "${REGKEY}" "InstallLocation"
+  StrCmp $INSTDIR "" 0 +2
+    Abort
+  SetOutPath "$TEMP"
+  StrCpy $0 1
+  ${DisableX64FSRedirection}
+  ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${ENGINE_DIR}\engine.ps1" -Remove' $0
+  ${EnableX64FSRedirection}
+  ${If} $0 != 0
+    MessageBox MB_ICONSTOP "引擎卸载失败，请关闭客户端并检查服务。"
+    Abort
+  ${EndIf}
+  Delete "$SMPROGRAMS\PerceptLeap Net.lnk"
+  Delete "$DESKTOP\PerceptLeap Net.lnk"
+  DeleteRegKey HKLM "${REGKEY}"
+  !insertmacro RemoveEngineFiles
+  !include "${REMOVE}"
+  Delete "$INSTDIR\app.ico"
+  Delete /REBOOTOK "$INSTDIR\Uninstall.exe"
+  RMDir /REBOOTOK "$INSTDIR"
+SectionEnd

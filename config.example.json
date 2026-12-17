@@ -1,0 +1,7 @@
+{
+  "network": "net.example.com",
+  "identity": "auth.example.com",
+  "magic_dns": "mesh.example.com",
+  "ipv4": "192.0.2.10",
+  "ssh_host": "net-host"
+}

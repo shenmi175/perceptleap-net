@@ -1,0 +1,62 @@
+server_url: https://net.example.com
+listen_addr: 0.0.0.0:8080
+metrics_listen_addr: 127.0.0.1:9090
+grpc_listen_addr: 127.0.0.1:50443
+noise:
+  private_key_path: /var/lib/headscale/noise_private.key
+prefixes:
+  v4: 100.64.0.0/10
+  v6: fd7a:115c:a1e0::/48
+  allocation: sequential
+derp:
+  server:
+    enabled: true
+    region_id: 999
+    region_code: priv
+    region_name: Private Relay
+    verify_clients: true
+    stun_listen_addr: 0.0.0.0:3478
+    private_key_path: /var/lib/headscale/derp_server_private.key
+    automatically_add_embedded_derp_region: true
+    ipv4: 192.0.2.10
+  urls: []
+  paths: []
+  auto_update_enabled: false
+disable_check_updates: true
+database:
+  type: sqlite
+  sqlite:
+    path: /var/lib/headscale/db.sqlite
+    write_ahead_log: true
+policy:
+  mode: database
+dns:
+  magic_dns: true
+  base_domain: mesh.example.com
+  override_local_dns: false
+  nameservers:
+    global: []
+logtail:
+  enabled: false
+auto_update:
+  enabled: false
+taildrop:
+  enabled: false
+log:
+  level: warn
+  format: json
+unix_socket: /var/lib/headscale/headscale.sock
+oidc:
+  only_start_if_oidc_is_available: true
+  issuer: https://auth.example.com/application/o/perceptleap-net/
+  client_id: perceptleap-net
+  client_secret_path: /run/secrets/oidc
+  scope: [openid, profile]
+  allowed_groups: [net-users]
+  email_verified_required: true
+  use_expiry_from_token: false
+  pkce:
+    enabled: true
+    method: S256
+node:
+  expiry: 90d

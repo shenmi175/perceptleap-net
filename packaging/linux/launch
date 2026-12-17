@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+base=/opt/perceptleap-net
+if [ "$(cat /var/lib/perceptleap-net-owner 2>/dev/null || true)" != "$(id -u)" ] || ! "$base/engine/tailscale" --socket=/run/perceptleap-net/engine.sock debug prefs 2>/dev/null | grep -Fq "\"OperatorUser\": \"$(id -un)\""; then
+    /usr/bin/pkexec "$base/authorize"
+fi
+# VMware + GNOME Wayland can jump when starting a title-bar drag.
+# Only opt into XWayland when it is available for this graphical session.
+if [ "${XDG_SESSION_TYPE:-}" = wayland ] && [ -n "${DISPLAY:-}" ] &&
+    [ "$(systemd-detect-virt --vm 2>/dev/null || true)" = vmware ]; then
+    exec "$base/perceptleap-net" --ozone-platform=x11
+fi
+exec "$base/perceptleap-net"

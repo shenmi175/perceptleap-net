@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+case "${PKEXEC_UID:-}" in ''|0|*[!0-9]*) exit 1;; esac
+user=$(id -un "$PKEXEC_UID")
+export TS_NO_LOGS_NO_SUPPORT=true
+/usr/bin/systemctl start perceptleap-net.service
+for i in $(seq 1 25); do
+    test -S /run/perceptleap-net/engine.sock && break
+    sleep 0.2
+done
+/opt/perceptleap-net/engine/tailscale --socket=/run/perceptleap-net/engine.sock set --operator="$user" --update-check=false
+printf '%s\n' "$PKEXEC_UID" >/var/lib/perceptleap-net-owner

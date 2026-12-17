@@ -1,0 +1,91 @@
+const {execFile,spawn}=require('node:child_process')
+const exec=require('node:util').promisify(execFile)
+const fs=require('node:fs/promises')
+const os=require('node:os')
+const path=require('node:path')
+const server='https://net.example.com'
+function binary(platform){
+  return platform==='win32' ? path.win32.join(process.env.ProgramFiles||'C:\\Program Files','PerceptLeap Engine','tailscale.exe') : '/opt/perceptleap-net/engine/tailscale'
+}
+function project(status,prefs){
+  const ours=prefs.ControlURL?.replace(/\/$/,'')===server
+  if(!ours && !(prefs.LoggedOut && status.BackendState==='NeedsLogin'))
+    return {state:'Foreign', peers:[]}
+  const url=status.BackendState==='NeedsLogin'?status.AuthURL||'':''
+  const auth=/^https:\/\/net\.example\.com\/register\/hskey-authreq-[\w-]{24}$/.test(url)?url:''
+  const node=n=>({name:n.DNSName?.split('.')[0]||n.HostName,ip:n.TailscaleIPs?.[0],online:n.Online,os:({linux:"Linux",windows:"Windows",darwin:"macOS",android:"Android",ios:"iOS"})[n.OS]||n.OS,
+    dns:n.DNSName?.replace(/\.$/,'')||'',version:n.Version?.split('-')[0]||'',seen:Date.parse(n.LastSeen)||0,
+    route:n.CurAddr?'直连':n.Active&&n.Relay?'中继 · '+n.Relay.toUpperCase():''})
+  const profile=ours&&status.BackendState!=='NeedsLogin'&&status.User?.[status.Self?.UserID]
+  return {state:status.BackendState,auth,account:profile?.LoginName||profile?.DisplayName||'',self:node(status.Self||{}),
+    peers:ours?Object.values(status.Peer||{}).filter(n=>status.Self?.UserID && n.UserID===status.Self.UserID).map(node):[]}
+}
+function loginOutput(proc){
+  return new Promise((resolve,reject)=>{
+    let output=''
+    proc.child.stdout.on('data',chunk=>{
+      output+=chunk
+      const match=output.match(/"AuthURL"\s*:\s*"(https:\/\/net\.example\.com\/register\/hskey-authreq-[\w-]{24})"/)
+      if(match)resolve(match[1])
+    })
+    proc.then(()=>resolve(''),reject)
+  })
+}
+// Keep the Windows user's local API session open between short CLI calls.
+// Never enable machine-wide unattended mode or retain the event stream.
+function watchSession(executable,launch=spawn,retryMs=3000){
+  let child,timer,stopped=false
+  function connect(){
+    child=launch(executable,['debug','watch-ipn'],{
+      windowsHide:true,stdio:'ignore',env:{...process.env,TS_NO_LOGS_NO_SUPPORT:'true'}})
+    child.once('error',()=>{}) // close follows a failed spawn
+    child.once('close',()=>{
+      child=null
+      if(!stopped)timer=setTimeout(connect,retryMs)
+    })
+  }
+  connect()
+  return ()=>{stopped=true;clearTimeout(timer);child?.kill()}
+}
+function engine(socket){
+  let pendingLogin
+  function start(...args){
+    const endpoint=socket || (process.platform==='linux' ? '/run/perceptleap-net/engine.sock' : '')
+    const prefix=endpoint?['--socket='+endpoint]:[]
+    return exec(socket ? require('node:path').resolve(__dirname,'../.cache/linux-engine/tailscale') : binary(process.platform),[...prefix,...args],{
+      windowsHide:true,timeout:args.includes('--json')&&args[0]==='up'?310000:18000,maxBuffer:4194304,env:{...process.env,TS_NO_LOGS_NO_SUPPORT:'true'}})
+  }
+  async function cli(...args){return (await start(...args)).stdout}
+  async function status(){
+    const [p,s]=await Promise.all([cli('debug','prefs'),cli('status','--json')])
+    return project(JSON.parse(s),JSON.parse(p))
+  }
+  async function action(type,value,before){
+    const s=before||await status()
+    if(type==='join' && ['NeedsLogin','Stopped','NeedsMachineAuth'].includes(s.state)){
+      if(!/^hskey-auth-[\w-]{24,160}$/.test(value))throw Error('Invalid input')
+      const dir=await fs.mkdtemp(path.join(os.tmpdir(),'plnet-'))
+      const file=path.join(dir,'invite')
+      try {
+        await fs.writeFile(file,value,{mode:0o600,flag:'wx'})
+        await cli('up','--login-server='+server,'--auth-key=file:'+file,'--timeout=14s',...(socket?['--hostname=plnet-check-invite']:[]))
+        if((await status()).state!=='Running')throw Error('Join failed')
+        return
+      }finally{await fs.rm(dir,{recursive:true,force:true})}
+    }
+    if(type==='disconnect' && s.state==='Running') return cli('down')
+    if(type==='connect' && ['NeedsLogin','Stopped'].includes(s.state)){
+      try {
+        const proc=start('up','--json','--login-server='+server,'--timeout=5m',...(socket?['--hostname=plnet-check-a']:[]))
+        pendingLogin=proc.child
+        proc.child.once('close',()=>{if(pendingLogin===proc.child)pendingLogin=null})
+        // Bound the wait for a URL separately from the interactive sign-in.
+        const deadline=setTimeout(()=>proc.child.kill(),20000)
+        try{return await loginOutput(proc)}finally{clearTimeout(deadline)}
+      }catch(e){ if(!(await status()).auth) throw e }
+    }
+    throw Error('Unavailable')
+  }
+  return {status,action,close:()=>pendingLogin?.kill()}
+}
+module.exports={watchSession,loginOutput,binary,project,engine,server}

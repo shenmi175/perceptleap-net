@@ -1,0 +1,16 @@
+[Unit]
+Description=PerceptLeap Net private network
+After=network.target
+[Service]
+Environment=TS_NO_LOGS_NO_SUPPORT=true
+Environment=TS_LOGS_DIR=/var/lib/perceptleap-net
+StateDirectory=perceptleap-net
+StateDirectoryMode=0700
+RuntimeDirectory=perceptleap-net
+ExecStart=/opt/perceptleap-net/engine/tailscaled --no-logs-no-support --statedir=/var/lib/perceptleap-net --socket=/run/perceptleap-net/engine.sock --state=/var/lib/perceptleap-net/state --port=0
+ExecStartPost=/opt/perceptleap-net/configure
+ExecStopPost=/opt/perceptleap-net/engine/tailscaled --no-logs-no-support --statedir=/var/lib/perceptleap-net --cleanup
+Restart=on-failure
+RestartSec=5
+[Install]
+WantedBy=multi-user.target

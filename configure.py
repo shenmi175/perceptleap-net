@@ -1,0 +1,51 @@
+"""Render a private working copy from the public templates without embedding secrets."""
+from pathlib import Path
+import ipaddress
+import json
+import re
+import shutil
+import subprocess
+
+root = Path(__file__).resolve().parent
+template = json.loads((root / "config.example.json").read_text())
+local = root / "local.json"
+if not local.is_file():
+    raise SystemExit("Copy config.example.json to local.json and set your own values.")
+cfg = json.loads(local.read_text())
+if cfg.keys() != template.keys() or not all(isinstance(v, str) for v in cfg.values()):
+    raise SystemExit("Expected exactly the string fields in config.example.json.")
+domains = [cfg[k] for k in ("network", "identity", "magic_dns")]
+for host in domains:
+    if (len(host) > 253 or "." not in host or host.endswith(".example.com")
+        or not host[-1:].isalpha() or not all(
+            re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", part)
+            for part in host.split("."))):
+        raise SystemExit("Use your own lowercase DNS names without scheme, port or path.")
+if len(set(domains)) != 3 or domains[0].endswith("." + domains[2]):
+    raise SystemExit("Use distinct DNS names. Keep the control host outside MagicDNS.")
+if not ipaddress.IPv4Address(cfg["ipv4"]).is_global or ipaddress.IPv4Address(cfg["ipv4"]).is_multicast:
+    raise SystemExit("Expected a public unicast IPv4 address.")
+if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,62}", cfg["ssh_host"]):
+    raise SystemExit("Expected an SSH config alias, such as net-host.")
+
+out = root / ".local"
+out.mkdir(mode=0o700, exist_ok=True)
+marker = out / ".configured"
+marker.unlink(missing_ok=True)
+mapping = {v:cfg[k] for k,v in template.items()}
+mapping[r"net\.example\.com"] = cfg["network"].replace(".",r"\.")
+pattern = re.compile("|".join(map(re.escape, mapping)))
+files = subprocess.check_output(["git","ls-files","-z","--","desktop","server","packaging",
+    "tests","build.sh","deploy.sh","admin.sh","hs"], cwd=root).decode().split("\0")
+if "build.sh" not in files:
+    raise SystemExit("Run this script from a Git clone.")
+for name in filter(None, files):
+    source, target = root/name, out/name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if source.suffix in {".png",".ico"}:
+        shutil.copyfile(source,target)
+    else:
+        target.write_text(pattern.sub(lambda m:mapping[m[0]], source.read_text()))
+    shutil.copymode(source,target)
+marker.touch()
+print("Ready. Run build and deployment commands inside .local/")
