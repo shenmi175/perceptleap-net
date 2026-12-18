@@ -22,7 +22,7 @@ function hideDetails(focus=true){
  if(focus)(rows.find(row=>row.dataset.id===id)?.querySelector('.rowname')||$('#find')).focus({preventScroll:true})
 }
 $('#collapse').onclick=()=>hideDetails()
-$('#profile').onclick=()=>{page('settings');section('identity')}
+$('#profile').onclick=()=>{if(view==='settings')section('identity');else{section('identity');page('settings')}}
 $('#signIn').onclick=()=>manager.authorize()
 document.addEventListener('keydown',e=>{
  if(modal.open||$('#identityPanel').open||quick.matches(':popover-open'))return
@@ -101,7 +101,7 @@ function setupComputer(){
    const b=button(name,()=>{
      platform=name
      for(const choice of controls.children)choice.setAttribute('aria-pressed',String(choice===b))
-     guide.textContent=name==='Ubuntu'?'在新电脑上安装 .deb 软件包。':'在新电脑上运行 .exe 安装程序。'
+     guide.textContent=name==='Ubuntu'?'Ubuntu 首次启动时可输入接入码。':'Windows 首次安装时可输入接入码。'
    })
    controls.append(b)
  }
@@ -140,14 +140,60 @@ function setupComputer(){
  status.reset=renderTransfer
  renderTransfer()
  status.id='setupStatus'
- content.append(el('strong','1　选择新电脑的系统'),controls,line,
-   el('p','下载会访问 GitHub，仅获取通过签名校验的公开安装包。'),
-   el('strong','2　将安装包和站点配置传到新电脑'),save,
-   el('p','配置仅含网络和身份服务域名，不含登录凭据。'),
-   el('strong','3　在新电脑上登录同一账号'),guide,
-   el('p','首次启动选择 site.json，登录并确认新设备。接入后设备会自动显示，无需邀请码。'),joined,status)
+ const code=el('code','正在读取站点…')
+ const copyCode=action('复制站点接入码','copySiteCode',null,'已复制接入码，只包含两个站点域名。')
+ copyCode.className='primary'
+ network.call('siteCode').then(r=>{code.textContent=r.code||'无法读取站点';copyCode.disabled=!r.code})
+ const extra=el('details',null,'setup-extra')
+ extra.append(el('summary','安装程序与旧版配置'),controls,guide,line,
+   el('p','下载会访问 GitHub，安装包需通过签名校验。旧版可导入站点配置。'),save)
+ content.append(el('strong','在另一台电脑上打开屿连'),
+   el('p','已配置同一站点？直接登录同一账号并确认新设备，无需邀请码。'),
+   el('strong','首次配置时，粘贴站点接入码'),code,copyCode,
+   el('p','Ubuntu 在首次启动时输入，Windows 在安装时输入。请核对网络与身份服务域名，接入码不含登录凭据。'),
+   joined,status,extra)
 }
 network.onClientProgress(pct=>{
  const status=$('#setupStatus')
  if(status)status.textContent='正在下载 '+pct+'%'
 })
+
+let sessionRequest=0
+const sessionDate=value=>value&&Number.isFinite(new Date(value).getTime())?
+ new Date(value).toLocaleString('zh-CN',{hour12:false}):'未知'
+async function showSessions(){
+ if(view!=='settings'||$('#identity').hidden)return
+ const seq=++sessionRequest
+ const current=$('#currentSession'),list=$('#otherSessions')
+ $('#checkSessions').disabled=true
+ current.textContent='正在核对…'
+ list.replaceChildren()
+ list.hidden=true
+ const result=await network.call('identitySessions').catch(()=>({error:'身份服务暂不可用'}))
+ if(seq!==sessionRequest)return
+ $('#checkSessions').disabled=false
+ if(result.error||result.login){
+   current.textContent=result.error||'没有应用内登录会话。在可信电脑上登录时可选择「记住我」。'
+   return
+ }
+ const duration=result.remembered?'已记住本机':'仅本次使用，完全退出应用后结束'
+ current.textContent=result.name+' · '+duration+' · 最晚到期 '+sessionDate(result.expires)
+ list.hidden=false
+ list.append(el('strong','其他登录会话'))
+ if(!result.sessions.length)list.append(el('small','暂无其他活动会话'))
+ for(const s of result.sessions){
+   const row=el('div',null,'session-row'),title=el('span',s.label)
+   title.append(el('small','最近使用 '+sessionDate(s.lastUsed)+' · 到期 '+sessionDate(s.expires)))
+   const remove=button('撤销登录',async()=>{
+     remove.disabled=true
+     const r=await network.call('revokeSession',s.id).catch(()=>({error:'撤销失败'}))
+     remove.disabled=false
+     if(r.error)notify(r.error)
+     if(r.ok)showSessions()
+   },'danger')
+   row.append(title,remove)
+   list.append(row)
+ }
+ if(result.more)list.append(el('small','请在账号中心查看完整会话列表。'))
+}
+$('#checkSessions').onclick=showSessions

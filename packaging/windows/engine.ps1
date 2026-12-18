@@ -1,4 +1,4 @@
-param([switch]$Remove,[switch]$KeepIdentity,[switch]$RestoreIdentity,[switch]$ValidateOnly,[string]$ConfigFile)
+﻿param([switch]$Remove,[switch]$KeepIdentity,[switch]$RestoreIdentity,[switch]$ValidateOnly,[switch]$ChooseSite,[string]$ConfigFile)
 $ErrorActionPreference = 'Stop'
 $marker = 'HKLM:\SOFTWARE\PerceptLeapNet'
 $service = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tailscale'
@@ -7,7 +7,20 @@ $state = Join-Path $env:ProgramData 'Tailscale'
 $binary = Join-Path $PSScriptRoot 'tailscaled.exe'
 $image = '"' + $binary + '"'
 $site = Join-Path $PSScriptRoot 'site.json'
-if ($Remove -or $RestoreIdentity) {
+if ($ChooseSite) {
+    if (!$ValidateOnly) { exit 20 }
+    Add-Type -AssemblyName Microsoft.VisualBasic
+    Add-Type -AssemblyName System.Windows.Forms
+    $code = [Microsoft.VisualBasic.Interaction]::InputBox("请粘贴另一台电脑上「添加设备」中的站点接入码。留空可选择 site.json。", "屿连 · 连接站点").Trim()
+    if ($code -cmatch '^islet:([a-z0-9.-]+)/([a-z0-9.-]+)\z') {
+        $config = @{network=$Matches[1];identity=$Matches[2]}
+    } elseif (!$code) {
+        $picker = New-Object System.Windows.Forms.OpenFileDialog
+        $picker.Filter = 'JSON (*.json)|*.json'
+        if ($picker.ShowDialog() -ne 'OK') { exit 20 }
+        $config = Get-Content -LiteralPath $picker.FileName -Raw | ConvertFrom-Json
+    } else { exit 20 }
+} elseif ($Remove -or $RestoreIdentity) {
     $config = Get-Content -LiteralPath $site -Raw | ConvertFrom-Json
 } else {
     if (!(Test-Path -LiteralPath $ConfigFile -PathType Leaf)) { exit 20 }
@@ -18,6 +31,10 @@ foreach ($hostName in @($config.network,$config.identity)) {
 }
 if ($config.network -eq $config.identity) { exit 20 }
 if ($ValidateOnly) {
+    if ($ChooseSite) {
+        $detail = "网络服务  https://$($config.network)`n身份服务  https://$($config.identity)`n`n请核对两个地址，仅导入可信站点。"
+        if ([System.Windows.Forms.MessageBox]::Show($detail, '确认站点', 'OKCancel', 'Question', 'Button2') -ne 'OK') { exit 20 }
+    }
     @{network=$config.network;identity=$config.identity} | ConvertTo-Json | Set-Content -LiteralPath $site -Encoding ASCII
     exit 0
 }

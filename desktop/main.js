@@ -174,6 +174,8 @@ async function installUpdate(){
 }
 async function handle(op,value){
   if(op==='closeIdentity'){authWindow.close();return {ok:true}}
+  if(op==='identitySessions')return require('./sessions').manage(authWindow.partition,undefined,confirm)
+  if(op==='revokeSession'&&typeof value==='string')return require('./sessions').manage(authWindow.partition,value,confirm)
   if(op==='devices')return management.handle(value)
   if(op==='cancelUpdate'){transfer?.abort();return {ok:true}}
   if(op==='installUpdate')return installUpdate()
@@ -219,6 +221,14 @@ async function handle(op,value){
     if(s.state==='Running')authWindow.complete()
     updateTray(s)
     return {...s,auth:!!s.auth}
+  }
+  if(op==='siteCode'){
+    const code='islet:'+new URL(site.server).hostname+'/'+new URL(site.issuer).hostname
+    return {code}
+  }
+  if(op==='copySiteCode'){
+    copy((await handle('siteCode')).code)
+    return {ok:true}
   }
   if(op==='exportSite'){
     const {canceled,filePath}=await dialog.showSaveDialog(win,{title:'导出站点配置',defaultPath:'site.json',filters:[{name:'站点配置',extensions:['json']}]})
@@ -279,16 +289,39 @@ async function importSite(){
     dialog.showErrorBox('站点配置不可用','请联系管理员检查系统中的 site.json。')
     return
   }
-  const choice=await dialog.showOpenDialog({title:'选择管理员提供的站点配置 site.json',filters:[{name:'JSON',extensions:['json']}],properties:['openFile']})
-  if(choice.canceled)return
-  const {server,issuer}=site.parse(choice.filePaths[0])
+  nativeTheme.themeSource=preferences.theme
+  const setup=new BrowserWindow({width:580,height:470,minWidth:480,minHeight:400,autoHideMenuBar:true,
+    webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,preload:path.join(__dirname,'preload.js')}})
+  setup.webContents.setWindowOpenHandler(()=>({action:'deny'}))
+  setup.webContents.on('will-navigate',e=>e.preventDefault())
+  let importing=false
+  ipcMain.handle('net',async(event,op,code)=>{
+    if(event.senderFrame!==setup.webContents.mainFrame||op!=='configure'||importing)return
+    importing=true
+    try{
+      let config
+      if(code===null){
+        const choice=await dialog.showOpenDialog(setup,{title:'选择站点配置',filters:[{name:'JSON',extensions:['json']}]})
+        if(choice.canceled)return {cancel:true}
+        config=site.parse(choice.filePaths[0])
+      }else config=site.fromCode(code)
+      return await installSite(config)
+    }catch{return {error:'请检查接入码或配置文件，并确认已授权写入站点。'}}
+    finally{importing=false}
+  })
+  const closed=new Promise(resolve=>setup.once('closed',resolve))
+  await setup.loadFile('setup.html')
+  await closed
+}
+async function installSite({server,issuer}){
   const answer=await dialog.showMessageBox({type:'question',message:'确认使用此站点？',
     detail:'网络服务　'+server+'\n身份服务　'+issuer+'\n请核对两个地址，仅导入可信配置。',
     buttons:['取消','导入'],defaultId:0,cancelId:0})
-  if(answer.response!==1)return
+  if(answer.response!==1)return {cancel:true}
   const run=require('node:util').promisify(require('node:child_process').execFile)
   await run('/usr/bin/pkexec',['/opt/perceptleap-net/import-site',new URL(server).hostname,new URL(issuer).hostname])
   app.relaunch()
+  app.quit()
 }
 if(!app.requestSingleInstanceLock())app.quit()
 else app.whenReady().then(async()=>{

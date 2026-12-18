@@ -31,7 +31,12 @@
 <div><span>本机组网账号<small id="accountName">管理账号资料与登录安全</small></span><button id="account"><i data-icon="shield"></i>账号中心</button></div>
 <div><span>设备管理<small id="sessionState" role="status"></small></span><button id="signIn" hidden>登录屿连</button></div>
 <div><span>快速入门<small>了解设备接入、私网域名和权限管理</small></span><button data-open="about"><i data-icon="help"></i>使用帮助</button></div>
-<div><span>应用内单点登录<small>在可信设备登录时选择「记住我」，可保持登录 30 天。退出不影响本机组网。</small></span><button id="clearIdentity">退出登录</button></div>
+</div>
+<h3>登录与可信设备</h3>
+<div class="preferences">
+<div><span>本机登录会话<small id="currentSession" role="status">正在核对…</small></span><button id="checkSessions">刷新会话</button></div>
+<div id="otherSessions" hidden></div>
+<div><span>退出本机登录<small>清除本机记住的身份，不影响组网。其他会话可能来自浏览器或使用相同身份服务的应用。</small></span><button id="clearIdentity">退出登录</button></div>
 </div>
 </div><div id="network" class="category" hidden><h2>网络连接</h2>
 <div class="preferences">

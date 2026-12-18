@@ -165,3 +165,11 @@ button.ip.copied,.copied i{color:var(--success)}
 :root[data-theme=light]{color-scheme:light}
 #joined:empty{display:none}
 #content #joined{color:var(--success)}
+.first-run{overflow:auto;justify-content:safe center}
+#setup{display:grid;gap:16px;padding:32px 44px}
+#setup input{padding:12px}
+#setup [role=status]{color:var(--danger)}
+#content code{padding:12px;border-radius:9px;background:var(--bg);text-align:center;user-select:all}
+.setup-extra summary{cursor:pointer;color:var(--accent)}
+.setup-extra[open]{display:grid;gap:10px}
+#tabs[hidden]+#content{margin-top:20px}

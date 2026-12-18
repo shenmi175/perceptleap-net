@@ -13,20 +13,22 @@ Function ChooseSite
   StrCpy $SiteFile "$EXEDIR\site.json"
   IfFileExists "$SiteFile" validateSite
   IfSilent invalidSite
-  MessageBox MB_OKCANCEL "请选择可信管理员提供的站点配置 site.json。" IDCANCEL invalidSite
-  nsDialogs::SelectFileDialog open "" "JSON (*.json)|*.json"
-  Pop $SiteFile
-  IfFileExists "$SiteFile" validateSite invalidSite
+  StrCpy $0 1
+  ${DisableX64FSRedirection}
+  ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File "$PLUGINSDIR\engine.ps1" -ValidateOnly -ChooseSite' $0
+  ${EnableX64FSRedirection}
+  StrCmp $0 0 siteReady invalidSite
   validateSite:
     StrCpy $0 1
     ${DisableX64FSRedirection}
     ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\engine.ps1" -ValidateOnly -ConfigFile "$SiteFile"' $0
     ${EnableX64FSRedirection}
     StrCmp $0 0 0 invalidSite
+  siteReady:
     StrCpy $SiteFile "$PLUGINSDIR\site.json"
     Return
   invalidSite:
-    MessageBox MB_ICONSTOP "未选择有效的站点配置，已停止安装。" /SD IDOK
+    MessageBox MB_ICONSTOP "未确认有效的接入码或站点配置，已停止安装。" /SD IDOK
     Abort
 FunctionEnd
 

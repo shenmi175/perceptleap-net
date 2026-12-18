@@ -22,6 +22,10 @@ const assert=require('node:assert/strict')
            await new Promise(r=>setTimeout(r,150))
            return Response.redirect(new URL('required',req.url).href)
          }
+         if(route.endsWith('/me/'))return Response.json({user:{username:'test',pk:7}})
+         if(req.url.includes('?')&&route.endsWith('/authenticated_sessions/'))return Response.json({results:[
+           {uuid:'b'.repeat(32),user:7,current:true,expires:'2099-01-01T00:00:00Z'},
+           {uuid:'c'.repeat(32),user:7,current:false,expires:'2099-01-01T00:00:00Z'}]})
          if(route.endsWith('/authenticated_sessions/'))return Response.json({results:[
            {uuid:'a'.repeat(32),current:false},{uuid:'b'.repeat(32),current:true}]})
          return new Response('ok')
@@ -51,9 +55,12 @@ const assert=require('node:assert/strict')
    assert.deepEqual(await app.evaluate(()=>globalThis.calls),['GET /_islet/devices/renew','GET /_islet/devices/required'])
    assert.equal(await page.locator('#identityPanel[open]').count(),0)
    await page.click('[data-page=settings]')
+   await page.waitForSelector('#currentSession:text("已记住本机")',{timeout:6000})
+   assert.equal(await page.locator('.session-row').count(),1)
    await page.click('#clearIdentity')
    await page.waitForSelector('text=已清除应用内登录会话',{timeout:8000})
    assert.deepEqual(await app.evaluate(()=>globalThis.calls.slice(2)),[
+     'GET /api/v3/core/users/me/','GET /api/v3/core/authenticated_sessions/',
      'GET /api/v3/core/authenticated_sessions/','DELETE /api/v3/core/authenticated_sessions/'+'b'.repeat(32)+'/'])
  })
  await run(async(app,page)=>{

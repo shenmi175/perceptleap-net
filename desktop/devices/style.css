@@ -91,3 +91,7 @@
  .appbar{gap:22px;padding-inline:16px}
  #profile{margin-left:0}
 }
+.draft-mark{color:var(--warning)}
+.preferences #otherSessions{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.session-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#currentSession,.session-row span{overflow-wrap:anywhere}

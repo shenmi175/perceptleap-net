@@ -5,13 +5,25 @@ const manager=(()=>{
  let records=new Map(),scope='',generation=0,saving=false,writable=false,login=false,loading=false
  const identity=()=>['Running','Stopped'].includes(data.state)&&data.self?.nodeId?
    JSON.stringify([data.siteId,data.self.nodeId,data.state]):''
+ // Drafts remain in memory for this site's local node and account only.
+ const drafts=new Map()
+ let owner=''
+ function pending(n){return !!n&&!n.role&&writable&&records.has(n.nodeId)&&drafts.has(n.nodeId)}
  function clear(){
+   drafts.clear()
+   $('#info .device-form')?.remove()
    generation++;records.clear();hint.replaceChildren()
    writable=false;login=false;loading=false;scope=''
  }
  function sync(force=false){
    const key=identity()
-   if(key!==scope){clear();scope=key;if(key)load()}
+   const next=JSON.stringify([data.siteId,data.self?.nodeId,data.account])
+   if(key!==scope||owner!==next){
+     if(owner!==next||!key)clear()
+     else{generation++;loading=false}
+     scope=key;owner=next
+     if(key)load()
+   }
    else if(force&&key&&!loading)load()
  }
  function merge(n){
@@ -43,6 +55,7 @@ const manager=(()=>{
    loading=false
    hint.replaceChildren()
    records=new Map((r.devices||[]).map(n=>[n.id,n]))
+   if(r.devices)for(const id of drafts.keys())if(!records.has(id))drafts.delete(id)
    writable=!!r.writable
    login=!!r.login
    if(r.error)hint.append(el('span',r.error),button('重试',()=>load(),'link'))
@@ -73,6 +86,8 @@ const manager=(()=>{
    const group=el('div',null,'device-actions')
    for(const [name,fn] of choices.slice(0,2))group.append(button(name,fn,'link'))
    info.append(group)
+   const draft=drafts.get(n.nodeId)
+   if(draft)edit(record,draft.action,false)
    if(!record.current){
      const more=el('details',null,'danger-zone')
      more.append(el('summary','更多操作'))
@@ -80,14 +95,24 @@ const manager=(()=>{
      info.append(more)
    }
  }
- function edit(n,action){
+ function edit(n,action,focus=true){
+   const previous=drafts.get(n.id)
+   if(previous&&previous.action!==action){
+     notify('请先保存或取消当前草稿。')
+     return
+   }
    const rename=action==='rename'
    $('#info .device-form')?.remove()
    const form=el('form',null,'device-form'),input=el('input')
    form.dataset.id=n.id
-   form.dataset.site=String(data.siteId)
+   const original=(rename?n.name:n.note)||''
    input.setAttribute('aria-label',rename?'设备名称':'设备备注')
-   input.value=(rename?n.name:n.note)||''
+   input.value=previous?.value??original
+   input.oninput=()=>{
+     if(input.value===original)drafts.delete(n.id)
+     else drafts.set(n.id,{action,value:input.value,revision:n.revision})
+     devices()
+   }
    input.maxLength=rename?63:120
    input.required=rename
    input.placeholder=rename?'例如 home-pc':'例如 书房电脑'
@@ -95,27 +120,35 @@ const manager=(()=>{
    const submit=el('button','保存','primary')
    form.append(input,el('small',rename?'使用小写字母、数字和中间的短横线。改名会影响私网域名。':'最多 120 个字符，同账号同步。清空后保存可移除备注。'),submit)
    form.onsubmit=e=>{e.preventDefault();save(n,action,input.value.trim())}
-   const cancel=button('取消',()=>form.remove())
+   if(previous&&previous.revision!==n.revision){
+     form.prepend(el('small','设备信息已更新。当前值为「'+original+'」，请核对草稿后再保存。','draft-mark'))
+   }
+   const discard=()=>{drafts.delete(n.id);form.remove();devices()}
+   const cancel=button('取消',discard)
    cancel.type='button'
    form.append(cancel)
-   form.onkeydown=e=>{if(e.key==='Escape'){e.stopPropagation();form.remove()}}
+   form.onkeydown=e=>{if(e.key==='Escape'){e.stopPropagation();discard()}}
    $('#info').append(form)
-   input.focus()
-   input.select()
+   if(focus){input.focus();input.select()}
  }
  async function save(n,action,value){
    if(saving)return
+   const atOwner=owner,submitted=drafts.get(n.id),form=$('#info .device-form')
    saving=true
    const controls=[...document.querySelectorAll('#content button:not(:disabled),#info button:not(:disabled)')]
    controls.forEach(b=>b.disabled=true)
    const result=await call({action,id:n.id,value,revision:n.revision})
    saving=false
    controls.forEach(b=>b.disabled=false)
-   if(result.cancel)return
+   if(result.cancel||atOwner!==owner)return
+   if(result.ok&&(action==='delete'||submitted===drafts.get(n.id)&&['note','rename'].includes(action))){
+     drafts.delete(n.id)
+     if(form?.dataset.id===n.id)form.remove()
+   }
    if(view!=='home'){if(result.ok){await refresh();load()}return}
    if(result.error){notify(result.error);return}
    if(result.login)return authorize() // Keep the draft. Never replay a mutation.
-   if($('#info .device-form')?.dataset.id===n.id)$('#info .device-form').remove()
+
    if(action==='delete'&&detailRef?.nodeId===n.id)hideDetails(false)
    notify(({rename:'名称已修改',note:'备注已保存',expire:'已使登录过期，请稍后刷新',delete:'设备已删除'})[action])
    await refresh();load()
@@ -124,5 +157,5 @@ const manager=(()=>{
    const r=await call({action:'authorize'})
    if(r.error)notify(r.error)
  }
- return {sync,clear,describe,authorize,options,list,merge,current,actions,status:()=>[writable,login,loading,!!hint.textContent]}
+ return {sync,clear,pending,describe,authorize,options,list,merge,current,actions,status:()=>[writable,login,loading,!!hint.textContent]}
 })()
