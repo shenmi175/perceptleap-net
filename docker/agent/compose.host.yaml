@@ -1,0 +1,24 @@
+# Standalone storage project. Do not merge with compose.yaml.
+name: isletlink-storage
+services:
+  storage:
+    image: isletlink/agent:0.1.0
+    pull_policy: never
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp]
+    network_mode: host
+    environment:
+      CONTROL_URL: ${CONTROL_URL:?Set the private HTTPS control URL}
+      NODE_NAME: ${STORAGE_NAME:-nas-storage}
+      ROLE: storage
+    volumes:
+      - storage-state:/state
+      - ./credentials/storage:/credentials:ro
+    logging:
+      driver: local
+      options: {max-size: 2m, max-file: "2"}
+volumes:
+  storage-state:

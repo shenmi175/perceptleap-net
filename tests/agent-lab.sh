@@ -9,10 +9,12 @@ base=python:3.10-slim-bookworm
 work=$(mktemp -d)
 cleanup(){
   docker rm -f "$name-control" "$name-owner" "$name-guest" "$name-app" "$name-storage" "$name-target" >/dev/null 2>&1 || true
+  docker volume rm "$name-app-state" "$name-storage-state" >/dev/null 2>&1 || true
   docker network rm "$name" >/dev/null || true
   rm -rf "$work"
 }
 trap cleanup EXIT
+trap "exit 143" TERM INT
 docker network create --internal "$name" >/dev/null
 common=(--network "$name" --pull=never --log-opt max-size=1m)
 docker run -d "${common[@]}" --name "$name-control" -v "$PWD/.cache/headscale-0298:/bin/hs:ro" "$base" sleep 900 >/dev/null
@@ -52,3 +54,80 @@ else:
     raise AssertionError("Stale plan accepted")
 manage(cmd,"rollback",folder)
 PY
+image=isletlink/agent:0.1.0
+common+=(-v "$work/ca.crt:/lab.crt:ro" -e SSL_CERT_FILE=/lab.crt -e TS_NO_LOGS_NO_SUPPORT=true)
+client(){
+  local node=$1 id=$2
+  docker run -d "${common[@]}" --name "$name-$node" --cap-add NET_ADMIN --device /dev/net/tun \
+    -v "$PWD/.cache/linux-engine:/engine:ro" "$base" \
+    /engine/tailscaled --no-logs-no-support --statedir=/tmp/engine >/dev/null
+  hs preauthkeys create -u "$id" -e 5m | docker exec -i "$name-$node" sh -c 'umask 077; cat >/tmp/key'
+  sleep 1
+  docker exec "$name-$node" /engine/tailscale up --hostname="lab-$node" --login-server="$url" --auth-key=file:/tmp/key --netfilter-mode=off --timeout=25s
+}
+agent(){
+  local node=$1
+  docker run -d "${common[@]}" --name "$name-$node" -v "$PWD/tests/agent-tcp.py:/probe.py:ro" --cap-drop ALL --read-only --security-opt=no-new-privileges:true \
+    --tmpfs /tmp -v "$name-$node-state:/state" -v "$work/$node-creds:/credentials:ro" \
+    -e NODE_NAME="lab-$node" -e CONTROL_URL="$url" -e ROLE="$node" -e APP_TARGET=target:8443 "$image" >/dev/null
+  for i in {1..45}; do
+    if docker exec "$name-$node" python /opt/islet/agent.py health 2>/dev/null; then return; fi
+    if [[ $(docker inspect -f '{{.State.Running}}' "$name-$node") != true ]]; then break; fi
+    sleep 1
+  done
+  docker logs "$name-$node"
+  return 1
+}
+client owner 1
+client guest 2
+for role in app storage; do
+  mkdir "$work/$role-creds"
+  hs preauthkeys create --tags "tag:islet-$role" -e 5m >"$work/$role-creds/auth.key"
+  chmod 755 "$work/$role-creds"
+  chmod 444 "$work/$role-creds/auth.key"
+  agent "$role"
+  docker logs "$name-$role"
+done
+docker run -d "${common[@]}" --name "$name-target" --network-alias target \
+  -v "$work/key:/server.key:ro" -v "$PWD/tests/agent-tcp.py:/probe.py:ro" "$base" \
+  python /probe.py listen 0.0.0.0 8443 >/dev/null
+for node in owner guest; do docker cp tests/agent-tcp.py "$name-$node:/probe.py"; done
+backend(){
+  docker exec -d "$name-storage" python /probe.py listen 127.0.0.1 445
+}
+backend
+info(){
+  docker exec "$name-$1" tailscale --socket=/tmp/engine.sock status --json |
+    python3 -c 'import sys,json; n=json.load(sys.stdin)["Self"];print(n["ID"],*n["TailscaleIPs"])'
+}
+app=$(info app)
+storage=$(info storage)
+read -r appid app4 app6 <<<"$app"
+read -r sid storage4 storage6 <<<"$storage"
+probe(){
+  echo "TCP $1 $2 $3 $4"
+  docker exec "$name-$1" python /probe.py "$2" "$3" "$4" "$ip"
+}
+probe owner allow "$app4" 443
+probe owner allow "$storage4" 445
+probe guest deny "$app4" 443
+probe guest deny "$storage4" 445
+probe owner deny "$app4" 445
+probe owner deny "$storage4" 443
+probe owner deny "$storage6" 445
+probe owner allow "$app6" 443
+for role in app storage; do
+  docker rm -f "$name-$role" >/dev/null
+  rm "$work/$role-creds/auth.key"
+  agent "$role"
+done
+backend
+test "$app" = "$(info app)"
+test "$storage" = "$(info storage)"
+probe owner allow "$app4" 443
+probe owner allow "$storage4" 445
+policy '{"web_users":[],"storage_addresses":[]}'
+sleep 3
+probe owner deny "$app4" 443
+probe owner deny "$storage4" 445
+echo 'Agent allow, deny, recreation and revocation passed'

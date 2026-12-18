@@ -1,0 +1,28 @@
+name: isletlink-app
+services:
+  agent:
+    image: isletlink/agent:0.1.0
+    pull_policy: never
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp]
+    environment:
+      CONTROL_URL: ${CONTROL_URL:?Set the private HTTPS control URL}
+      NODE_NAME: ${NODE_NAME:-nas-app}
+      ROLE: app
+      APP_TARGET: ${APP_TARGET:?Set the TLS backend service and port}
+    volumes:
+      - state:/state
+      - ./credentials/app:/credentials:ro
+    networks: [backend]
+    logging:
+      driver: local
+      options: {max-size: 2m, max-file: "2"}
+networks:
+  backend:
+    external: true
+    name: ${APP_NETWORK:-islet-backend}
+volumes:
+  state:
