@@ -97,7 +97,7 @@ function identity(parent){
       // Never attach the background SSO view, even when interaction is required.
       entry.timer=setTimeout(()=>end(entry),20000)
     }else{
-      view.setBackgroundColor('#191a20')
+      view.setBackgroundColor(require('electron').nativeTheme.shouldUseDarkColors?'#191b1e':'#ffffff')
       parent.contentView.addChildView(view)
       resize()
       send('identity-view',title,true)

@@ -42,18 +42,18 @@ function verify(body,current,platform,key=publicKey){
     asset.size>850*1024*1024||!/^[a-f0-9]{64}$/.test(asset.sha256))throw Error('Invalid manifest')
   return {available:compare(current,version),latest:version,file,size:asset.size,sha256:asset.sha256}
 }
-async function check(current){
+async function check(current,platform=process.platform){
   const res=await request(base+'latest/download/update.json',AbortSignal.timeout(18000))
   let body=''
   for await(const chunk of res){
     body+=chunk
     if(body.length>16384)throw Error('Manifest too large')
   }
-  return verify(body,current,process.platform)
+  return verify(body,current,platform)
 }
-async function download(release,dir,signal,progress,get=request){
+async function download(release,dir,signal,progress,get=request,platform=process.platform){
   const {latest,file,size,sha256}=release
-  if(!release.available||file!==files[process.platform])throw Error('Wrong platform')
+  if(!release.available||file!==files[platform])throw Error('Wrong platform')
   const root=await fs.promises.mkdtemp(path.join(dir,'perceptleap-update-'))
   const target=path.join(root,file)
   try{

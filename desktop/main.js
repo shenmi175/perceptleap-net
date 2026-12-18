@@ -17,11 +17,12 @@ app.commandLine.appendSwitch('class','perceptleap-net')
 app.commandLine.appendSwitch('disable-background-networking')
 app.commandLine.appendSwitch('disable-component-update')
 let win,tray,quitting=false,lastMenu='',changing=false
-const preferences={externalBrowser:false,keepTray:true,autoRefresh:true,offline:true}
+const themes=['system','light','dark']
+const preferences={theme:'system',externalBrowser:false,keepTray:true,autoRefresh:true,offline:true}
 const prefFile=path.join(app.getPath('userData'),'preferences.json')
 try{
   const saved=JSON.parse(fs.readFileSync(prefFile,'utf8'))
-  for(const key of Object.keys(preferences))if(typeof saved[key]==='boolean')preferences[key]=saved[key]
+  for(const key of Object.keys(preferences))if(key==='theme'?themes.includes(saved[key]):typeof saved[key]==='boolean')preferences[key]=saved[key]
 }catch{}
 async function uninstall(){
   if(!app.isPackaged)return {error:'开发模式不能卸载已安装的客户端。'}
@@ -189,10 +190,11 @@ async function handle(op,value){
   }
   if(op==='settings')return {...preferences,windows:process.platform==='win32',version:app.getVersion(),host:new URL(require('./site').server).hostname}
   if(op==='setting'){
-    if(!Object.hasOwn(preferences,value.key)||typeof value.enabled!=='boolean')throw Error('Invalid input')
+    if(!Object.hasOwn(preferences,value.key)||(value.key==='theme'?!themes.includes(value.enabled):typeof value.enabled!=='boolean'))throw Error('Invalid input')
     const next={...preferences,[value.key]:value.enabled}
     fs.writeFileSync(prefFile,JSON.stringify(next),{mode:0o600})
     Object.assign(preferences,next)
+    if(value.key==='theme')nativeTheme.themeSource=next.theme
     return {ok:true}
   }
   if(op==='clearIdentity'){
@@ -217,6 +219,37 @@ async function handle(op,value){
     if(s.state==='Running')authWindow.complete()
     updateTray(s)
     return {...s,auth:!!s.auth}
+  }
+  if(op==='exportSite'){
+    const {canceled,filePath}=await dialog.showSaveDialog(win,{title:'导出站点配置',defaultPath:'site.json',filters:[{name:'站点配置',extensions:['json']}]})
+    if(canceled)return {cancel:true}
+    if(!filePath?.toLowerCase().endsWith('.json'))return {error:'请选择 JSON 文件。'}
+    const config={network:new URL(site.server).hostname,identity:new URL(site.issuer).hostname}
+    try{await fs.promises.writeFile(filePath,JSON.stringify(config,null,2),{mode:0o600,flag:'wx'})}
+    catch{return {error:'请选择可写目录和未占用的文件名。'}}
+    return {ok:true}
+  }
+  if(op==='downloadClient'){
+    if(!['linux','win32'].includes(value)||transfer)return {error:'请检查平台或等待当前下载结束。'}
+    const controller=transfer=new AbortController()
+    const timeout=setTimeout(()=>controller.abort(),300000)
+    let file
+    try{
+      const release=await updates.check('0.0.0',value)
+      if(updates.compare(release.latest,app.getVersion()))return {error:'公开版本较旧，请使用本地同版本安装包。'}
+      file=await updates.download(release,app.getPath('temp'),controller.signal,pct=>{
+        if(!win.isDestroyed())win.webContents.send('client-progress',pct)
+      },undefined,value)
+      const target=path.join(app.getPath('downloads'),release.file)
+      await fs.promises.copyFile(file,target,fs.constants.COPYFILE_EXCL)
+      shell.showItemInFolder(target)
+      return {ok:true}
+    }catch(e){return {error:e.code==='EEXIST'?'下载目录已有同名文件，请先核对。':controller.signal.aborted?'下载已取消或超时。':'未能下载并验证安装包，请使用本地安装包。'}}
+    finally{
+      clearTimeout(timeout)
+      if(file)await fs.promises.rm(path.dirname(file),{recursive:true,force:true}).catch(()=>{})
+      transfer=null
+    }
   }
   if(op==='installer'){
     const file=value==='Windows'?'PerceptLeap-Net-Setup-x64.exe':'perceptleap-net_amd64.deb'
@@ -273,12 +306,12 @@ else app.whenReady().then(async()=>{
     const stop=watchSession(binary('win32'))
     app.once('will-quit',stop)
   }
-  nativeTheme.themeSource='dark'
+  nativeTheme.themeSource=preferences.theme
   session.defaultSession.setPermissionRequestHandler((wc,p,done)=>done(false))
   session.defaultSession.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*']},(_,done)=>done({cancel:true}))
   const icon=nativeImage.createFromPath(path.join(__dirname,'icon.png'))
   win=new BrowserWindow({width:1040,height:728,minWidth:800,minHeight:580,icon,autoHideMenuBar:true,
-    backgroundColor:'#131419',webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,preload:path.join(__dirname,'preload.js')}})
+    backgroundColor:nativeTheme.shouldUseDarkColors?'#111315':'#f6f7f9',webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,preload:path.join(__dirname,'preload.js')}})
   authWindow=auth.identity(win)
   management=require('./devices/client').management(authWindow.partition,authWindow,net,confirm)
   tray=new Tray(icon.resize({width:24,height:24}))

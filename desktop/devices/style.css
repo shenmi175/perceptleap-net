@@ -1,4 +1,4 @@
-#workspace{grid-template-columns:minmax(0,1.52fr) minmax(340px,1fr)}
+#workspace{grid-template-columns:minmax(0,1fr) clamp(318px,35vw,420px)}
 .network-list,#inspector{min-width:0;overflow:auto;scrollbar-width:thin;padding:26px clamp(18px,2.65vw,44px)}
 .heading{margin-bottom:20px}
 .heading h1{font-size:22px}
@@ -11,40 +11,83 @@
 .filters .search{width:auto;min-width:90px;flex:1;margin:0;height:38px}
 .filters select{font-size:13px;padding:7px}
 #list{display:grid;gap:5px}
-.peer{display:grid;grid-template-columns:minmax(0,1fr) 62px minmax(118px,auto);align-items:center;gap:10px;border-radius:11px;border:1px solid transparent;padding:2px 14px 2px 0;cursor:pointer}
-.peer:hover{background:#21222b}
-.peer:has([aria-pressed=true]){background:#292438;border-color:#504366}
+.peer{display:grid;grid-template-columns:minmax(0,1fr) 50px minmax(113px,auto) 32px;align-items:center;gap:10px;border-radius:11px;border:1px solid transparent;padding:2px 6px 2px 0;cursor:pointer}
+.peer:hover{background:var(--hover)}
+.peer:has([aria-pressed=true]){background:var(--tint);border-color:var(--line)}
 .rowname{display:flex;background:transparent;justify-content:flex-start;border:0;gap:12px;padding:11px;text-align:left}
 .rowname:hover{background:transparent}
 .rowname small{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-.rowname[aria-pressed=true] .glyph{color:#c6afff;background:#403458}
+.rowname[aria-pressed=true] .glyph{color:var(--accent);background:var(--tint)}
 .peer .ip{justify-self:end;max-width:155px;overflow-wrap:anywhere;text-align:right}
 #manageHint{color:var(--muted);font-size:13px;display:flex;gap:10px;align-items:center;margin:12px 0}
 #manageHint:empty{display:none}
 #manageHint button{flex:none}
-#inspector{border:0;border-left:1px solid var(--line);border-radius:0;background:#191a21}
-#inspector h3{font-size:15px;color:#bfc0cf;font-weight:550}
+#inspector{border:0;border-left:1px solid var(--line);border-radius:0;background:var(--panel)}
+#inspector h3{font-size:15px;color:var(--muted);font-weight:550}
 #info{display:grid;gap:0;overflow-wrap:anywhere}
 .device-heading{display:flex;align-items:center;gap:14px;margin:24px 0 16px}
-.device-heading small{margin-top:3px;color:#b0b1c0}
+.device-heading small{margin-top:3px;color:var(--muted)}
 .detail{display:flex;justify-content:space-between;gap:14px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line);font-size:13px}
 .detail span{flex:none;color:var(--muted)}
 .detail strong{font-weight:500;text-align:right}
 .detail .ip{overflow-wrap:anywhere;text-align:right;justify-content:flex-end}
 #info>button{margin-top:16px}
 #info .device-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:18px 0 4px}
-.danger-zone{order:1;margin-top:19px;font-size:13px;color:#b9bac6}
+.danger-zone{order:1;margin-top:19px;font-size:13px;color:var(--muted)}
 .danger-zone summary{cursor:pointer}
 .danger-zone button{margin:10px 8px 0 0}
-#content .device-form{display:grid;gap:12px}
+#info .device-form{display:grid;gap:12px}
 .dns-result:not(:empty){margin-top:10px}
-@media(max-width:920px){
- #workspace{grid-template-columns:minmax(0,1fr) 324px}
- .peer{gap:4px;padding-right:8px;grid-template-columns:minmax(0,1fr) 48px 115px}
- .rowname{gap:8px;padding-inline:7px}
- .peer .ip{max-width:115px}
- .appbar{gap:18px;padding:0 16px}
- .filters{flex-wrap:wrap}
- .filters:has(#scope:not([hidden])) .search{flex-basis:100%}
- .filters select{flex-grow:1}
+#workspace:not(:has(#inspector:not([hidden]))){grid-template-columns:minmax(0,1fr)}
+.network-list{width:100%;max-width:1150px;margin:auto;height:100%;container-type:inline-size}
+#inspector .line{justify-content:space-between}
+#collapse,.more{background:none;border:0;color:var(--muted);padding:6px}
+#collapse:hover,.more:hover{background:var(--fill);color:var(--ink)}
+.more{font-weight:bold;font-size:18px}
+#card{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+#card>.line{flex:1;min-width:0}
+#card h2{font-size:18px}
+#card .line{gap:12px}
+#card .computer{padding:11px}
+#step{margin:0;padding:0;border:0}
+#card:not(:has(#state.online)) #step,#step:has(p){flex-basis:100%}
+#step>span:first-child{display:none}
+#card:has(#state.online):not(:has(#step p)) #step{display:contents}
+#card:has(#state.online) .line{display:contents}
+#card:has(#state.online) .status{order:3}
+#card:has(#state.online) .identity{max-width:38%}
+#card:has(#state.online) .link{margin-left:0}
+#step p:only-child{display:block}
+#list{background:var(--panel);border:1px solid var(--line);border-radius:14px;gap:0;padding:5px}
+.peer{gap:12px;min-width:0}
+.peer .ip{min-width:116px;justify-content:flex-end}
+.peer:has([aria-pressed=true]){border-color:transparent}
+#quick{position:fixed;inset:auto;margin:0;min-width:180px;padding:5px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);box-shadow:0 10px 36px #0003}
+#quick button{display:block;width:100%;background:none;border:none;padding:7px 14px;text-align:left}
+#quick button:is(:focus-visible,:hover){background:var(--tint);outline:none}
+#info{grid-template-columns:minmax(0,1fr)}
+#info .device-actions{display:flex;gap:18px}
+#info .device-form{grid-template-columns:1fr 1fr;padding:14px 0;order:0}
+.device-form input,.device-form small{grid-column:1/-1}
+#info:has(form) :is(.device-actions,.danger-zone){display:none}
+#info .advanced{order:1}
+#info .danger-zone{order:2}
+#info summary{cursor:pointer;font-size:13px;color:var(--muted);padding:10px 0}
+.advanced{margin-top:15px;border-top:1px solid var(--line)}
+.danger-zone{margin-top:0}
+#info .detail .ip{word-break:normal}
+@container(max-width:570px){
+ .peer{gap:5px}
+ .rowname{gap:8px;padding-inline:6px}
+ #card:has(#state.online) .line{display:flex;flex-basis:100%}
+ #card:has(#state.online) .link{margin-left:auto}
+ #card:has(#state.online) .identity{max-width:none}
+ #card:has(#state.online) #step{display:flex;flex-basis:100%;padding-left:62px}
+}
+@media(max-width:849px){
+ #workspace:has(#inspector:not([hidden])){grid-template-columns:minmax(0,1fr)}
+ #workspace:has(#inspector:not([hidden])) .network-list{display:none}
+ #inspector{border-left:0;padding-inline:7vw}
+ .appbar{gap:22px;padding-inline:16px}
+ #profile{margin-left:0}
 }
