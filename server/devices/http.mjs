@@ -15,7 +15,8 @@ export function api(origin,auth,manage){
       const route=url.pathname.slice(prefix.length)
       if(req.method==='GET'){
         if(route==='health')return res.end('{"ok":true}')
-        if(route==='login')return await auth.login(req,res)
+        if(route==='login'||route==='renew')return await auth.login(req,res,route==='renew')
+        if(route==='required')return res.end('{"login":true}')
         if(route==='callback')return await auth.callback(req,res,url)
         if(route==='complete'){
           auth.subject(req)
@@ -32,7 +33,7 @@ export function api(origin,auth,manage){
       let command
       try{command=JSON.parse(Buffer.concat(chunks))}catch{}
       ensure(command&&typeof command==='object')
-      if(command.action==='logout'){auth.clear(req);return res.end('{"ok":true}')}
+      if(command.action==='logout'){auth.clear(req,res);return res.end('{"ok":true}')}
       res.end(JSON.stringify(await manage(subject,command)))
     }catch(e){
       const known=e instanceof Failure

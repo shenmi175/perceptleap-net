@@ -76,16 +76,18 @@ test('signed OIDC callback requires nonce/state, allowed group and single-use fl
  }
  const auth=sessions({origin,issuer,group:'net-users'},async()=>cfg)
  const res={writeHead(status,headers){this.headers=headers},end(){}}
- async function flow(){
-   await auth.login({},res)
+ async function flow(silent=false){
+   await auth.login({},res,silent)
    const params=new URL(res.headers.location).searchParams
+   assert.equal(params.get('prompt'),silent?'none':null)
    nonce=params.get('nonce')
    const url=new URL(origin+prefix+'callback?code=test&state='+params.get('state'))
    const req={headers:{cookie:res.headers['set-cookie'].split(';')[0]}}
    return ()=>auth.callback(req,res,url)
  }
- const done=await flow()
+ const done=await flow(true)
  await done()
+ assert.doesNotMatch(res.headers['set-cookie'][0],/Max-Age/)
  const req={headers:{cookie:res.headers['set-cookie'][0].split(';')[0]}}
  assert.equal(auth.subject(req),subject)
  await assert.rejects(done(),/login/)
@@ -95,4 +97,22 @@ test('signed OIDC callback requires nonce/state, allowed group and single-use fl
  group='net-users'
  const invalid=await flow();nonce='wrong'
  await assert.rejects(invalid())
+})
+test('silent login requires matching state even for non-interactive failures',async()=>{
+ const cfg=new oidc.Configuration({issuer,authorization_endpoint:issuer+'auth'},'test','secret')
+ const auth=sessions({origin,issuer},async()=>cfg)
+ const res={writeHead(status,h){this.h=h},end(){}}
+ for(const wrong of [true,false]){
+   await auth.login({},res,true)
+   const state=new URL(res.h.location).searchParams.get('state')
+   const req={headers:{cookie:res.h['set-cookie'].split(';')[0]}}
+   const url=new URL(origin+prefix+'callback?error=login_required&state='+(wrong?'bad':state))
+   if(wrong)await assert.rejects(auth.callback(req,res,url),/login/)
+   else{
+     await auth.callback(req,res,url)
+     assert.equal(res.h.location,prefix+'required')
+   }
+   assert.throws(()=>auth.subject(req))
+   await assert.rejects(auth.callback(req,res,url),/login/)
+ }
 })

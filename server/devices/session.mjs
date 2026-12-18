@@ -4,7 +4,7 @@ import {ensure} from './inventory.mjs'
 
 export const prefix='/_islet/devices/'
 const token=()=>randomBytes(32).toString('hex')
-const cookie=(name,value,age)=>'__Host-islet-'+name+'='+value+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age='+age
+const cookie=(name,value,age)=>'__Host-islet-'+name+'='+value+'; Path=/; Secure; HttpOnly; SameSite=Lax'+(age==null?'':'; Max-Age='+age)
 function read(req,name){
   const start='__Host-islet-'+name+'='
   return req.headers.cookie?.split(/;\s*/).find(v=>v.startsWith(start))?.slice(start.length)
@@ -26,14 +26,14 @@ export function sessions({origin,issuer,clientId,secret,group},discover=oidc.dis
     return cfg
   }
   return {
-    async login(req,res){
+    async login(req,res,silent=false){
       prune(pending)
       const cfg=await config()
       const state=oidc.randomState(),nonce=oidc.randomNonce(),verifier=oidc.randomPKCECodeVerifier()
-      const location=oidc.buildAuthorizationUrl(cfg,{scope:'openid profile',redirect_uri:callback,state,nonce,
+      const location=oidc.buildAuthorizationUrl(cfg,{...(silent?{prompt:'none'}:{}),scope:'openid profile',redirect_uri:callback,state,nonce,
         code_challenge_method:'S256',code_challenge:await oidc.calculatePKCECodeChallenge(verifier)})
       const id=token()
-      pending.set(id,{state,nonce,verifier,until:Date.now()+300000})
+      pending.set(id,{silent,state,nonce,verifier,until:Date.now()+300000})
       res.writeHead(302,{location:String(location),'set-cookie':cookie('flow',id,300)})
       res.end()
     },
@@ -41,6 +41,13 @@ export function sessions({origin,issuer,clientId,secret,group},discover=oidc.dis
       const id=read(req,'flow'),auth=pending.get(id)
       pending.delete(id)
       ensure(auth&&auth.until>Date.now(),401,'login')
+      if(auth.silent&&url.searchParams.has('error')){
+        const q=url.searchParams
+        ensure(q.getAll('state').length===1&&q.get('state')===auth.state&&!q.has('code')&&
+          ['login_required','interaction_required','consent_required'].includes(q.get('error')),401,'login')
+        res.writeHead(303,{location:prefix+'required','set-cookie':cookie('flow','',0)})
+        return res.end()
+      }
       const result=await oidc.authorizationCodeGrant(await config(),url,{
         pkceCodeVerifier:auth.verifier,expectedState:auth.state,expectedNonce:auth.nonce,idTokenExpected:true
       })
@@ -52,7 +59,7 @@ export function sessions({origin,issuer,clientId,secret,group},discover=oidc.dis
       ensure(ttl>0,401,'login')
       active.delete(read(req,'session'))
       active.set(sid,{subject:issuer.replace(/\/$/,'')+'/'+claims.sub,until:Date.now()+ttl*1000})
-      res.writeHead(303,{location:prefix+'complete','set-cookie':[cookie('session',sid,ttl),cookie('flow','',0)]})
+      res.writeHead(303,{location:prefix+'complete','set-cookie':[cookie('session',sid),cookie('flow','',0)]})
       res.end()
     },
     subject(req){
@@ -60,6 +67,6 @@ export function sessions({origin,issuer,clientId,secret,group},discover=oidc.dis
       ensure(entry&&entry.until>Date.now(),401,'login')
       return entry.subject
     },
-    clear(req){active.delete(read(req,'session'))}
+    clear(req,res){active.delete(read(req,'session'));res?.setHeader('set-cookie',cookie('session','',0))}
   }
 }

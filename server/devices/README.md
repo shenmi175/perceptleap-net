@@ -43,3 +43,16 @@ nginx -t && systemctl reload nginx
 - 仅按 issuer 和 sub 配对个人设备，排除标签节点。改名会改变私网域名。备注在 data/devices.db 中保存。删除前检查策略中的显式地址引用。在线删除要求请求显式携带 allowOnline=true，桌面端必须先确认断连后果。旧客户端缺少确认标记时仍只可删除离线设备。使用 ONLINE=1 bash tests/devices-lab.sh 测试真实临时在线节点。管理员对地址段、别名及外部应用的授权仍需单独审查。Headscale 与本地数据库之间没有分布式事务，写入超时后先刷新核对。
 - 备份时停止容器并保护 data。日志仅记录操作、主体摘要、节点编号与时间。密钥有效期 90 天，建议提前两周轮换。使用上面的创建命令写入 secrets/headscale.new，设置同样的属主和权限后原子替换 secrets/headscale，重启容器，用已授权的个人设备列表验证，最后在 Headscale 中按旧密钥前缀使其过期。健康检查只证明进程可用。
 - 回滚时移出 devices-net.conf，测试并重载 Nginx，在本目录执行 docker compose down。撤销专用 API 密钥并仅移除新增的 Authentik 回调，保留原有 /oidc/callback。保留 data 以便恢复备注。无需重启 Headscale。
+
+## 应用内单点登录
+
+在完成严格回调配置后，复制渲染后的 sso.py 至 /opt/isletlink-devices，在 Authentik Compose 目录执行。先运行事务回滚检查，确认结果后再应用。部署示例使用 Authentik 2026.11。运行前核对专属流程名称未被其他应用使用。
+
+```sh
+docker compose exec -T server ak shell -c 'import sys;exec(sys.stdin.read())' </opt/isletlink-devices/sso.py
+docker compose exec -T server ak shell -c 'import sys;MODE="apply";exec(sys.stdin.read())' </opt/isletlink-devices/sso.py
+```
+
+仅屿连提供方改用专属流程。登录流程复制默认绑定并复用密码、MFA 等阶段。后续增加默认阶段或更改绑定时应同步审核专属流程，重新运行检查可发现差异。恢复原提供方配置时将 apply 换成 rollback，保留专属流程供审查。重新配置提供方后复查回调和流程。
+
+仅设备管理的严格回调可跳过重复同意，注册设备仍需确认。可信设备可选记住身份 30 天，未选择时退出整个客户端即结束本地会话。设备服务使用最长 30 分钟的独立会话，过期时通过 renew 发起 prompt=none 重新校验组权限。应用内退出会清除本地身份分区，并尝试撤销当前身份和管理会话。离线或撤销失败时远端会话可能仍有效，可从身份服务的会话管理中撤销。退出不注销组网节点，也不清除外部浏览器。
