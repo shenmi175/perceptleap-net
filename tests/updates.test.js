@@ -41,3 +41,14 @@ test('accept only deployment hostnames',()=>{
  assert.throws(()=>validate({network:'vpn.test',identity:'evil.test/path'}))
  assert.equal(validate({network:'vpn.test',identity:'auth.test'}).server,'https://vpn.test')
 })
+test('another computer can receive a verified installer without running it',async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'islet-client-'))
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+ const platform=process.platform==='win32'?'linux':'win32'
+ const other={...release,file:files[platform]}
+ const get=async()=>Object.assign(Readable.from([content]),{headers:{}})
+ await assert.rejects(download(other,dir,new AbortController().signal,()=>{},get),/platform/)
+ const output=await download(other,dir,new AbortController().signal,()=>{},get,platform)
+ assert.equal(path.basename(output),files[platform])
+ assert.deepEqual(fs.readFileSync(output),content)
+})
