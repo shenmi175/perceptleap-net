@@ -1,0 +1,16 @@
+{
+  "name": "isletlink-device-api",
+  "version": "0.8.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.17"
+  },
+  "scripts": {
+    "start": "node main.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "openid-client": "6.9.1"
+  }
+}

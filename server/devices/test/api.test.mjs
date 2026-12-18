@@ -1,0 +1,96 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {inventory,headscale} from '../inventory.mjs'
+import {api} from '../http.mjs'
+import {sessions,prefix} from '../session.mjs'
+import * as oidc from 'openid-client'
+import {generateKeyPairSync,sign} from 'node:crypto'
+const origin='https://network.test',issuer='https://auth.test/app/',subject=issuer+'me'
+const sample={id:'8',name:'one',user:{id:1,provider:'oidc',providerId:subject},machineKey:'PRIVATE',createdAt:'today',ipAddresses:['100.64.0.2']}
+function fake(){
+ const first={...sample}
+ const all=[first,{...sample,id:'9',user:{...sample.user,providerId:issuer+'other'}},{...sample,id:'11',tags:['tag:islet-storage']},{...sample,id:'12',user:{id:6}}]
+ const state={first,all,policy:'{}',calls:[]}
+ state.manage=inventory(async(path,method)=>{
+   if(path==='node')return {nodes:all}
+   if(path==='policy')return {policy:state.policy}
+   if(!method)return {node:state.changed||first}
+   state.calls.push([path,method])
+   return {}
+ },':memory:')
+ return state
+}
+async function target(f){
+ const {devices}=await f.manage(subject,{action:'list'})
+ assert.equal(devices.length,1)
+ assert.ok(!JSON.stringify(devices).includes('PRIVATE'))
+ return devices[0]
+}
+test('only own personal nodes, no client-provided user or role',async()=>{
+ const f=fake(),row=await target(f)
+ for(const id of ['9','11','12','99','../8'])await assert.rejects(f.manage(subject,{...row,id,action:'delete',value:'one',userId:1}))
+ assert.deepEqual(f.calls,[])
+})
+test('notes sync and reject stale concurrent writes',async()=>{
+ const f=fake(),row=await target(f)
+ const results=await Promise.allSettled(['中文备注','stale'].map(value=>f.manage(subject,{...row,action:'note',value})))
+ assert.deepEqual(results.map(r=>r.status),['fulfilled','rejected'])
+ assert.equal((await target(f)).note,'中文备注')
+})
+test('stale identity, unsafe names, online deletion and address grants blocked',async()=>{
+ const f=fake(),row=await target(f)
+ for(const value of ['-bad','foo.bar','x/y','中文'])await assert.rejects(f.manage(subject,{...row,action:'rename',value}))
+ const del={...row,action:'delete',value:'one'}
+ f.first.online=true
+ await assert.rejects(f.manage(subject,del),/online/)
+ f.first.online=false;f.policy='100.64.0.2'
+ await assert.rejects(f.manage(subject,del),/referenced/)
+ f.policy='{}';f.changed={...sample,machineKey:'changed'}
+ await assert.rejects(f.manage(subject,del),/stale/)
+ assert.deepEqual(f.calls,[])
+ f.changed=null
+ for(const action of ['rename','expire','delete'])await f.manage(subject,{...row,action,value:action==='rename'?'new':'one'})
+ assert.deepEqual(f.calls,[['node/8/rename/new','POST'],['node/8/expire','POST'],['node/8','DELETE']])
+})
+test('internal API requires header, refuses browser origin, ignores supplied identity',async t=>{
+ const f=fake(),server=api(origin,{subject:()=>subject},f.manage)
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>server.close())
+ const post=headers=>fetch('http://127.0.0.1:'+server.address().port+prefix+'v1',{method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify({action:'list',subject:'other'})})
+ const hdr={'x-islet-client':'desktop'}
+ assert.equal((await post({})).status,403)
+ assert.equal((await post({...hdr,origin})).status,403)
+ assert.deepEqual((await (await post(hdr)).json()).devices.map(n=>n.id),['8'])
+})
+test('signed OIDC callback requires nonce/state, allowed group and single-use flow cookie',async()=>{
+ const {publicKey,privateKey}=generateKeyPairSync('rsa',{modulusLength:2048})
+ const b64=o=>Buffer.from(JSON.stringify(o)).toString('base64url')
+ let nonce,group='net-users'
+ const cfg=new oidc.Configuration({issuer,authorization_endpoint:issuer+'auth',token_endpoint:issuer+'token',jwks_uri:issuer+'keys'},'test','secret')
+ cfg[oidc.customFetch]=async u=>{
+   if(String(u).endsWith('/keys'))return Response.json({keys:[{...publicKey.export({format:'jwk'}),alg:'RS256',kid:'1'}]})
+   const now=Math.floor(Date.now()/1000)
+   const input=b64({alg:'RS256',kid:'1'})+'.'+b64({iss:issuer,sub:'me',aud:'test',groups:[group],iat:now,exp:now+300,nonce})
+   return Response.json({access_token:'test',token_type:'Bearer',id_token:input+'.'+sign('RSA-SHA256',Buffer.from(input),privateKey).toString('base64url')})
+ }
+ const auth=sessions({origin,issuer,group:'net-users'},async()=>cfg)
+ const res={writeHead(status,headers){this.headers=headers},end(){}}
+ async function flow(){
+   await auth.login({},res)
+   const params=new URL(res.headers.location).searchParams
+   nonce=params.get('nonce')
+   const url=new URL(origin+prefix+'callback?code=test&state='+params.get('state'))
+   const req={headers:{cookie:res.headers['set-cookie'].split(';')[0]}}
+   return ()=>auth.callback(req,res,url)
+ }
+ const done=await flow()
+ await done()
+ const req={headers:{cookie:res.headers['set-cookie'][0].split(';')[0]}}
+ assert.equal(auth.subject(req),subject)
+ await assert.rejects(done(),/login/)
+ auth.clear(req);assert.throws(()=>auth.subject(req))
+ group='other'
+ await assert.rejects((await flow())(),/forbidden/)
+ group='net-users'
+ const invalid=await flow();nonce='wrong'
+ await assert.rejects(invalid())
+})

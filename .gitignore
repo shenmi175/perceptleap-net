@@ -28,3 +28,5 @@ access/backups/
 docker/agent/credentials/
 docker/agent/state/
 !docker/agent/example.env
+server/devices/secrets/
+server/devices/data/
