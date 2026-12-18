@@ -17,7 +17,7 @@ while read -r hash file; do
     dest=$work/opt/perceptleap-net
     mkdir -p "$dest/resources/app"
     unzip -qo ".cache/$file" -d "$dest"
-    cp desktop/{auth.js,engine.js,index.html,main.js,package.json,preload.js,render.js,site.js,style.css,updates.js,icon.png,update-public.pem} "$dest/resources/app/"
+    cp desktop/{auth.js,engine.js,index.html,main.js,network.js,package.json,preload.js,render.js,site.js,style.css,updates.js,icon.png,update-public.pem} "$dest/resources/app/"
     if [[ "$file" == *win32* ]]; then
         mv "$dest/electron.exe" "$dest/PerceptLeap Net.exe"
         cp tests/windows.ps1 "$dest/Verify.ps1"

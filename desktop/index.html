@@ -20,10 +20,16 @@
 <main>
 <header><h1>我的网络</h1><button id="refresh" title="刷新设备" aria-label="刷新设备"><i data-icon="refresh"></i></button><button class="primary" data-open="invite"><i data-icon="plus"></i>添加设备</button></header>
 <div id="settings" hidden>
+<h3>网络连接</h3>
+<div class="preferences">
+<label><span>使用私网 DNS<small>允许系统解析私网设备域名。关闭后仍可用 IP 连接，修改时需要已连接。</small></span><input type="checkbox" role="switch" id="dns" disabled></label>
+<label id="unattendedRow" hidden><span>无人值守连接<small>开启后退出客户端、注销或重启仍可组网。仅建议在个人电脑上使用。</small></span><input type="checkbox" role="switch" id="unattended" disabled></label>
+<p id="backgroundStatus"></p>
+</div>
 <h3>客户端偏好</h3>
 <div class="preferences">
 <label><span>使用系统浏览器登录<small>默认在应用内登录并注册设备。开启后可使用浏览器已有的登录状态。</small></span><input type="checkbox" role="switch" id="externalBrowser"></label>
-<label><span>关闭窗口时保留托盘<small>保留托盘可维持 Windows 用户的网络会话。</small></span><input type="checkbox" role="switch" id="keepTray"></label>
+<label><span>关闭窗口时保留托盘<small>关闭窗口时继续在托盘中运行桌面客户端。</small></span><input type="checkbox" role="switch" id="keepTray"></label>
 <label><span>自动刷新设备<small>每 4 秒更新本机连接和同账号设备状态。</small></span><input type="checkbox" role="switch" id="autoRefresh"></label>
 <label><span>显示离线设备<small>关闭后默认只显示在线设备，仍可手动筛选。</small></span><input type="checkbox" role="switch" id="offline"></label>
 </div>
@@ -46,7 +52,7 @@
 </section>
 </div>
 <div class="toolbar"><h3 id="heading">网络设备</h3><b id="count">0</b>
-<label class="search"><i data-icon="search"></i><input id="find" placeholder="搜索设备或 IP" aria-label="搜索设备或 IP"></label>
+<label class="search"><i data-icon="search"></i><input id="find" placeholder="搜索名称、IP 或域名" aria-label="搜索名称、IP 或域名"></label>
 <select id="filter" aria-label="按状态筛选"><option value="all">全部状态</option><option value="online">在线</option><option value="offline">离线</option></select>
 </div>
 <article><div class="titles grid"><span>设备名称</span><span>网络地址</span><span>状态</span><span id="last">连接方式</span></div><div id="list"></div></article>

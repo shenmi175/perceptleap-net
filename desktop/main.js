@@ -1,4 +1,5 @@
 const {app,BrowserWindow,ipcMain,clipboard,session,Tray,Menu,nativeImage,shell,dialog,nativeTheme}=require('electron')
+const {powerMonitor}=require('electron')
 const site=require('./site')
 let net,accountURL
 let authWindow
@@ -65,15 +66,16 @@ async function change(op,value){
       const current=url?{auth:url}:await net.status()
       if(current.auth){
         await authorize(current.auth)
-      }else if(current.state!=='Running')throw Error('Login not ready')
+      }else if(!['Running','Starting'].includes(current.state))throw Error('Login not ready')
       return
     }
+    if(op==='unattended'&&value&&!await confirm('启用无人值守连接？','退出桌面、注销或重启后，此电脑仍可接入私网。其他本机用户也可能使用这条连接，只有启用者能管理配置。仅在可信电脑上开启。'))return {cancel:true}
     await net.action(op,value)
   }finally{changing=false}
 }
 function updateTray(s){
   const on=s.state==='Running'
-  const signature=JSON.stringify(s)
+  const signature=JSON.stringify({...s,auth:!!s.auth})
   if(signature===lastMenu)return
   lastMenu=signature
   tray.setToolTip('IsletLink | 屿连 · '+(on?'已连接':'未连接'))
@@ -88,7 +90,7 @@ function updateTray(s){
         if(!on)show()
       }catch{show()}
     }},
-    ...(on?[{type:'separator'},peer(s.self),...s.peers.filter(n=>n.ip).slice(0,10).map(peer)]:[]),
+    ...(on?[{type:'separator'},...(s.self.ip?[peer(s.self)]:[]),...s.peers.filter(n=>n.ip).slice(0,10).map(peer)]:[]),
     {type:'separator'},{label:'退出桌面程序',click:()=>app.quit()}
   ]))
 }
@@ -146,7 +148,7 @@ async function handle(op,value){
     }
     return updateRequest
   }
-  if(op==='settings')return {...preferences,version:app.getVersion(),host:new URL(require('./site').server).hostname}
+  if(op==='settings')return {...preferences,windows:process.platform==='win32',version:app.getVersion(),host:new URL(require('./site').server).hostname}
   if(op==='setting'){
     if(!Object.hasOwn(preferences,value.key)||typeof value.enabled!=='boolean')throw Error('Invalid input')
     const next={...preferences,[value.key]:value.enabled}
@@ -166,11 +168,16 @@ async function handle(op,value){
     copy(auth,true)
     return {ok:true}
   }
+  if(op==='diagnoseDNS')return net.checkDNS(value)
+  if(op==='dns'||op==='unattended'){
+    const result=await change(op,value)
+    return result||{ok:true}
+  }
   if(op==='status'){
     const s=await net.status()
     if(s.state==='Running')authWindow.complete()
     updateTray(s)
-    return s
+    return {...s,auth:!!s.auth}
   }
   if(op==='installer'){
     const file=value==='Windows'?'PerceptLeap-Net-Setup-x64.exe':'perceptleap-net_amd64.deb'
@@ -185,7 +192,7 @@ async function handle(op,value){
   }
   if(op==='copy'){
     const s=await net.status()
-    if(!value||![s.self,...s.peers].flatMap(n=>[n?.ip,n?.dns]).includes(value))throw Error('Invalid input')
+    if(s.state!=='Running'||!value||![s.self,...s.peers].flatMap(n=>[...(n?.addresses||[]),n?.dns]).includes(value))throw Error('Invalid input')
     copy(value)
   }else if(['login','connect','join','account','disconnect'].includes(op))await change(op,value)
   else throw Error('Invalid input')
@@ -242,10 +249,15 @@ else app.whenReady().then(async()=>{
     try{return await handle(op,value)}
     catch(e){
       if(e.message==='Invalid input')return {error:'内容格式不正确，请检查后重试。'}
+      if(op==='unattended'||op==='dns')return {error:'设置未生效，请确认已连接并有权修改本机的网络设置。'}
       if(op==='account')return {error:'无法打开账号中心，请检查网络。'}
       if(op==='login'||op==='connect')return {error:'未获取到登录链接，请检查网络服务和控制服务器连接。'}
       return {error:op==='join'?'接入失败，请检查网络或重新获取一次性邀请码。':'无法操作网络引擎，请检查服务状态和本机授权。'}
     }
+  })
+  powerMonitor.on('resume',()=>{
+    net.invalidate()
+    if(!win.isDestroyed())win.webContents.send('network-resume')
   })
   win.loadFile('index.html')
 })

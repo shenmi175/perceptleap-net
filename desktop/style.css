@@ -103,3 +103,12 @@ aside{overflow-y:auto}
 .preferences input:before{content:"";display:block;width:18px;height:18px;background:white;border-radius:50%}
 .preferences input:checked:before{transform:translateX(18px)}
 @media(max-height:650px){nav small{margin-top:14px}aside button{padding-block:8px}}
+
+#step .link{margin-left:auto}
+#step .ip,.grid .ip,#content .ip{overflow-wrap:anywhere;white-space:normal;text-align:left}
+#content .ip{justify-content:flex-end;text-align:right}
+.ip i{flex-shrink:0}
+.dns-result:empty{display:none}
+.dns-result{padding:13px;background:#191a21;border-radius:9px}
+.dns-result strong{font-weight:550;color:#d7caff}
+.dns-result p{font-size:13px;margin-top:6px}

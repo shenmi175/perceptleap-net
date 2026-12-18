@@ -11,18 +11,12 @@ function registration(url){
 function binary(platform){
   return platform==='win32' ? path.win32.join(process.env.ProgramFiles||'C:\\Program Files','PerceptLeap Engine','tailscale.exe') : '/opt/perceptleap-net/engine/tailscale'
 }
+const network=require('./network')
 function project(status,prefs){
-  const ours=prefs.ControlURL?.replace(/\/$/,'')===server
-  if(!ours && !(prefs.LoggedOut && status.BackendState==='NeedsLogin'))
-    return {state:'Foreign', peers:[]}
-  const url=status.BackendState==='NeedsLogin'?status.AuthURL||'':''
-  const auth=registration(url)
-  const node=n=>({name:n.DNSName?.split('.')[0]||n.HostName,ip:n.TailscaleIPs?.[0],online:n.Online,os:({linux:"Linux",windows:"Windows",darwin:"macOS",android:"Android",ios:"iOS"})[n.OS]||n.OS,
-    dns:n.DNSName?.replace(/\.$/,'')||'',version:n.Version?.split('-')[0]||'',seen:Date.parse(n.LastSeen)||0,
-    route:n.CurAddr?'直连':n.Active&&n.Relay?'中继 · '+n.Relay.toUpperCase():''})
-  const profile=ours&&status.BackendState!=='NeedsLogin'&&status.User?.[status.Self?.UserID]
-  return {state:status.BackendState,auth,account:profile?.LoginName||profile?.DisplayName||'',self:node(status.Self||{}),
-    peers:ours?Object.values(status.Peer||{}).filter(n=>status.Self?.UserID && n.UserID===status.Self.UserID).map(node):[]}
+  const snapshot=network.project(status,prefs)
+  if(snapshot.state==='Foreign')return snapshot
+  const auth=snapshot.state==='NeedsLogin'?registration(status.AuthURL):''
+  return {...snapshot,auth}
 }
 function loginOutput(proc){
   return new Promise((resolve,reject)=>{
@@ -37,7 +31,7 @@ function loginOutput(proc){
   })
 }
 // Keep the Windows user's local API session open between short CLI calls.
-// Never enable machine-wide unattended mode or retain the event stream.
+// This watcher never changes unattended mode or retains the event stream.
 function watchSession(executable,launch=spawn,retryMs=3000){
   let child,timer,stopped=false
   function connect(){
@@ -52,20 +46,36 @@ function watchSession(executable,launch=spawn,retryMs=3000){
   connect()
   return ()=>{stopped=true;clearTimeout(timer);child?.kill()}
 }
-function engine(socket){
+function engine(socket,execute=exec){
   let pendingLogin
   function start(...args){
     const endpoint=socket || (process.platform==='linux' ? '/run/perceptleap-net/engine.sock' : '')
     const prefix=endpoint?['--socket='+endpoint]:[]
-    return exec(socket ? require('node:path').resolve(__dirname,'../.cache/linux-engine/tailscale') : binary(process.platform),[...prefix,...args],{
+    return execute(socket ? require('node:path').resolve(__dirname,'../.cache/linux-engine/tailscale') : binary(process.platform),[...prefix,...args],{
       windowsHide:true,timeout:args.includes('--json')&&args[0]==='up'?310000:18000,maxBuffer:4194304,env:{...process.env,TS_NO_LOGS_NO_SUPPORT:'true'}})
   }
   async function cli(...args){return (await start(...args)).stdout}
-  async function status(){
+  const {status,invalidate}=network.reader(async()=>{
     const [p,s]=await Promise.all([cli('debug','prefs'),cli('status','--json')])
     return project(JSON.parse(s),JSON.parse(p))
+  })
+  async function checkDNS(ref){
+    const snapshot=await status()
+    const target=network.resolveDevice(snapshot,ref)
+    if(!target)return {code:'unavailable'}
+    const result=await network.diagnose(snapshot,ref)
+    const after=await status()
+    const device=network.resolveDevice(after,ref)
+    if(!device || JSON.stringify(device.addresses)!==JSON.stringify(target.addresses)
+      || device.dns!==target.dns || after.dnsEnabled!==snapshot.dnsEnabled
+      || after.suffix!==snapshot.suffix || after.magicDNS!==snapshot.magicDNS)return {code:'unavailable'}
+    return result
   }
   async function action(type,value,before){
+    invalidate()
+    try{return await run(type,value,before)}finally{invalidate()}
+  }
+  async function run(type,value,before){
     const s=before||await status()
     if(type==='join' && ['NeedsLogin','Stopped','NeedsMachineAuth'].includes(s.state)){
       if(!/^hskey-auth-[\w-]{24,160}$/.test(value))throw Error('Invalid input')
@@ -78,7 +88,16 @@ function engine(socket){
         return
       }finally{await fs.rm(dir,{recursive:true,force:true})}
     }
-    if(type==='disconnect' && s.state==='Running') return cli('down')
+    if(type==='disconnect' && ['Running','Starting'].includes(s.state)) return cli('down')
+    if(type==='unattended'&&process.platform==='win32'&&s.state==='Running'&&typeof value==='boolean')
+      return cli('set','--unattended='+value)
+    if(type==='dns'&&s.state==='Running'&&typeof value==='boolean')
+      return cli('set','--accept-dns='+value)
+    // A bare up resumes the stored profile without resetting DNS or unattended preferences.
+    if(type==='connect' && s.state==='Stopped' && s.siteId){
+      await cli('up')
+      return ''
+    }
     if(type==='connect' && ['NeedsLogin','Stopped'].includes(s.state)){
       try {
         const proc=start('up','--json','--login-server='+server,'--timeout=5m',...(socket?['--hostname=plnet-check-a']:[]))
@@ -91,6 +110,6 @@ function engine(socket){
     }
     throw Error('Unavailable')
   }
-  return {status,action,close:()=>pendingLogin?.kill()}
+  return {status,action,checkDNS,invalidate,close:()=>pendingLogin?.kill()}
 }
 module.exports={watchSession,loginOutput,binary,project,engine,server}

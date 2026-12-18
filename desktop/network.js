@@ -1,0 +1,119 @@
+// Internal view of one site. Never use display names or IPs as device identities.
+const {isIP,BlockList}=require('node:net')
+const {lookup}=require('node:dns').promises
+const {networkInterfaces}=require('node:os')
+const {createHash}=require('node:crypto')
+const {server}=require('./site')
+const siteId=createHash('sha256').update(server).digest('hex').slice(0,24)
+const osNames={linux:'Linux',windows:'Windows',darwin:'macOS',android:'Android',ios:'iOS'}
+function domain(name){
+  const host=typeof name==='string'?name.toLowerCase().replace(/\.$/,''):''
+  return host.length<=253 && !isIP(host) && host.split('.').every(s=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(s))?host:''
+}
+function normalize(ip){
+  if(typeof ip!=='string'||ip.includes('%'))return ''
+  if(isIP(ip)===4)return ip
+  if(isIP(ip)===6)return new URL('http://['+ip+']/').hostname.slice(1,-1)
+  return ''
+}
+function node(n){
+  const addresses=[...new Set((n.TailscaleIPs||[]).map(normalize).filter(Boolean))]
+  const dns=domain(n.DNSName)
+  const os=osNames[n.OS]||n.OS||''
+  const path=!n.Online?'unknown':n.CurAddr?'direct':n.Active&&n.Relay?'relay':'unknown'
+  const nodeId=typeof n.ID==='string'&&n.ID.length?n.ID:null
+  return {nodeId,addresses,ip:addresses.find(a=>isIP(a)===4)||addresses[0]||'',dns,
+    name:dns.split('.')[0]||n.HostName||'未命名设备',online:!!n.Online,os,
+    type:['Android','iOS'].includes(os)?'mobile':['Windows','Linux','macOS'].includes(os)?'computer':'unknown',
+    version:n.Version?.split('-')[0]||'',seen:Date.parse(n.LastSeen)||0,path,
+    route:path==='direct'?'直连':path==='relay'?'中继 · '+n.Relay.toUpperCase():''}
+}
+function project(status,prefs){
+  if(status.BackendState==='NoState')return {state:'NoState',peers:[]}
+  const ours=prefs.ControlURL?.replace(/\/$/,'')===server
+  if(!ours){
+    if(prefs.LoggedOut&&status.BackendState==='NeedsLogin')return {state:'NeedsLogin',peers:[]}
+    return {state:'Foreign',peers:[]}
+  }
+  const state=status.BackendState
+  const self=status.Self||{}
+  const profile=state!=='NeedsLogin'&&status.User?.[self.UserID]
+  const peers=Object.values(status.Peer||{}).filter(n=>self.UserID&&n.UserID===self.UserID).map(node)
+  return {siteId,state,account:profile?.LoginName||profile?.DisplayName||'',self:node(self),peers,
+    wantRunning:prefs.WantRunning===true,unattended:!!prefs.ForceDaemon,
+    dnsEnabled:prefs.CorpDNS===true,magicDNS:status.CurrentTailnet?.MagicDNSEnabled===true,
+    suffix:domain(status.CurrentTailnet?.MagicDNSSuffix||status.MagicDNSSuffix),
+    hasWarnings:!!status.Health?.length}
+}
+function listDevices(snapshot){
+  return snapshot.state==='Running'?[snapshot.self,...snapshot.peers]:[]
+}
+function resolveDevice(snapshot,ref){
+  if(!ref?.nodeId||snapshot.siteId!==ref.siteId)return null
+  const matches=listDevices(snapshot).filter(n=>n.nodeId===ref.nodeId)
+  return matches.length===1?matches[0]:null
+}
+// Detect overlap with locally connected subnets. This is not a full route-table audit.
+function overlaps(snapshot,target,interfaces){
+  const results=new Set()
+  for(const entries of Object.values(interfaces)){
+    if(!entries||entries.some(i=>snapshot.self.addresses.includes(normalize(i.address))))continue
+    for(const {address,cidr,internal} of entries){
+      if(internal||!cidr)continue
+      const ip=normalize(address)
+      const family=isIP(ip)
+      const prefix=Number(cidr.split('/')[1])
+      if(!family||!Number.isInteger(prefix)||prefix<0||prefix>(family===4?32:128))continue
+      const subnet=new BlockList()
+      const type=family===4?'ipv4':'ipv6'
+      subnet.addSubnet(ip,prefix,type)
+      for(const a of target.addresses)if(isIP(a)===family&&subnet.check(a,type))results.add(a)
+    }
+  }
+  return [...results]
+}
+async function diagnose(snapshot,ref,{query=lookup,interfaces=networkInterfaces(),timeout=4000}={}){
+  const n=resolveDevice(snapshot,ref)
+  if(!n)return {code:'unavailable'}
+  const overlap=overlaps(snapshot,n,interfaces)
+  if(!snapshot.dnsEnabled||!snapshot.magicDNS)return {code:'disabled',overlap}
+  if(!n.dns||!snapshot.suffix||!n.dns.endsWith('.'+snapshot.suffix)||!n.addresses.length)return {code:'missing',overlap}
+  let timer
+  try{
+    const answers=await Promise.race([
+      query(n.dns+'.',{all:true,verbatim:true}),
+      new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('timeout')),timeout)})
+    ])
+    const actual=[...new Set(answers.map(a=>normalize(a.address)).filter(Boolean))]
+    const missing=n.addresses.filter(a=>!actual.includes(a))
+    const unexpected=actual.filter(a=>!n.addresses.includes(a))
+    const code=!actual.length?'unresolved':unexpected.length?'conflict':missing.length?'partial':'ok'
+    return {code,actual,missing,unexpected,overlap}
+  }catch(e){return {code:e.message==='timeout'?'timeout':'unresolved',overlap}}
+  finally{clearTimeout(timer)}
+}
+// Share in-flight work only. Mutations invalidate older reads, including failed reads.
+function reader(read){
+  let pending,generation=0
+  function get(){
+    if(!pending){
+      const current=Promise.resolve().then(read)
+      pending=current
+      current.finally(()=>{if(pending===current)pending=null}).catch(()=>{})
+    }
+    return pending
+  }
+  async function status(){
+    for(;;){
+      const epoch=generation,current=get()
+      try{
+        const value=await current
+        if(epoch===generation)return value
+      }catch(error){
+        if(epoch===generation)throw error
+      }
+    }
+  }
+  return {status,invalidate(){generation++;pending=null}}
+}
+module.exports={project,listDevices,resolveDevice,diagnose,reader}
