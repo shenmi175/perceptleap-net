@@ -1,6 +1,10 @@
 #!/bin/sh
 set -e
 case "$1" in
-  remove|purge) rm -rf -- /var/lib/perceptleap-net /run/perceptleap-net /var/lib/perceptleap-net-owner; systemctl daemon-reload ;;
+  remove|purge) rm -rf -- /run/perceptleap-net; systemctl daemon-reload ;;
 esac
-if [ "$1" = purge ]; then rm -f -- /etc/perceptleap-net/site.json; fi
+# A normal removal keeps the node key, operator and site for reinstall.
+if [ "$1" = purge ]; then
+    rm -rf -- /var/lib/perceptleap-net /var/lib/perceptleap-net-owner
+    rm -f -- /etc/perceptleap-net/site.json
+fi

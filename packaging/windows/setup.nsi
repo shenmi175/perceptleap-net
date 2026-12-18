@@ -1,5 +1,6 @@
 Unicode true
 !include "x64.nsh"
+!include "FileFunc.nsh"
 !include "LogicLib.nsh"
 !include "MUI2.nsh"
 !define BRAND "IsletLink | 屿连"
@@ -33,6 +34,7 @@ Section
   SetShellVarContext all
   SetRegView 64
   Call ValidateDirectory
+  StrCmp $Restore 1 clientFiles
   StrCmp $OldDir "" 0 +2
   Call ChooseSite
   !insertmacro Reinstall
@@ -44,10 +46,23 @@ Section
   SetOutPath "$INSTDIR"
   File /r "${PAYLOAD}/*"
   File "app.ico"
-  StrCmp $Preserve 1 registration
   SetOutPath "${ENGINE_DIR}"
-  File "${ENGINE}/*"
   File "engine.ps1"
+  ${If} $Restore == 1
+    StrCpy $0 1
+    ${DisableX64FSRedirection}
+    ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${ENGINE_DIR}\engine.ps1" -RestoreIdentity' $0
+    ${EnableX64FSRedirection}
+    ${If} $0 != 0
+      SetOutPath "$TEMP"
+      !include "${REMOVE}"
+      Delete "$INSTDIR\app.ico"
+      MessageBox MB_ICONSTOP "无法安全恢复网络服务。已保留原设备身份，请检查服务归属与签名。"
+      Abort
+    ${EndIf}
+  ${EndIf}
+  StrCmp $Preserve 1 registration
+  File "${ENGINE}/*"
   StrCpy $0 1
   ${DisableX64FSRedirection}
   ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${ENGINE_DIR}\engine.ps1" -ConfigFile "$SiteFile"' $0
@@ -77,13 +92,25 @@ SectionEnd
 Section "Uninstall"
   SetShellVarContext all
   SetRegView 64
+  StrCpy $KeepArg ""
+  IfSilent silentOptions
+  MessageBox MB_YESNOCANCEL "保留设备身份以便重装吗？选择是将停用并保留专用服务和本机配置，选择否将删除服务和本机设备密钥。服务器记录不变。" IDYES keepIdentity IDNO chosen
+  Abort
+  silentOptions:
+    ${GetParameters} $1
+    ClearErrors
+    ${GetOptions} $1 "/KEEPIDENTITY" $2
+    IfErrors chosen
+  keepIdentity:
+    StrCpy $KeepArg "-KeepIdentity"
+  chosen:
   ReadRegStr $INSTDIR HKLM "${REGKEY}" "InstallLocation"
   StrCmp $INSTDIR "" 0 +2
     Abort
   SetOutPath "$TEMP"
   StrCpy $0 1
   ${DisableX64FSRedirection}
-  ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${ENGINE_DIR}\engine.ps1" -Remove' $0
+  ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${ENGINE_DIR}\engine.ps1" -Remove $KeepArg' $0
   ${EnableX64FSRedirection}
   ${If} $0 != 0
     MessageBox MB_ICONSTOP "引擎卸载失败，请关闭客户端并检查服务。"
@@ -94,7 +121,9 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\IsletLink 屿连.lnk"
   Delete "$DESKTOP\IsletLink 屿连.lnk"
   DeleteRegKey HKLM "${REGKEY}"
-  !insertmacro RemoveEngineFiles
+  ${If} $KeepArg == ""
+    !insertmacro RemoveEngineFiles
+  ${EndIf}
   !include "${REMOVE}"
   Delete "$INSTDIR\app.ico"
   Delete /REBOOTOK "$INSTDIR\Uninstall.exe"

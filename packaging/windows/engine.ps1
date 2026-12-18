@@ -1,4 +1,4 @@
-param([switch]$Remove,[switch]$ValidateOnly,[string]$ConfigFile)
+param([switch]$Remove,[switch]$KeepIdentity,[switch]$RestoreIdentity,[switch]$ValidateOnly,[string]$ConfigFile)
 $ErrorActionPreference = 'Stop'
 $marker = 'HKLM:\SOFTWARE\PerceptLeapNet'
 $service = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tailscale'
@@ -7,7 +7,7 @@ $state = Join-Path $env:ProgramData 'Tailscale'
 $binary = Join-Path $PSScriptRoot 'tailscaled.exe'
 $image = '"' + $binary + '"'
 $site = Join-Path $PSScriptRoot 'site.json'
-if ($Remove) {
+if ($Remove -or $RestoreIdentity) {
     $config = Get-Content -LiteralPath $site -Raw | ConvertFrom-Json
 } else {
     if (!(Test-Path -LiteralPath $ConfigFile -PathType Leaf)) { exit 20 }
@@ -39,6 +39,34 @@ function Remove-Engine {
     }
     if (Test-Path $state) { Remove-Item -LiteralPath $state -Recurse -Force }
     Remove-Item $marker -Force
+}
+if ($RestoreIdentity -or ($Remove -and $KeepIdentity)) {
+    $owned = Get-ItemProperty $marker
+    $svc = Get-ItemProperty $service
+    if ($owned.Engine -ne $binary -or $svc.ImagePath -ne $image) { throw 'Unexpected service owner' }
+    if ($RestoreIdentity) {
+        if ($owned.Retained -ne '1' -or $svc.Start -ne 4 -or
+            (Get-ItemProperty $policy).LoginURL -ne $settings.LoginURL -or
+            $svc.Environment -notcontains 'TS_NO_LOGS_NO_SUPPORT=true') { throw 'Invalid retained state' }
+        foreach ($file in 'tailscaled.exe','tailscale.exe','wintun.dll') {
+            if ((Get-AuthenticodeSignature (Join-Path $PSScriptRoot $file)).Status -ne 'Valid') { exit 19 }
+        }
+        try {
+            Set-Service Tailscale -StartupType Automatic
+            Start-Service Tailscale
+            (Get-Service Tailscale).WaitForStatus('Running',[TimeSpan]::FromSeconds(15))
+            Remove-ItemProperty $marker -Name Retained
+        } catch {
+            Set-Service Tailscale -StartupType Disabled
+            Stop-Service Tailscale
+            throw
+        }
+    } else {
+        Stop-Service Tailscale
+        Set-Service Tailscale -StartupType Disabled
+        New-ItemProperty $marker -Name Retained -Value '1' -PropertyType String -Force | Out-Null
+    }
+    exit 0
 }
 if ($Remove) {
     if ((Get-ItemProperty $marker).Engine -ne $binary) { throw 'Missing ownership marker' }

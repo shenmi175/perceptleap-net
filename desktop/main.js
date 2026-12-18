@@ -25,18 +25,24 @@ try{
 }catch{}
 async function uninstall(){
   if(!app.isPackaged)return {error:'开发模式不能卸载已安装的客户端。'}
-  if(!await confirm('卸载 IsletLink | 屿连？','将立即断开本机网络，移除客户端、专用服务和本机登录状态。服务器上的设备记录将保留。'))return {cancel:true}
+  const {response}=await dialog.showMessageBox(win,{type:'question',message:'卸载 IsletLink | 屿连？',
+    detail:'两种方式都会断开网络，服务器记录不变。保留身份可在重装时恢复原设备。'+
+      (process.platform==='win32'?'Windows 将保留已禁用的专用服务和配置。':'保留本机密钥及站点配置。')+
+      '转让电脑前请选择清除身份。',
+    buttons:['取消','保留身份并卸载','清除身份并卸载'],defaultId:0,cancelId:0})
+  if(!response)return {cancel:true}
+  const keep=response===1
   const run=require('node:util').promisify(require('node:child_process').execFile)
   try{
     if(process.platform==='win32'){
       const target=path.join(path.dirname(process.execPath),'Uninstall.exe')
       await run(path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'),
-        ['-NoProfile','-NonInteractive','-Command',"$ErrorActionPreference='Stop'; Start-Process -FilePath $env:PL_UNINSTALL -Verb RunAs -ArgumentList '/S'"],
+        ['-NoProfile','-NonInteractive','-Command',"$ErrorActionPreference='Stop'; Start-Process -FilePath $env:PL_UNINSTALL -Verb RunAs -ArgumentList "+(keep?"'/S','/KEEPIDENTITY'":"'/S'")],
         {windowsHide:true,env:{...process.env,PL_UNINSTALL:target}})
     }else{
       const desktop=path.join(app.getPath('desktop'),'perceptleap-net.desktop')
       const launcher=fs.readFileSync('/usr/share/applications/perceptleap-net.desktop','utf8')
-      await run('/usr/bin/pkexec',['/usr/bin/dpkg','--remove','perceptleap-net'])
+      await run('/usr/bin/pkexec',['/usr/bin/dpkg',keep?'--remove':'--purge','perceptleap-net'])
       try{if(fs.readFileSync(desktop,'utf8')===launcher)fs.unlinkSync(desktop)}catch{}
     }
     await management.logout()

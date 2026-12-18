@@ -1,3 +1,5 @@
+Var Restore
+Var KeepArg
 Var OldDir
 Var OldVersion
 Var Legacy
@@ -36,6 +38,17 @@ Function .onInit
   SetRegView 64
   ReadRegStr $0 HKLM "${REGKEY}" "DisplayName"
   ${If} $0 == ""
+    ReadRegStr $0 HKLM "SOFTWARE\PerceptLeapNet" "Retained"
+    ${If} $0 == "1"
+      ReadRegStr $0 HKLM "SOFTWARE\PerceptLeapNet" "Engine"
+      StrCmp $0 "${ENGINE_DIR}\tailscaled.exe" 0 conflict
+      IfFileExists "$PROGRAMFILES64\Tailscale\tailscale.exe" conflict
+      IfFileExists "${ENGINE_DIR}\site.json" 0 conflict
+      MessageBox MB_OKCANCEL "已找到本机保留的组网身份。继续安装将恢复原站点和网络服务。" /SD IDCANCEL IDCANCEL conflict
+      StrCpy $Restore 1
+      StrCpy $Preserve 1
+      Return
+    ${EndIf}
     IfFileExists "${ENGINE_DIR}\*.*" conflict
     IfFileExists "$PROGRAMFILES64\Tailscale\tailscale.exe" conflict
     ReadRegStr $0 HKLM "SYSTEM\CurrentControlSet\Services\Tailscale" "ImagePath"
@@ -70,6 +83,7 @@ Function .onInit
     ${AndIf} $OldVersion != "0.5.1"
     ${AndIf} $OldVersion != "0.5.2"
     ${AndIf} $OldVersion != "0.6.0"
+    ${AndIf} $OldVersion != "0.7.0"
     ${AndIf} $OldVersion != "${VERSION}"
       Goto conflict
     ${EndIf}

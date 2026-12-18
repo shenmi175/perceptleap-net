@@ -21,3 +21,21 @@ if python3 -I "$root/import-site" 'https://bad.test' auth.test; then exit 1; fi
 python3 -I "$root/import-site" net.test auth.test
 if python3 -I "$root/import-site" other.test auth.test 2>/dev/null; then exit 1; fi
 node -e "require('node:assert/strict').deepEqual(require('./desktop/site').parse(process.argv[1]),{server:'https://net.test',issuer:'https://auth.test'})" "$root/new/site.json"
+
+# Exercise actual postrm logic with a fake root and no access to host services.
+mkdir -p "$root/var/lib/perceptleap-net" "$root/run/perceptleap-net" "$root/bin"
+printf 'test-key' >"$root/var/lib/perceptleap-net/state"
+echo 1234 >"$root/var/lib/perceptleap-net-owner"
+printf '#!/bin/sh\nexit 0\n' >"$root/bin/systemctl"
+chmod +x "$root/bin/systemctl"
+sed -e "s|/var/lib/|$root/var/lib/|g;s|/run/|$root/run/|g;s|/etc/perceptleap-net|$root/etc|g" packaging/linux/postrm >"$root/postrm"
+PATH="$root/bin:$PATH" sh "$root/postrm" remove
+test ! -e "$root/run/perceptleap-net"
+sh "$root/preinst" install
+grep -Fx test-key "$root/var/lib/perceptleap-net/state"
+grep -Fx 1234 "$root/var/lib/perceptleap-net-owner"
+test -s "$root/etc/site.json"
+PATH="$root/bin:$PATH" sh "$root/postrm" purge
+test ! -e "$root/etc/site.json"
+test ! -e "$root/var/lib/perceptleap-net-owner"
+test ! -e "$root/var/lib/perceptleap-net"
