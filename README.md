@@ -11,6 +11,10 @@ IsletLink 为普通应用提供私有 IP 和域名连接。应用沿用自己的
 - 管理端使用 [Headscale UI](https://github.com/munmunmiao/headscale-ui)，仅通过管理机 SSH 隧道访问。桌面客户端不需要服务器 SSH 权限。
 - 桌面使用 [Electron](https://github.com/electron/electron) 和 [Tailscale](https://github.com/tailscale/tailscale) 网络引擎。本项目独立维护，与上游产品无官方关联。
 
+## NAS 和共享节点
+
+v0.7.0 桌面测试版支持筛选个人设备和共享节点。Agent 独立部署，面向 Linux amd64 的应用入口与存储入口可分别启用。部署前阅读 [访问策略与回滚](access/README.md)、[Docker Agent 使用说明](docker/agent/README.md) 和 [P0-04 / P0-05 验收结果](docs/p0-04-05.md)。这些工具不会在升级桌面端时修改服务器策略。
+
 ## 下载和原地更新
 
 在 [GitHub Releases](https://github.com/shenmi175/perceptleap-net/releases/latest) 获取 Windows x64 或 Ubuntu amd64 安装包。旧版 0.4.6 只能提示版本，需手动安装一次。0.5.0 起在「设置 → 检查更新」中选择「下载并安装」，下载时可取消。客户端验证签名、文件大小和 SHA-256 后请求安装确认及系统授权。
