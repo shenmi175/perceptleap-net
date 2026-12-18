@@ -2,6 +2,31 @@ Var OldDir
 Var OldVersion
 Var Legacy
 Var Preserve
+Var SiteFile
+
+Function ChooseSite
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR"
+  File "engine.ps1"
+  StrCpy $SiteFile "$EXEDIR\site.json"
+  IfFileExists "$SiteFile" validateSite
+  IfSilent invalidSite
+  MessageBox MB_OKCANCEL "请选择可信管理员提供的站点配置 site.json。" IDCANCEL invalidSite
+  nsDialogs::SelectFileDialog open "" "JSON (*.json)|*.json"
+  Pop $SiteFile
+  IfFileExists "$SiteFile" validateSite invalidSite
+  validateSite:
+    StrCpy $0 1
+    ${DisableX64FSRedirection}
+    ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\engine.ps1" -ValidateOnly -ConfigFile "$SiteFile"' $0
+    ${EnableX64FSRedirection}
+    StrCmp $0 0 0 invalidSite
+    StrCpy $SiteFile "$PLUGINSDIR\site.json"
+    Return
+  invalidSite:
+    MessageBox MB_ICONSTOP "未选择有效的站点配置，已停止安装。" /SD IDOK
+    Abort
+FunctionEnd
 
 ; Only accept this product's machine-wide installation record.
 Function .onInit
@@ -40,6 +65,7 @@ Function .onInit
     ${AndIf} $OldVersion != "0.4.4"
     ${AndIf} $OldVersion != "0.4.5"
     ${AndIf} $OldVersion != "0.4.6"
+    ${AndIf} $OldVersion != "0.5.0"
     ${AndIf} $OldVersion != "${VERSION}"
       Goto conflict
     ${EndIf}
@@ -106,6 +132,7 @@ FunctionEnd
         DetailPrint "保留网络服务和设备登录状态。"
         Goto updateOnly
       ${EndIf}
+      Call ChooseSite
       DetailPrint "正在卸载 PerceptLeap Net $OldVersion…"
       ClearErrors
       ${If} $Legacy == 1

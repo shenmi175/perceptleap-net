@@ -1,6 +1,5 @@
 const fs=require('node:fs')
 const path=require('node:path')
-const defaults={network:'net.example.com',identity:'auth.example.com'}
 function validate({network,identity}){
   for(const host of [network,identity]){
     if(typeof host!=='string'||host.length>253||!host.includes('.')||
@@ -10,12 +9,23 @@ function validate({network,identity}){
   if(network===identity)throw Error('Invalid site')
   return {server:'https://'+network,issuer:'https://'+identity}
 }
+function parse(file){
+  const names=JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''))
+  const site=validate(names)
+  for(const host of [names.network,names.identity]){
+    if(host.endsWith('.example.com')||!/\.[a-z]{2,63}$/.test(host))throw Error('Invalid DNS name')
+  }
+  return site
+}
 function read(){
-  if(!process.versions.electron||process.defaultApp)return validate(defaults)
+  if(!process.versions.electron||process.defaultApp){
+    if(process.env.PLNET_TEST_SOCKET&&process.env.PLNET_TEST_SITE)return parse(process.env.PLNET_TEST_SITE)
+    return validate(require('../config.example.json'))
+  }
   const file=process.platform==='win32'
     ? path.join(process.env.ProgramFiles,'PerceptLeap Engine','site.json')
     : '/etc/perceptleap-net/site.json'
-  if(fs.existsSync(file))return validate(JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,'')))
-  return validate(defaults)
+  if(!fs.existsSync(file))return {}
+  try{return parse(file)}catch{return {invalid:true}}
 }
-module.exports={...read(),validate}
+module.exports={...read(),validate,parse}

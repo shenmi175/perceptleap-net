@@ -11,11 +11,11 @@
 
 在 [GitHub Releases](https://github.com/shenmi175/perceptleap-net/releases/latest) 获取 Windows x64 或 Ubuntu amd64 安装包。旧版 0.4.6 只能提示版本，需手动安装一次。0.5.0 起在「设置 → 检查更新」中选择「下载并安装」，下载时可取消。客户端验证签名、文件大小和 SHA-256 后请求安装确认及系统授权。
 
-- Windows 用户退出托盘程序，在 0.4.3 至 0.4.6 的原安装目录选择「是，原地更新」。安装器只替换客户端，保留当前网络服务、设备状态及用户数据。更早版本使用不同安装架构，卸载重装会清除组网状态。
+- Windows 用户退出托盘程序，在 0.4.3 至 0.4.6 或 0.5.0 的原安装目录选择「是，原地更新」。安装器只替换客户端，保留当前网络服务、设备状态及用户数据。更早版本使用不同安装架构，卸载重装会清除组网状态。
 - Ubuntu 用户退出托盘后执行 `sudo apt install ./perceptleap-net_amd64.deb`。升级时网络服务可能短暂中断，设备密钥保留。不要在仅有的远程组网连接上执行升级。
 - 更新会将旧版的控制和身份域名迁移到独立的 site.json，后续升级沿用此文件。网页登录仍受身份服务过期策略约束。无法确认旧配置时请先核对原安装，不要通过卸载来修复登录。
-- 首次使用通用包时，请向自己的管理员获取仅包含 network 和 identity 两个域名的 `site.json`，例如 `{"network":"net.example.com","identity":"auth.example.com"}`。必须替换示例域名，不要添加密码。Windows 将文件放在安装器旁边，安装后配置保存在 Program Files 下的 PerceptLeap Engine 目录。Ubuntu 在安装前执行 `sudo install -Dm644 site.json /etc/perceptleap-net/site.json`。仅使用可信管理员提供的地址。
-- 已配置的私有构建仍可用于首次安装。请勿将其上传到公共仓库。
+- 首次使用通用包时，请向自己的管理员获取仅包含 network 和 identity 两个域名的 `site.json`，例如 `{"network":"net.example.com","identity":"auth.example.com"}`。必须替换示例域名，不要添加密码。Windows 安装时选择该文件或提前放在安装器旁边，安装后配置保存在 Program Files 下的 PerceptLeap Engine 目录。Ubuntu 首次启动时选择配置文件并核对两个地址，也可以在安装前执行 `sudo install -Dm644 site.json /etc/perceptleap-net/site.json`。仅使用可信管理员提供的地址。
+- 所有站点共用同一套安装包。管理员只分发 .local/site.json，切勿分发 local.json。
 
 ## 1. 生成你的配置
 
@@ -40,10 +40,9 @@ cp config.example.json local.json
 ```bash
 python3 configure.py
 cd .local
-node --test tests/*.test.js
 ```
 
-从此处起在 `.local/` 下执行命令。更改本地配置或拉取新源码后，在仓库根目录重新生成。生成过程会覆盖工作副本中的模板文件。请勿提交 `local.json`、`.local/`、私钥、服务端密钥或安装包。不要将密钥填进示例文件。
+第 2 节在 `.local/` 下执行。此目录只生成服务端模板、管理脚本和 site.json。使用过旧生成器时，先将原 .local 目录移出仓库妥善备份。更改本地配置或拉取新源码后，在仓库根目录重新生成。生成过程会覆盖工作副本中的模板文件。请勿提交 `local.json`、`.local/`、私钥、服务端密钥或安装包。不要将密钥填进示例文件。
 
 ## 2. 准备身份服务和服务器
 
@@ -65,15 +64,17 @@ node --test tests/*.test.js
 
 ## 3. 构建和安装
 
-构建环境需要 Node.js 22、bash、curl、zip、unzip、dpkg-deb、GNU 核心工具和支持 MSI 解包的 7z。构建会从上游下载固定版本的依赖并校验哈希。
+回到仓库根目录。客户端构建不依赖 local.json 或 configure.py。构建环境需要 Node.js 22、bash、curl、zip、unzip、dpkg-deb、GNU 核心工具和支持 MSI 解包的 7z。构建会从上游下载固定版本的依赖并校验哈希。
 
 ```bash
+node --test tests/*.test.js
+bash tests/migrate.sh
 ./packaging/fetch.sh
 ./build.sh
 (cd dist && sha256sum -c SHA256SUMS)
 ```
 
-将 `dist/` 中的对应安装包私下交付给自己的用户。安装包和构建目录包含你配置的服务地址。用户点击「登录并注册设备」，在身份窗口确认本机。同一台电脑的应用内登录和账号中心共用独立浏览器会话，可在设置中清除。设备注册与网页登录分别到期。
+将 `dist/` 中对应平台的安装包交付给用户，单独提供站点配置。用户点击「登录并注册设备」，在身份窗口确认本机。同一台电脑的应用内登录和账号中心共用独立浏览器会话，可在设置中清除。设备注册与网页登录分别到期。
 
 Windows 安装器需要管理员权限，使用固定的系统服务目录。检测到其他 Tailscale 安装时会拒绝接管。可兼容版本在原目录更新时可保留设备状态。完整卸载会断网，避免通过唯一的远程连接卸载。外层安装程序未签名，部署前请先在测试机验证安装、连接、升级和卸载。
 
@@ -81,7 +82,7 @@ Windows 安装器需要管理员权限，使用固定的系统服务目录。检
 
 只有点击检查或下载时才访问 GitHub Releases。GitHub 能看到来源 IP 和请求的发布文件名。请求不附带用户、设备名、凭据或组网信息。若维护自己的分支，请更换 desktop/updates.js 中的发布源及 desktop/update-public.pem 公钥，并独立管理签名私钥。
 
-维护者从未配置的干净模板执行 `GENERIC=1 ./build.sh`，再运行 `node packaging/sign-release.cjs /path/to/signing.key` 生成 Ed25519 签名清单。核对包中没有实际部署信息后，将两个安装包、update.json 和 SHA256SUMS 作为 v版本号 的同一正式 Release 发布。严禁上传签名私钥。清单签名用于应用内检查，不能替代 Windows Authenticode 或发行版签名。
+维护者在仓库根目录执行 `./build.sh`，再运行 `node packaging/sign-release.cjs /path/to/signing.key` 生成 Ed25519 签名清单。核对包中没有实际部署信息后，将两个安装包、update.json 和 SHA256SUMS 作为 v版本号 的同一正式 Release 发布。严禁上传签名私钥。清单签名用于应用内检查，不能替代 Windows Authenticode 或发行版签名。
 
 自建控制面不等于完全无外部流量。证书签发、DNS、依赖下载和系统组件仍可能访问外部服务。请根据自己的运行环境审计网络行为。
 

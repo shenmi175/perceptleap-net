@@ -178,8 +178,8 @@ function openPanel(key){
      if(r.error)notify(r.error)
    },'link')
    for(const [name,text] of Object.entries({
-     'Ubuntu':'在新电脑上双击 perceptleap-net_amd64.deb，确认安装。首次启动时按系统提示授权。',
-     'Windows':'在新电脑上运行 PerceptLeap-Net-Setup-x64.exe，确认安装。若有其他 Tailscale 账户，请先检查已有配置。'
+     'Ubuntu':'在新电脑上双击 perceptleap-net_amd64.deb，确认安装。首次启动时选择管理员提供的 site.json 并授权。',
+     'Windows':'在新电脑上运行 PerceptLeap-Net-Setup-x64.exe，按提示选择管理员提供的 site.json。若有其他 Tailscale 账户，请先检查已有配置。'
    })){
      const b=button(name,()=>{
        for(const item of controls.children)item.classList.toggle('active',item===b);content.querySelector('.feedback')?.remove()

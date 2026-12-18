@@ -11,7 +11,6 @@ SetCompress force
 !define MUI_ICON "app.ico"
 !define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\PerceptLeapNet"
 !define ENGINE_DIR "$PROGRAMFILES64\PerceptLeap Engine"
-!define VERSION "0.5.0"
 !define MUI_DIRECTORYPAGE_TEXT_TOP "选择客户端安装目录。如已安装 PerceptLeap Net，点击「安装」后可选择原地更新或卸载重装。网络服务将安装在受保护的系统目录中。"
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE ValidateDirectory
 !insertmacro MUI_PAGE_DIRECTORY
@@ -33,6 +32,8 @@ Section
   SetShellVarContext all
   SetRegView 64
   Call ValidateDirectory
+  StrCmp $OldDir "" 0 +2
+  Call ChooseSite
   !insertmacro Reinstall
   StrCmp $Preserve 1 clientFiles
   IfFileExists "$INSTDIR\*.*" 0 +3
@@ -48,10 +49,10 @@ Section
   File "engine.ps1"
   StrCpy $0 1
   ${DisableX64FSRedirection}
-  ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${ENGINE_DIR}\engine.ps1" -ConfigFile "$EXEDIR\site.json"' $0
+  ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${ENGINE_DIR}\engine.ps1" -ConfigFile "$SiteFile"' $0
   ${EnableX64FSRedirection}
   ${If} $0 != 0
-    MessageBox MB_ICONSTOP "网络引擎安装失败 ($0)。17 表示已有服务、数据或策略，19 表示签名验证失败，20 表示需要在安装包旁放置 site.json。"
+    MessageBox MB_ICONSTOP "网络引擎安装失败 ($0)。17 表示已有服务、数据或策略，19 表示签名验证失败，20 表示站点配置无效。"
     SetOutPath "$TEMP"
     !insertmacro RemoveEngineFiles
     !include "${REMOVE}"

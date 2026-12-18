@@ -19,3 +19,7 @@ local.json
 *.msi
 __pycache__/
 !desktop/update-public.pem
+
+site.json
+preferences.json
+.release/

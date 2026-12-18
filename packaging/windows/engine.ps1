@@ -1,4 +1,4 @@
-param([switch]$Remove,[string]$ConfigFile)
+param([switch]$Remove,[switch]$ValidateOnly,[string]$ConfigFile)
 $ErrorActionPreference = 'Stop'
 $marker = 'HKLM:\SOFTWARE\PerceptLeapNet'
 $service = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tailscale'
@@ -7,17 +7,20 @@ $state = Join-Path $env:ProgramData 'Tailscale'
 $binary = Join-Path $PSScriptRoot 'tailscaled.exe'
 $image = '"' + $binary + '"'
 $site = Join-Path $PSScriptRoot 'site.json'
-$config = @{network='net.example.com';identity='auth.example.com'}
 if ($Remove) {
     $config = Get-Content -LiteralPath $site -Raw | ConvertFrom-Json
-} elseif ($config.network -eq ('net.'+'example.com')) {
+} else {
     if (!(Test-Path -LiteralPath $ConfigFile -PathType Leaf)) { exit 20 }
     $config = Get-Content -LiteralPath $ConfigFile -Raw | ConvertFrom-Json
 }
 foreach ($hostName in @($config.network,$config.identity)) {
-    if ($hostName -notmatch '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$' -or $hostName -like '*.example.com') { exit 20 }
+    if ($hostName -isnot [string] -or $hostName.Length -gt 253 -or $hostName -cnotmatch '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z]{2,63}\z' -or $hostName -like '*.example.com') { exit 20 }
 }
 if ($config.network -eq $config.identity) { exit 20 }
+if ($ValidateOnly) {
+    @{network=$config.network;identity=$config.identity} | ConvertTo-Json | Set-Content -LiteralPath $site -Encoding ASCII
+    exit 0
+}
 $settings = @{LoginURL=('https://'+$config.network); InstallUpdates='never'; CheckUpdates='never'}
 function Remove-Engine {
     if (Test-Path $service) {

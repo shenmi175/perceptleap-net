@@ -1,4 +1,4 @@
-"""Render a private working copy from the public templates without embedding secrets."""
+"""Render server templates and a standalone client site file."""
 from pathlib import Path
 import ipaddress
 import json
@@ -17,7 +17,7 @@ if cfg.keys() != template.keys() or not all(isinstance(v, str) for v in cfg.valu
 domains = [cfg[k] for k in ("network", "identity", "magic_dns")]
 for host in domains:
     if (len(host) > 253 or "." not in host or host.endswith(".example.com")
-        or not host[-1:].isalpha() or not all(
+        or not re.search(r"\.[a-z]{2,63}$", host) or not all(
             re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", part)
             for part in host.split("."))):
         raise SystemExit("Use your own lowercase DNS names without scheme, port or path.")
@@ -31,13 +31,15 @@ if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,62}", cfg["ssh_host"]):
 out = root / ".local"
 out.mkdir(mode=0o700, exist_ok=True)
 marker = out / ".configured"
+if (out / "build.sh").exists():
+    raise SystemExit("Archive the old .local directory first, then rerun configure.py.")
 marker.unlink(missing_ok=True)
 mapping = {v:cfg[k] for k,v in template.items()}
 mapping[r"net\.example\.com"] = cfg["network"].replace(".",r"\.")
 pattern = re.compile("|".join(map(re.escape, mapping)))
-files = subprocess.check_output(["git","ls-files","-z","--","desktop","server","packaging",
-    "tests","build.sh","deploy.sh","admin.sh","hs"], cwd=root).decode().split("\0")
-if "build.sh" not in files:
+files = subprocess.check_output(["git","ls-files","-z","--","server",
+    "deploy.sh","admin.sh","hs"], cwd=root).decode().split("\0")
+if "deploy.sh" not in files:
     raise SystemExit("Run this script from a Git clone.")
 for name in filter(None, files):
     source, target = root/name, out/name
@@ -47,5 +49,8 @@ for name in filter(None, files):
     else:
         target.write_text(pattern.sub(lambda m:mapping[m[0]], source.read_text()))
     shutil.copymode(source,target)
+site = out / "site.json"
+site.write_text(json.dumps({k: cfg[k] for k in ("network", "identity")}) + "\n")
+site.chmod(0o600)
 marker.touch()
-print("Ready. Run build and deployment commands inside .local/")
+print("Server files ready in .local/. Distribute only .local/site.json to clients.")

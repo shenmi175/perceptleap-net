@@ -1,10 +1,9 @@
 const {app,BrowserWindow,ipcMain,clipboard,session,Tray,Menu,nativeImage,shell,dialog,nativeTheme}=require('electron')
-const {engine,binary,watchSession}=require('./engine')
-const {identity,accountURL}=require('./auth')
+const site=require('./site')
+let net,accountURL
 let authWindow
 const path=require('node:path')
 const fs=require('node:fs')
-const net=engine(!app.isPackaged && process.env.PLNET_TEST_SOCKET)
 app.name='PerceptLeap Net'
 app.commandLine.appendSwitch('class','perceptleap-net')
 app.commandLine.appendSwitch('disable-background-networking')
@@ -185,8 +184,33 @@ async function handle(op,value){
   else throw Error('Invalid input')
   return {ok:true}
 }
+async function importSite(){
+  if(site.invalid||process.platform!=='linux'){
+    dialog.showErrorBox('站点配置不可用','请联系管理员检查系统中的 site.json。')
+    return
+  }
+  const choice=await dialog.showOpenDialog({title:'选择管理员提供的站点配置 site.json',filters:[{name:'JSON',extensions:['json']}],properties:['openFile']})
+  if(choice.canceled)return
+  const {server,issuer}=site.parse(choice.filePaths[0])
+  const answer=await dialog.showMessageBox({type:'question',message:'确认使用此站点？',
+    detail:'网络服务　'+server+'\n身份服务　'+issuer+'\n请核对两个地址，仅导入可信配置。',
+    buttons:['取消','导入'],defaultId:0,cancelId:0})
+  if(answer.response!==1)return
+  const run=require('node:util').promisify(require('node:child_process').execFile)
+  await run('/usr/bin/pkexec',['/opt/perceptleap-net/import-site',new URL(server).hostname,new URL(issuer).hostname])
+  app.relaunch()
+}
 if(!app.requestSingleInstanceLock())app.quit()
-else app.whenReady().then(()=>{
+else app.whenReady().then(async()=>{
+  if(!site.server){
+    try{await importSite()}catch{dialog.showErrorBox('站点导入失败','请检查配置中的 network、identity 域名及系统授权，然后重新打开应用。')}
+    app.quit()
+    return
+  }
+  const {engine,binary,watchSession}=require('./engine')
+  const auth=require('./auth')
+  accountURL=auth.accountURL
+  net=engine(!app.isPackaged && process.env.PLNET_TEST_SOCKET)
   app.once('will-quit',net.close)
   if(process.platform==='win32'){
     const stop=watchSession(binary('win32'))
@@ -198,7 +222,7 @@ else app.whenReady().then(()=>{
   const icon=nativeImage.createFromPath(path.join(__dirname,'icon.png'))
   win=new BrowserWindow({width:1040,height:728,minWidth:800,minHeight:580,icon,autoHideMenuBar:true,
     backgroundColor:'#131419',webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,preload:path.join(__dirname,'preload.js')}})
-  authWindow=identity(win)
+  authWindow=auth.identity(win)
   tray=new Tray(icon.resize({width:24,height:24}))
   tray.on('click',show)
   app.on('second-instance',show)

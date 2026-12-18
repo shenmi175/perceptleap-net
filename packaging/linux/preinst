@@ -4,13 +4,15 @@ set -eu
 dir=/etc/perceptleap-net
 app=/opt/perceptleap-net/resources/app
 if [ -s "$dir/site.json" ]; then exit 0; fi
-network=net.example.com
-identity=auth.example.com
+[ -f "$app/engine.js" ] || exit 0
+[ ! -f "$app/site.js" ] || exit 0
+network=
+identity=
 if [ -f "$app/engine.js" ] && [ -f "$app/auth.js" ]; then
     network=$(sed -n "s|^const server='https://\\([a-z0-9.-]*\\)'$|\\1|p" "$app/engine.js")
     identity=$(sed -n "s|^const accountURL='https://\\([a-z0-9.-]*\\)/if/user/'$|\\1|p" "$app/auth.js")
 fi
-if [ -z "$network" ] || [ -z "$identity" ] || [ "$network" = 'net.'example.com ]; then
+if [ -z "$network" ] || [ -z "$identity" ]; then
     echo "Provide /etc/perceptleap-net/site.json with network and identity hostnames before installing." >&2
     exit 1
 fi
