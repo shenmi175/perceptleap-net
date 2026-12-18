@@ -12,16 +12,20 @@
   <nav>
     <small>工作区</small>
     <button data-page="home" class="selected"><i data-icon="network"></i>我的网络</button>
-    <button data-page="devices"><i data-icon="devices"></i>设备管理</button>
     <button data-open="invite"><i data-icon="plus"></i>添加设备</button>
-    <button id="account"><i data-icon="shield"></i>账号中心</button>
   </nav>
-  <div class="bottom"><button data-page="settings"><i data-icon="settings"></i>设置</button><button data-open="about"><i data-icon="help"></i>使用帮助</button>
+  <div class="bottom"><button data-page="settings"><i data-icon="settings"></i>设置</button>
   <div class="host"><i data-icon="server"></i><div>私有网络<small id="serverName"></small></div></div></div>
 </aside>
 <main>
 <header><h1>我的网络</h1><button id="refresh" title="刷新设备" aria-label="刷新设备"><i data-icon="refresh"></i></button><button class="primary" data-open="invite"><i data-icon="plus"></i>添加设备</button></header>
 <div id="settings" hidden>
+<h3>账号与帮助</h3>
+<div class="preferences">
+<div><span>登录账号<small id="accountName">管理账号资料与登录安全</small></span><button id="account"><i data-icon="shield"></i>账号中心</button></div>
+<div><span>快速入门<small>了解设备接入、私网域名和权限管理</small></span><button data-open="about"><i data-icon="help"></i>使用帮助</button></div>
+<div><span>应用内登录会话<small>清除后需重新验证账号，已注册设备仍可组网。</small></span><button id="clearIdentity">清除会话</button></div>
+</div>
 <h3>网络连接</h3>
 <div class="preferences">
 <label><span>使用私网 DNS<small>允许系统解析私网设备域名。关闭后仍可用 IP 连接，修改时需要已连接。</small></span><input type="checkbox" role="switch" id="dns" disabled></label>
@@ -32,25 +36,15 @@
 <div class="preferences">
 <label><span>使用系统浏览器登录<small>默认在应用内登录并注册设备。系统浏览器与应用内设备管理的会话相互独立。</small></span><input type="checkbox" role="switch" id="externalBrowser"></label>
 <label><span>关闭窗口时保留托盘<small>关闭窗口时继续在托盘中运行桌面客户端。</small></span><input type="checkbox" role="switch" id="keepTray"></label>
-<label><span>自动刷新设备<small>每 4 秒更新本机连接和同账号设备状态。</small></span><input type="checkbox" role="switch" id="autoRefresh"></label>
+<label><span>自动刷新设备<small>每 4 秒更新本机连接和网络设备状态。</small></span><input type="checkbox" role="switch" id="autoRefresh"></label>
 <label><span>显示离线设备<small>关闭后默认只显示在线设备，仍可手动筛选。</small></span><input type="checkbox" role="switch" id="offline"></label>
 </div>
-<h3>账号与登录</h3>
-<div class="preferences"><div><span>应用内登录会话<small>注册设备、账号中心和设备管理共用应用内会话。清除后不会断开组网。</small></span><button id="clearIdentity">清除会话</button></div></div>
 <h3>应用管理</h3>
 <div class="preferences"><div><span>IsletLink | 屿连 <small id="version"></small></span><button id="checkUpdates">检查更新</button></div>
 <p id="updateResult" role="status">手动检查 GitHub Releases，安装前验证签名和哈希。访问会暴露来源 IP，不发送账号或设备信息。</p>
 <div id="updateActions" hidden><progress max="100" value="0" hidden></progress><button id="installUpdate" class="primary">下载并安装</button><button id="cancelUpdate" hidden>取消下载</button></div>
 <div><span>移除本机客户端</span><button class="danger" id="uninstall">卸载应用</button></div>
-<p>卸载时可保留设备身份，重装后沿用原设备。清除本机身份后，旧记录可在设备管理中删除。</p></div>
-</div>
-<div id="management" hidden>
-<p>管理同一账号下的个人设备。共享节点由管理员维护。</p>
-<div class="toolbar"><h3>个人设备</h3><b id="managedCount">0</b>
-<label class="search"><i data-icon="search"></i><input id="managedQuery" placeholder="搜索名称、备注或 IP" aria-label="搜索个人设备"></label>
-<select id="managedFilter" aria-label="设备在线状态"><option value="all">全部状态</option><option value="online">在线</option><option value="offline">离线</option></select></div>
-<article id="inventory" aria-live="polite"></article>
-<p id="manageHint"></p>
+<p>卸载时可保留设备身份，重装后沿用原设备。清除本机身份后，旧记录可在「我的网络」中删除。</p></div>
 </div>
 <div id="workspace">
 <div id="home">
@@ -62,11 +56,12 @@
 </section>
 </div>
 <div class="toolbar"><h3 id="heading">网络设备</h3><b id="count">0</b>
-<label class="search"><i data-icon="search"></i><input id="find" placeholder="搜索名称、IP 或域名" aria-label="搜索名称、IP 或域名"></label>
+<label class="search"><i data-icon="search"></i><input id="find" placeholder="搜索设备、备注或 IP" aria-label="搜索名称、备注、IP 或域名"></label>
 <select id="scope" aria-label="设备归属" hidden><option value="all">全部设备</option><option value="mine">个人设备</option><option value="shared">共享节点</option></select>
 <select id="filter" aria-label="按状态筛选"><option value="all">全部状态</option><option value="online">在线</option><option value="offline">离线</option></select>
 </div>
 <article><div class="titles grid"><span>设备名称</span><span>网络地址</span><span>状态</span><span id="last">连接方式</span></div><div id="list"></div></article>
+<div id="manageHint" role="status"></div>
 </div></main>
 <dialog><div class="line"><h2 id="title"></h2><button id="close" aria-label="关闭">✕</button></div>
 <div id="tabs"><button data-open="invite">添加新设备</button><button data-open="join">输入邀请码</button></div>

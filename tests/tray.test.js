@@ -10,7 +10,7 @@ test('tray prioritizes live addresses, separates actions and exposes a pending r
  const click=name=>items.find(i=>i.label?.startsWith(name)).click()
  click('复制本机 IP');click('复制本机域名')
  items.find(i=>i.submenu).submenu[0].click()
- click('设备管理');click('添加设备');click('设置');click('检查更新');click('重启桌面')
+ click('网络设备');click('添加设备');click('设置');click('检查更新');click('重启桌面')
  assert.deepEqual(log,[['copy',s.self.ip],['copy',s.self.dns],['copy','100.64.0.3'],
    ['open','devices'],['open','invite'],['open','settings'],['open','updates'],['restart','0.8.2']])
 })

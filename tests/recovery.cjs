@@ -47,7 +47,7 @@ const assert=require('node:assert/strict')
    assert.equal(await p.locator('dialog').isVisible(),false)
    await p.waitForTimeout(2100)
    const actions=await app.evaluate(()=>globalThis.commands)
-   assert.ok(actions.every(op=>['status','diagnoseDNS'].includes(op)))
+   assert.ok(actions.every(op=>['status','diagnoseDNS','devices'].includes(op)))
    console.log('NoState recovery, DNS conflict and explicit stop on resume OK')
  }finally{await app.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})

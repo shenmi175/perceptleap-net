@@ -32,23 +32,21 @@ const fs=require('node:fs')
      popup.destroy()
      return cookies.length
    },set)
+   await page.click('[data-page=settings]')
    await page.click('#account')
    assert.equal(await check(true),1)
    await page.click('#account')
    assert.equal(await check(),1)
-   const visible=await app.evaluate(async({app,BrowserWindow})=>{
-     let shown=false
-     app.on('browser-window-created',(_,w)=>w.on('show',()=>{shown=true}))
+   await app.evaluate(({app,BrowserWindow})=>{
+     globalThis.shown=false
+     app.on('browser-window-created',(_,w)=>w.on('show',()=>{globalThis.shown=true}))
      const main=BrowserWindow.getAllWindows().find(w=>!w.getParentWindow())
      main.webContents.send('tray-open','devices')
-     for(let i=0;i<100;i++){
-       if(globalThis.renewals&&BrowserWindow.getAllWindows().length===1)return shown
-       await new Promise(r=>setTimeout(r,100))
-     }
-     throw Error('silent SSO did not complete')
    })
-   assert.equal(visible,false)
-   await page.waitForSelector('#manageHint button')
+   await page.waitForSelector('#workspace')
+   const result=await page.evaluate(()=>network.call('devices',{action:'list'}))
+   assert(result.login)
+   assert.deepEqual(await app.evaluate(()=>[globalThis.renewals,globalThis.shown]),[1,false])
    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].webContents.send('tray-open','settings'))
    await page.waitForSelector('#settings')
    await page.click('#clearIdentity')

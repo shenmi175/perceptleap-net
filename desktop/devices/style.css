@@ -1,14 +1,11 @@
 #workspace .grid{grid-template-columns:minmax(0,1.5fr) minmax(119px,1fr) .6fr minmax(68px,.8fr) 32px}
 .more{padding:5px 6px;color:#c6b6fc;background:none;border-color:transparent}
-#management p{color:var(--muted);margin:16px 0;font-size:13px}
-#managedCount{padding:0 7px;background:#30313d;border-radius:6px}
-#inventory .grid{grid-template-columns:minmax(0,1.6fr) minmax(120px,1fr) .65fr 112px 36px}
-#inventory .grid:not(.titles){border-top:1px solid var(--line)}
-#inventory small,#inventory strong{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-#inventory .rowname>div:last-child{flex:1}
-#inventory .empty{gap:14px}
-#inventory .current{color:var(--purple);font-size:12px}
-#inventory .ip{overflow-wrap:anywhere}
-#content .device-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.rowname small{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#manageHint{color:var(--muted);font-size:13px;display:flex;gap:10px;align-items:center;margin:12px 0}
+#manageHint:empty{display:none}
+#manageHint button{flex:none}
+dialog{max-height:92vh;overflow:auto}
+#content .device-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px}
 #content .device-form{display:grid;gap:12px}
-@media(max-width:890px){#inventory .grid{grid-template-columns:minmax(0,1fr) 116px 54px 85px 33px}#inventory .glyph{display:none}}
+.preferences>div+div{border-top:1px solid var(--line)}
+.preferences button{flex-shrink:0}

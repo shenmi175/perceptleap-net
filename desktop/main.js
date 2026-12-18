@@ -232,7 +232,11 @@ async function handle(op,value){
   }
   if(op==='copy'){
     const s=await net.status()
-    if(s.state!=='Running'||!value||!require('./network').listDevices(s).flatMap(n=>[...(n?.addresses||[]),n?.dns]).includes(value))throw Error('Invalid input')
+    if(!value||typeof value!=='string')throw Error('Invalid input')
+    if(!require('./network').listDevices(s).some(n=>n?.addresses?.includes(value)||n?.dns===value)){
+      const result=await management.handle({action:'list'})
+      if(!result.devices?.some(n=>n.addresses.includes(value)))throw Error('Invalid input')
+    }
     copy(value)
   }else if(['login','connect','join','account','disconnect'].includes(op))await change(op,value)
   else throw Error('Invalid input')

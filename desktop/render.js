@@ -64,7 +64,8 @@ function draw(){
  if(on&&data.hasWarnings)state.textContent='已连接 · 检查网络'
  if(on&&self.online===false)state.textContent='等待网络恢复'
  state.className=auth||on&&(!self.online||data.hasWarnings)?'wait':on?'online':''
- $('#device').textContent=self.name||'本机'
+ $('#device').textContent=manager.merge(self).name||'本机'
+ $('#accountName').textContent=data.account||'管理账号资料与登录安全'
  $('#system').textContent=(data.account||'此设备')+(self.os?'  ·  '+self.os:'')+(self.version?'  ·  v'+self.version:'')
  toggle.setAttribute('aria-checked',String(on))
  toggle.disabled=busy||!['Running','NeedsLogin','Stopped','Starting'].includes(data.state)
@@ -85,9 +86,10 @@ function draw(){
  }else if(!toggle.disabled){
    step.append(el('p','重新连接即可访问网络设备。'),button('重新连接',()=>toggle.click(),'primary'))
  }else step.append(el('p',data.error||(data.state==='Foreign'?'请先检查已有的网络账户。':'正在同步连接状态…')))
+ if(data.state==='Stopped'&&self.nodeId)step.append(button('本机详情',()=>details(self),'link'))
  if(modal.open&&detailRef){
-   const current=[data.self,...(data.peers||[]),...(data.shared||[])].find(n=>n?.nodeId===detailRef.nodeId)
-   if(!on||data.siteId!==detailRef.siteId||!current||!current.nodeId)modal.close()
+   const current=manager.current(detailRef.nodeId)
+   if(!['Running','Stopped'].includes(data.state)||data.siteId!==detailRef.siteId||!current||!current.nodeId)modal.close()
    else if(JSON.stringify(current)!==detailRef.signature||data.dnsEnabled!==detailRef.enabled||data.magicDNS!==detailRef.magic)details(current)
  }
  if(view==='home')devices()
@@ -95,11 +97,11 @@ function draw(){
 function devices(){
  const list=$('#list')
  const query=$('#find').value.trim().toLowerCase(),filter=$('#filter').value
- const all=data.state==='Running'?[...data.peers,...(data.shared||[])]:[]
+ const all=manager.list()
  $('#scope').hidden=!data.shared?.length
  if($('#scope').hidden)$('#scope').value='all'
  const scope=$('#scope').value
- const peers=all.filter(n=>(scope==='all'||(scope==='shared')===!!n.role)&&[n.name,...(n.addresses||[]),n.os,n.dns,n.nodeId].join(' ').toLowerCase().includes(query)&&
+ const peers=all.filter(n=>(scope==='all'||(scope==='shared')===!!n.role)&&[n.name,n.note,...(n.addresses||[]),n.os,n.dns,n.nodeId].join(' ').toLowerCase().includes(query)&&
     (filter==='all'||n.online===(filter==='online'))).sort((a,b)=>Number(b.online)-Number(a.online))
  $('#count').textContent=peers.length
  list.replaceChildren()
@@ -108,12 +110,12 @@ function devices(){
    const glyph=el('div',null,'glyph')
    glyph.append(icon(n.role?'server':/android|ios/i.test(n.os)?'phone':'laptop'))
    const title=el('div')
-   title.append(el('strong',n.name),el('small',n.role?roleLabels[n.role]:n.os||'未知系统'))
+   title.append(el('strong',n.name),el('small',n.role?roleLabels[n.role]:n.note||n.os||'个人设备'))
    name.append(glyph,title)
    row.append(name,n.ip?copy(n.ip):el('small','未分配'),el('span',n.online?'在线':'离线','badge'+(n.online?' online':'')),
      el('small',n.route||'—'))
    if(!n.role&&n.nodeId){
-     const menu=button('•••',e=>{e.stopPropagation();page('devices',n.nodeId)},'more')
+     const menu=button('•••',e=>{e.stopPropagation();details(n)},'more')
      menu.setAttribute('aria-label','管理 '+n.name)
      row.append(menu)
    }
@@ -141,19 +143,18 @@ async function refresh(){
  if(id!==serial||busy)return
  if(JSON.stringify(next)!==JSON.stringify(data)){
    data=next
+   manager.sync()
    draw()
  }
 }
-function page(key,target){
- if(view==='devices')manager.clear()
+function page(key){
+ $('main').scrollTop=0
  view=key
  const settings=key==='settings'
  $('#settings').hidden=!settings
  $('#workspace').hidden=key!=='home'
- $('#management').hidden=key!=='devices'
  document.querySelectorAll('header button').forEach(b=>b.hidden=settings)
  document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('selected',b.dataset.page===key))
- if(key==='devices'){$('h1').textContent='设备管理';manager.load(target);return}
  if(settings){$('h1').textContent='设置';return}
  $('h1').textContent='我的网络'
  $('#find').value='';$('#filter').value=$('#offline').checked?'all':'online'
@@ -173,6 +174,7 @@ async function perform(op,value){
  if(r.cancel){if(queued)await refresh();return}
  if(op==='uninstall'&&!r.error)return
  if(r.error){notify(r.error);await refresh();return}
+ if(op==='clearIdentity'){manager.clear();manager.sync();draw()}
  if(op==='copyLogin'){notify('已复制登录链接，请在本机浏览器打开，勿转发。');return}
  modal.close()
  notify(({clearIdentity:'已清除应用内登录会话',login:'请核对设备信息并确认登录',join:'已加入网络',connect:'已发起连接',disconnect:'已断开'})[op])
@@ -190,7 +192,7 @@ function openPanel(key){
    panel('使用帮助')
    for(const [heading,text] of [
      ['加入网络','点击「登录并注册设备」，在身份窗口登录已有账号，然后核对设备名称并确认注册。同一账号下的设备可互访。'],
-     ['设备管理','桌面显示同账号设备及网络下发的共享节点。实际访问由网络策略和服务权限决定。全网管理和邀请码签发由管理员在独立控制台完成。'],
+     ['设备管理','点击「我的网络」中的设备查看详情。验证账号后可改名、编辑备注或移除个人设备。删除会立即断开目标设备的私网连接。共享设备仅供查看。'],
      ['后台连接','Ubuntu 由系统服务维护连接。Windows 可保留托盘，或在个人电脑上开启无人值守连接。主动断开后需要手动重连。'],
      ['私网域名','点击本机「地址与 DNS」或设备行。检查系统 DNS 可对比当前解析结果与设备地址。未返回 IPv6 时，可单独使用设备 IPv6 地址。'],
      ['卸载','进入「设置」选择「卸载应用」，按系统提示确认。管理员可在设备管理中要求旧设备重新认证。']
@@ -233,7 +235,7 @@ function openPanel(key){
    input.focus()
  }
 }
-const roleLabels={app:'共享应用 · TCP 443',storage:'共享存储 · TCP 445'}
+const roleLabels={shared:'共享设备',app:'共享应用 · TCP 443',storage:'共享存储 · TCP 445'}
 const dnsResult={
  ok:'解析正常，返回的地址与设备一致。',
  partial:'部分地址未返回，其他地址可用。',
@@ -243,7 +245,9 @@ const dnsResult={
  unresolved:'系统无法解析该设备域名。',unavailable:'设备已变更或无法访问，请刷新。'
 }
 function details(n){
- panel(n.name)
+ n=manager.merge(n)
+ const local=n.nodeId===data.self?.nodeId
+ panel(n.name+(local?' · 本机':''))
  const ref=detailRef={siteId:data.siteId,nodeId:n.nodeId,signature:JSON.stringify(n),enabled:data.dnsEnabled,magic:data.magicDNS}
  function field(k,v,canCopy=false){
    if(!v)return
@@ -252,13 +256,17 @@ function details(n){
    content.append(line)
  }
  if(n.role)field('共享用途',roleLabels[n.role])
+ field('备注',n.note)
+ field('注册时间',Date.parse(n.created)>0?new Date(n.created).toLocaleString():'')
  field('节点 ID',n.nodeId||'不可用')
  field('设备类型',({mobile:'移动设备',computer:'计算机',server:'服务节点',unknown:'未知'})[n.type])
  for(const a of n.addresses||[])field(a.includes(':')?'IPv6':'IPv4',a,true)
  field('设备域名',n.dns,true)
  field('客户端版本',n.version)
- field('连接方式',n===data.self?'本机':n.route||'暂无活动路径')
+ field('连接方式',local?'本机':n.route||'暂无活动路径')
  field('最近在线',n.online?'现在':n.seen?new Date(n.seen).toLocaleString():'')
+ manager.actions(n)
+ if(n.remote||data.state!=='Running')return
  field('私网 DNS',!data.magicDNS?'控制端未启用':data.dnsEnabled?'已启用':'本机未启用')
  if(!n.nodeId)return
  const box=el('div',null,'dns-result')
@@ -278,13 +286,13 @@ function details(n){
 }
 $('#account').onclick=async()=>{const r=await network.call('account');if(r.error)notify(r.error)}
 $('#close').onclick=()=>modal.close()
-modal.onclose=()=>{detailRef=null;content.replaceChildren()}
+modal.onclose=()=>{if(modal.open)return;detailRef=null;content.replaceChildren()}
 document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openPanel(b.dataset.open))
 document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>page(b.dataset.page))
 $('#find').oninput=devices
 $('#filter').onchange=devices
 $('#scope').onchange=devices
-$('#refresh').onclick=()=>{refresh();if(view==='devices')manager.load()}
+$('#refresh').onclick=async()=>{await refresh();manager.sync(true)}
 $('#toggle').onclick=()=>perform(['Starting','Running'].includes(data.state)?'disconnect':'connect')
 $('#clearIdentity').onclick=()=>perform('clearIdentity')
 $('#checkUpdates').onclick=async()=>{
@@ -338,9 +346,13 @@ network.onTray(async key=>{
    await refresh()
    if(data.state==='Running'&&data.self&&!modal.open)details(data.self)
    else notify('连接网络后可查看地址与 DNS。')
- }else if(['home','devices','settings'].includes(key))page(key)
+ }else if(key==='devices'){
+   page('home')
+   $('#find').focus()
+   manager.sync(true)
+ }else if(['home','settings'].includes(key))page(key)
 })
-network.onIdentityClosed(()=>{if(view==='devices')manager.load();refresh();setTimeout(refresh,1200)})
+network.onIdentityClosed(()=>{refresh();manager.sync(true);setTimeout(refresh,1200)})
 network.onIdentityError(()=>notify('无法加载身份服务，请检查网络或在设置中切换到系统浏览器。'))
 async function initialize(){
  const prefs=await network.call('settings')
@@ -386,4 +398,4 @@ async function initialize(){
       (data.state==='Running'&&data.self?.online===false))refresh()
  },4000)
 }
-initialize()
+window.addEventListener('DOMContentLoaded',initialize,{once:true})

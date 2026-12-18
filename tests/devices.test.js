@@ -2,7 +2,7 @@ const {test}=require('node:test')
 const assert=require('node:assert/strict')
 const {management}=require('../desktop/devices/client')
 
-test('only connected, matching devices can issue writes and destructive operations require confirmation',async()=>{
+test('only matching devices, including stopped peers, can issue writes and destructive operations require confirmation',async()=>{
  let current='1',agree=false,state='Running'
  const writes=[]
  const devices=['1','2'].map(id=>({id,revision:'v1',name:'pc'+id}))
@@ -20,10 +20,10 @@ test('only connected, matching devices can issue writes and destructive operatio
  current='3'
  assert((await m.handle(remove)).error)
  current='1';state='Stopped'
- assert((await m.handle(remove)).error)
+ assert((await m.handle(remove)).ok)
  state='Running'
  assert((await m.handle(remove)).ok)
- assert.deepEqual(writes,[remove])
+ assert.deepEqual(writes,Array(2).fill({...remove,allowOnline:true}))
 })
 
 test('expired management session uses existing SSO once without repeating a write',async()=>{

@@ -3,7 +3,7 @@ const https=require('node:https')
 const {server}=require('../site')
 const base=server+'/_islet/devices/'
 const messages={
-  stale:'设备信息已变化，请刷新后重试。',duplicate:'该设备名称已被使用。',online:'设备仍在线，请先断开或使其下线。',
+  stale:'设备信息已变化，请刷新后重试。',duplicate:'该设备名称已被使用。',online:'设备仍在线，请确认服务端已升级并重新操作。',
   referenced:'策略引用了此设备的地址，请管理员先检查并移除授权。',
   forbidden:'当前身份没有设备管理权限。',unavailable:'设备已移除或不属于当前账号。',
   policy:'无法核实网络访问策略，未执行删除。',invalid:'请检查输入内容。',controller:'控制端操作失败，请刷新并核对设备状态。'
@@ -50,7 +50,7 @@ function management(partition,identity,net,confirm,send=request){
       const s=await net.status().catch(()=>null)
       const current=s?.self?.nodeId
       if(write){
-        if(!current||s?.state!=='Running')return {error:'请先连接当前网络再管理设备。'}
+        if(!current||!['Running','Stopped'].includes(s.state))return {error:'无法确认本机设备身份，请检查网络服务。'}
         if(typeof value!=='string'||typeof id!=='string'||typeof revision!=='string')throw Error('Invalid input')
         const check=await list()
         if(!check.devices)return check
@@ -58,14 +58,14 @@ function management(partition,identity,net,confirm,send=request){
         if(!check.devices.some(n=>n.id===id&&n.revision===revision))return {error:messages.stale}
         if(action==='expire'||action==='delete'){
           if(current===id)return {error:'不能从这里移除本机，请使用本机断开或卸载选项。'}
-          const text=action==='delete'?'删除后原设备需要重新注册，私网地址可能变化。':'此设备需要重新登录才能再次连接。'
+          const text=action==='delete'?'删除将立即中断该设备的私网连接。再次接入需要重新注册，私网地址可能变化。':'此设备需要重新登录才能再次连接。'
           if(!await confirm((action==='delete'?'移除设备':'使设备下线')+'「'+value+'」？',text))return {cancel:true}
         }
       }
-      const response=write?await send(partition,{action,id,value,revision}):await list()
+      const response=write?await send(partition,{action,id,value,revision,...(action==='delete'?{allowOnline:true}:{})}):await list()
       if(response.devices){
         if(current&&!response.devices.some(n=>n.id===current))return {error:'当前管理账号与本机组网身份不匹配，请清除应用内会话后使用正确账号。'}
-        return {devices:response.devices.map(n=>({...n,current:n.id===current})),writable:!!current&&s.state==='Running'}
+        return {devices:response.devices.map(n=>({...n,current:n.id===current})),writable:!!current&&['Running','Stopped'].includes(s.state)}
       }
       if(response.ok)net.invalidate()
       return response

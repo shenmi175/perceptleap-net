@@ -40,19 +40,21 @@ function project(status,prefs){
   const profile=state!=='NeedsLogin'&&status.User?.[self.UserID]
   const peers=[],shared=[]
   for(const n of Object.values(status.Peer||{})){
-    if(!self.UserID)continue
-    if(!n.Tags?.length){
-      if(n.UserID===self.UserID)peers.push(node(n))
+    if(state!=='Running'||n.InNetworkMap===false)continue
+    if(self.UserID&&self.UserID===n.UserID&&!n.Tags?.length){
+      peers.push(node(n))
       continue
     }
-    // Only recognized, currently mapped infrastructure. Visibility is not authorization.
-    if(state!=='Running'||!n.ID||!n.InNetworkMap||n.Tags.length!==1)continue
-    const [tag]=n.Tags
-    if(tag==='tag:islet-app'||tag==='tag:islet-storage'){
-      shared.push({...node(n),type:'server',role:tag==='tag:islet-app'?'app':'storage'})
-    }
+    // A mapped peer may be owned by another user, or carry arbitrary tags.
+    // Labels describe known NAS roles only. They never grant access.
+    if(!n.ID||!n.InNetworkMap)continue
+    const tag=n.Tags?.length===1?n.Tags[0]:null
+    const role=tag==='tag:islet-app'?'app':tag==='tag:islet-storage'?'storage':'shared'
+    shared.push({...node(n),role,...(n.Tags?.length?{type:'server'}:{})})
   }
-  return {siteId,state,account:profile?.LoginName||profile?.DisplayName||'',self:node(self),peers,shared,
+  const local=node(self)
+  if(state==='Stopped'&&!local.nodeId&&typeof prefs.Config?.NodeID==='string')local.nodeId=prefs.Config.NodeID
+  return {siteId,state,account:profile?.LoginName||profile?.DisplayName||'',self:local,peers,shared,
     wantRunning:prefs.WantRunning===true,unattended:!!prefs.ForceDaemon,
     dnsEnabled:prefs.CorpDNS===true,magicDNS:status.CurrentTailnet?.MagicDNSEnabled===true,
     suffix:domain(status.CurrentTailnet?.MagicDNSSuffix||status.MagicDNSSuffix),
