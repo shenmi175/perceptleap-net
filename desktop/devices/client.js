@@ -1,0 +1,72 @@
+// Management credentials never leave the main process. All requests have a fixed origin and path.
+const https=require('node:https')
+const {server}=require('../site')
+const base=server+'/_islet/devices/'
+const messages={
+  stale:'设备信息已变化，请刷新后重试。',duplicate:'该设备名称已被使用。',online:'设备仍在线，请先断开或使其下线。',
+  referenced:'策略引用了此设备的地址，请管理员先检查并移除授权。',
+  forbidden:'当前身份没有设备管理权限。',unavailable:'设备已移除或不属于当前账号。',
+  policy:'无法核实网络访问策略，未执行删除。',invalid:'请检查输入内容。',controller:'控制端操作失败，请刷新并核对设备状态。'
+}
+async function request(partition,command){
+  const cookies=await partition.cookies.get({url:base,name:'__Host-islet-session'})
+  const cookie=cookies.find(c=>c.secure&&c.httpOnly&&c.hostOnly&&/^[a-f0-9]{64}$/.test(c.value))
+  if(!cookie)return {login:true}
+  return new Promise((resolve,reject)=>{
+    const req=https.request(base+'v1',{method:'POST',signal:AbortSignal.timeout(25000),headers:{
+      cookie:cookie.name+'='+cookie.value,'content-type':'application/json','x-islet-client':'desktop'
+    }},res=>{
+      let body=''
+      res.setEncoding('utf8')
+      res.on('data',chunk=>{body+=chunk;if(body.length>1048576)res.destroy(Error('Oversize'))})
+      res.on('error',reject)
+      res.on('end',()=>{
+        if(res.statusCode===401)return resolve({login:true})
+        let result
+        try{result=JSON.parse(body)}catch{}
+        if(res.statusCode===200&&(result?.ok||Array.isArray(result?.devices)))return resolve(result)
+        resolve({error:messages[result?.error]||'设备管理服务暂不可用，请稍后刷新。'})
+      })
+    })
+    req.on('error',reject)
+    req.end(JSON.stringify(command))
+  })
+}
+function management(partition,identity,net,confirm,send=request){
+  let writing=false
+  async function handle(input){
+    const {action,id,value,revision}=input||{}
+    if(action==='authorize'){identity.open(base+'login');return {ok:true}}
+    if(!['list','rename','note','expire','delete'].includes(action))throw Error('Invalid input')
+    const write=action!=='list'
+    if(write&&writing)return {error:'正在处理上一项操作。'}
+    if(write)writing=true
+    try{
+      const s=await net.status().catch(()=>null)
+      const current=s?.self?.nodeId
+      if(write){
+        if(!current||s?.state!=='Running')return {error:'请先连接当前网络再管理设备。'}
+        if(typeof value!=='string'||typeof id!=='string'||typeof revision!=='string')throw Error('Invalid input')
+        const check=await send(partition,{action:'list'})
+        if(!check.devices)return check
+        if(!check.devices.some(n=>n.id===current))return {error:'管理身份与本机不匹配。'}
+        if(!check.devices.some(n=>n.id===id&&n.revision===revision))return {error:messages.stale}
+        if(action==='expire'||action==='delete'){
+          if(current===id)return {error:'不能从这里移除本机，请使用本机断开或卸载选项。'}
+          const text=action==='delete'?'删除后原设备需要重新注册，私网地址可能变化。':'此设备需要重新登录才能再次连接。'
+          if(!await confirm((action==='delete'?'移除设备':'使设备下线')+'「'+value+'」？',text))return {cancel:true}
+        }
+      }
+      const response=await send(partition,{action,id,value,revision})
+      if(response.devices){
+        if(current&&!response.devices.some(n=>n.id===current))return {error:'当前管理账号与本机组网身份不匹配，请清除应用内会话后使用正确账号。'}
+        return {devices:response.devices.map(n=>({...n,current:n.id===current})),writable:!!current&&s.state==='Running'}
+      }
+      if(response.ok)net.invalidate()
+      return response
+    }catch{return {error:'无法完成设备操作，请检查连接并刷新状态。'}}
+    finally{if(write)writing=false}
+  }
+  return {handle,logout:()=>send(partition,{action:'logout'}).catch(()=>{})}
+}
+module.exports={management,base}

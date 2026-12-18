@@ -1,5 +1,6 @@
 const path=require('node:path')
 const {issuer,server}=require('./site')
+const {base}=require('./devices/client')
 const accountURL=issuer+'/if/user/'
 function allowed(url){
   try{
@@ -21,13 +22,16 @@ function identity(parent){
     if(active?.url===url){active.window.focus();return}
     active?.window.destroy()
     const window=new BrowserWindow({parent,modal:true,width:740,height:720,
-      title:'IsletLink | 屿连 · '+(url===accountURL?'账号中心':'登录并注册设备'),
+      title:'IsletLink | 屿连 · '+(url===accountURL?'账号中心':url===base+'login'?'设备管理':'登录并注册设备'),
       autoHideMenuBar:true,backgroundColor:'#191a20',icon:path.join(__dirname,'icon.png'),
       webPreferences:{session:isolated,contextIsolation:true,sandbox:true,nodeIntegration:false,devTools:false}})
     active={window,url}
     window.removeMenu()
     window.on('page-title-updated',e=>e.preventDefault())
     const wc=window.webContents
+    wc.on('did-finish-load',()=>{
+      if(url===base+'login'&&wc.getURL()===base+'complete')window.close()
+    })
     const title=window.getTitle()
     wc.on('did-start-loading',()=>window.setTitle(title+' · 加载中…'))
     wc.on('did-stop-loading',()=>window.setTitle(title))
@@ -46,13 +50,13 @@ function identity(parent){
       if(!parent.isDestroyed())parent.webContents.send('identity-error')
     })
   }
-  return {open,async clear(){
+  return {open,partition:isolated,async clear(){
     active?.window.destroy()
     await isolated.clearStorageData()
     await isolated.clearAuthCache()
     await isolated.closeAllConnections()
   },complete(){
-    if(active&&active.url!==accountURL)active.window.destroy()
+    if(active?.url.startsWith(server+'/register/'))active.window.destroy()
   }}
 }
 module.exports={identity,allowed,accountURL}

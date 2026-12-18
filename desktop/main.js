@@ -2,7 +2,7 @@ const {app,BrowserWindow,ipcMain,clipboard,session,Tray,Menu,nativeImage,shell,d
 const {powerMonitor}=require('electron')
 const site=require('./site')
 let net,accountURL
-let authWindow
+let authWindow,management
 const path=require('node:path')
 const fs=require('node:fs')
 // Keep the pre-rename profile and persistent auth partition across upgrades.
@@ -39,6 +39,7 @@ async function uninstall(){
       await run('/usr/bin/pkexec',['/usr/bin/dpkg','--remove','perceptleap-net'])
       try{if(fs.readFileSync(desktop,'utf8')===launcher)fs.unlinkSync(desktop)}catch{}
     }
+    await management.logout()
     await authWindow.clear().catch(()=>{})
     app.quit()
     return {ok:true}
@@ -135,6 +136,7 @@ async function installUpdate(){
   }
 }
 async function handle(op,value){
+  if(op==='devices')return management.handle(value)
   if(op==='cancelUpdate'){transfer?.abort();return {ok:true}}
   if(op==='installUpdate')return installUpdate()
   if(op==='checkUpdates'){
@@ -158,6 +160,7 @@ async function handle(op,value){
   }
   if(op==='clearIdentity'){
     if(!await confirm('清除应用内登录会话？','下次访问账号中心时需重新登录。已注册设备的网络连接不受影响。'))return {cancel:true}
+    await management.logout()
     await authWindow.clear()
     return {ok:true}
   }
@@ -237,6 +240,7 @@ else app.whenReady().then(async()=>{
   win=new BrowserWindow({width:1040,height:728,minWidth:800,minHeight:580,icon,autoHideMenuBar:true,
     backgroundColor:'#131419',webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,preload:path.join(__dirname,'preload.js')}})
   authWindow=auth.identity(win)
+  management=require('./devices/client').management(authWindow.partition,authWindow,net,confirm)
   tray=new Tray(icon.resize({width:24,height:24}))
   tray.on('click',show)
   app.on('second-instance',show)

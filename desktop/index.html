@@ -5,12 +5,14 @@
 <title>IsletLink | 屿连</title>
 <link rel="icon" href="icon.png">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="devices/style.css">
 <body>
 <aside>
   <div class="brand"><img src="icon.png" alt="">IsletLink <span>| 屿连</span></div>
   <nav>
     <small>工作区</small>
     <button data-page="home" class="selected"><i data-icon="network"></i>我的网络</button>
+    <button data-page="devices"><i data-icon="devices"></i>设备管理</button>
     <button data-open="invite"><i data-icon="plus"></i>添加设备</button>
     <button id="account"><i data-icon="shield"></i>账号中心</button>
   </nav>
@@ -42,6 +44,14 @@
 <div><span>移除本机客户端</span><button class="danger" id="uninstall">卸载应用</button></div>
 <p>卸载会断开本机连接并移除专用网络服务和本机登录状态。服务器上的设备记录将保留。</p></div>
 </div>
+<div id="management" hidden>
+<p>管理同一账号下的个人设备。共享节点由管理员维护。</p>
+<div class="toolbar"><h3>个人设备</h3><b id="managedCount">0</b>
+<label class="search"><i data-icon="search"></i><input id="managedQuery" placeholder="搜索名称、备注或 IP" aria-label="搜索个人设备"></label>
+<select id="managedFilter" aria-label="设备在线状态"><option value="all">全部状态</option><option value="online">在线</option><option value="offline">离线</option></select></div>
+<article id="inventory" aria-live="polite"></article>
+<p id="manageHint"></p>
+</div>
 <div id="workspace">
 <div id="home">
 <section id="card">
@@ -63,4 +73,5 @@
 <div id="content"></div></dialog>
 <div id="toast" role="status" hidden></div>
 <script src="render.js"></script>
+<script src="devices/view.js"></script>
 </body></html>

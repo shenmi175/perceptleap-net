@@ -112,6 +112,11 @@ function devices(){
    name.append(glyph,title)
    row.append(name,n.ip?copy(n.ip):el('small','未分配'),el('span',n.online?'在线':'离线','badge'+(n.online?' online':'')),
      el('small',n.route||'—'))
+   if(!n.role&&n.nodeId){
+     const menu=button('•••',e=>{e.stopPropagation();page('devices',n.nodeId)},'more')
+     menu.setAttribute('aria-label','管理 '+n.name)
+     row.append(menu)
+   }
    row.onclick=()=>details(n)
    row.tabIndex=0
    row.onkeydown=e=>{if(e.currentTarget===e.target&&e.key==='Enter')row.click()}
@@ -139,13 +144,16 @@ async function refresh(){
    draw()
  }
 }
-function page(key){
+function page(key,target){
+ if(view==='devices')manager.clear()
  view=key
  const settings=key==='settings'
  $('#settings').hidden=!settings
- $('#workspace').hidden=settings
+ $('#workspace').hidden=key!=='home'
+ $('#management').hidden=key!=='devices'
  document.querySelectorAll('header button').forEach(b=>b.hidden=settings)
  document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('selected',b.dataset.page===key))
+ if(key==='devices'){$('h1').textContent='设备管理';manager.load(true,target);return}
  if(settings){$('h1').textContent='设置';return}
  $('h1').textContent='我的网络'
  $('#find').value='';$('#filter').value=$('#offline').checked?'all':'online'
@@ -276,7 +284,7 @@ document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>page(b.dataset
 $('#find').oninput=devices
 $('#filter').onchange=devices
 $('#scope').onchange=devices
-$('#refresh').onclick=refresh
+$('#refresh').onclick=()=>{refresh();if(view==='devices')manager.load()}
 $('#toggle').onclick=()=>perform(['Starting','Running'].includes(data.state)?'disconnect':'connect')
 $('#clearIdentity').onclick=()=>perform('clearIdentity')
 $('#checkUpdates').onclick=async()=>{
@@ -318,7 +326,7 @@ $('#installUpdate').onclick=async()=>{
  }
 }
 $('#uninstall').onclick=()=>perform('uninstall')
-network.onIdentityClosed(()=>{refresh();setTimeout(refresh,1200)})
+network.onIdentityClosed(()=>{if(view==='devices')manager.load();refresh();setTimeout(refresh,1200)})
 network.onIdentityError(()=>notify('无法加载身份服务，请检查网络或在设置中切换到系统浏览器。'))
 async function initialize(){
  const prefs=await network.call('settings')
