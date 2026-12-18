@@ -23,3 +23,7 @@ __pycache__/
 site.json
 preferences.json
 .release/
+access/local*.json
+access/backups/
+docker/agent/credentials/
+docker/agent/state/
