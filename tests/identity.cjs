@@ -19,7 +19,7 @@ const fs=require('node:fs')
   await p.getByRole('button',{name:'登录并注册设备'}).click({timeout:10000})
   await app.evaluate(async({BrowserWindow})=>{
    for(let i=0;i<150;i++){
-     const w=BrowserWindow.getAllWindows().find(w=>w.getParentWindow())
+     const w=BrowserWindow.getAllWindows()[0].contentView.children.find(v=>v.webContents)
      if(w)return
      await new Promise(r=>setTimeout(r,120))
    }
@@ -28,11 +28,11 @@ const fs=require('node:fs')
   console.log('identity opened ms',Date.now()-start)
   const result=await app.evaluate(async({BrowserWindow,session},issuer)=>{
     for(let i=0;i<180;i++){
-      const wc=BrowserWindow.getAllWindows().find(w=>w.getParentWindow())?.webContents
+      const wc=BrowserWindow.getAllWindows()[0].contentView.children.find(v=>v.webContents)?.webContents
       if(!wc)return 'window closed'
       if(wc.getURL().startsWith(issuer+'/')){
         const valid=await wc.executeJavaScript("typeof window.network==='undefined' && typeof require==='undefined' && !!document.querySelector('input')")
-        if(valid&&BrowserWindow.fromWebContents(wc).isVisible()&&wc.session!==session.defaultSession&&wc.session.isPersistent())return 'isolated form'
+        if(valid&&BrowserWindow.getAllWindows().length===1&&wc.session!==session.defaultSession&&wc.session.isPersistent())return 'isolated form'
       }
       await new Promise(r=>setTimeout(r,300))
     }

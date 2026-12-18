@@ -173,6 +173,7 @@ async function installUpdate(){
   }
 }
 async function handle(op,value){
+  if(op==='closeIdentity'){authWindow.close();return {ok:true}}
   if(op==='devices')return management.handle(value)
   if(op==='cancelUpdate'){transfer?.abort();return {ok:true}}
   if(op==='installUpdate')return installUpdate()

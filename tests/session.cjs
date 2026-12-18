@@ -23,20 +23,25 @@ const fs=require('node:fs')
      })
    })
    const check=async(set=false)=>app.evaluate(async({BrowserWindow,session},set)=>{
-     const popup=BrowserWindow.getAllWindows().find(w=>w.getParentWindow())
+     const popup=BrowserWindow.getAllWindows()[0].contentView.children.find(v=>v.webContents)
      const s=popup.webContents.session
      if(s===session.defaultSession||!s.isPersistent())throw Error('Wrong session')
      const url='https://auth.example.com/'
      if(set)await s.cookies.set({url,name:'test-identity',value:'test',secure:true,httpOnly:true})
      const cookies=await s.cookies.get({url,name:'test-identity'})
-     popup.destroy()
+     if(BrowserWindow.getAllWindows().length!==1)throw Error('unexpected popup')
      return cookies.length
    },set)
    await page.click('[data-page=settings]')
    await page.click('#account')
+   await page.waitForSelector('#identityPanel[open]')
    assert.equal(await check(true),1)
+   await page.click('#identityBack')
+   await page.waitForSelector('#identityPanel',{state:'hidden'})
    await page.click('#account')
    assert.equal(await check(),1)
+   await page.click('#identityBack')
+   await page.waitForSelector('#identityPanel',{state:'hidden'})
    await app.evaluate(({app,BrowserWindow})=>{
      globalThis.shown=false
      app.on('browser-window-created',(_,w)=>w.on('show',()=>{globalThis.shown=true}))
@@ -53,6 +58,22 @@ const fs=require('node:fs')
    await page.waitForSelector('text=已清除应用内登录会话',{timeout:4000})
    await page.click('#account')
    assert.equal(await check(),0)
+   await page.click('#identityBack')
+   await app.evaluate(({session})=>{
+     const s=session.fromPartition('persist:perceptleap-identity')
+     s.protocol.unhandle('https')
+     s.protocol.handle('https',async()=>{await new Promise(r=>setTimeout(r,240));return new Response('slow')})
+   })
+   for(let i=0;i<8;i++){
+     await page.click('#account')
+     await page.waitForSelector('#identityPanel[open]')
+     await page.click('#identityBack')
+     await page.waitForSelector('#identityPanel',{state:'hidden'})
+   }
+   await page.waitForTimeout(450)
+   assert(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().length===1&&
+       !BrowserWindow.getAllWindows()[0].contentView.children.some(v=>v.webContents)))
+   console.log('Repeated cancellation during load OK')
    console.log('Session shared across windows, isolated from desktop and cleared on demand')
  }finally{await app.close()}
 })().catch(e=>{console.error(e.message);process.exitCode=1})

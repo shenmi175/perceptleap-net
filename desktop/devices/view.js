@@ -43,29 +43,27 @@ const manager=(()=>{
    hint.replaceChildren()
    records=new Map((r.devices||[]).map(n=>[n.id,n]))
    writable=!!r.writable
-   if(r.login)hint.append(el('span','验证账号后可管理个人设备和同步备注。'),button('验证账号',authorize,'link'))
-   else if(r.error)hint.append(el('span',r.error),button('重试',()=>load(),'link'))
+   if(r.error)hint.append(el('span',r.error),button('重试',()=>load(),'link'))
    draw()
-   if(modal.open&&detailRef){
-     const n=current(detailRef.nodeId)
-     if(n)details(n)
-   }
  }
- function actions(n){
+ function actions(n,info){
    if(n.role||!n.nodeId||!scope)return
    const record=records.get(n.nodeId)
    if(!record){
-     if(!loading)content.append(button('验证账号以管理设备',authorize,'link'))
+     if(loading)info.append(el('small','正在同步设备权限…','pending'))
+     else if(!hint.textContent)info.append(button('验证账号以管理设备',authorize,'link'))
      return
    }
    if(!writable)return
    const group=el('div',null,'device-actions')
    group.append(button('修改名称',()=>edit(record,'rename')),button('编辑备注',()=>edit(record,'note')))
+   info.append(group)
    if(!record.current){
-     group.append(button('使登录过期',()=>save(record,'expire',record.name)),
+     const more=el('details',null,'danger-zone')
+     more.append(el('summary','更多操作'),button('使登录过期',()=>save(record,'expire',record.name)),
        button('删除设备',()=>save(record,'delete',record.name),'danger'))
+     info.append(more)
    }
-   content.append(group)
  }
  function edit(n,action){
    const rename=action==='rename'
@@ -85,7 +83,7 @@ const manager=(()=>{
  async function save(n,action,value){
    if(saving)return
    saving=true
-   const controls=[...content.querySelectorAll('button:not(:disabled)')]
+   const controls=[...document.querySelectorAll('#content button:not(:disabled),#info button:not(:disabled)')]
    controls.forEach(b=>b.disabled=true)
    const result=await call({action,id:n.id,value,revision:n.revision})
    saving=false
@@ -100,5 +98,5 @@ const manager=(()=>{
    const r=await call({action:'authorize'})
    if(r.error)notify(r.error)
  }
- return {sync,clear,list,merge,current,actions}
+ return {sync,clear,list,merge,current,actions,status:()=>[writable,loading,!!hint.textContent]}
 })()
