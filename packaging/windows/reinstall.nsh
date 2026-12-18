@@ -42,6 +42,7 @@ Function .onInit
     StrCmp $0 "" 0 conflict
     Return
   ${EndIf}
+  StrCmp $0 "${BRAND}" +2
   StrCmp $0 "PerceptLeap Net" 0 conflict
   ReadRegStr $OldVersion HKLM "${REGKEY}" "DisplayVersion"
   ReadRegStr $OldDir HKLM "${REGKEY}" "InstallLocation"
@@ -66,6 +67,7 @@ Function .onInit
     ${AndIf} $OldVersion != "0.4.5"
     ${AndIf} $OldVersion != "0.4.6"
     ${AndIf} $OldVersion != "0.5.0"
+    ${AndIf} $OldVersion != "0.5.1"
     ${AndIf} $OldVersion != "${VERSION}"
       Goto conflict
     ${EndIf}
@@ -101,14 +103,14 @@ FunctionEnd
     IfSilent canceled
     ${If} $Legacy != 1
     ${AndIf} $INSTDIR == $OldDir
-      MessageBox MB_YESNOCANCEL|MB_ICONQUESTION "检测到 PerceptLeap Net $OldVersion。$\r$\n$\r$\n是：原地更新客户端，保留网络服务和设备登录状态（推荐）。$\r$\n否：进入卸载重装确认。$\r$\n取消：退出安装。" IDYES keepSession IDNO fullRemoval
+      MessageBox MB_YESNOCANCEL|MB_ICONQUESTION "检测到已安装版本 $OldVersion。$\r$\n$\r$\n是：原地更新客户端，保留网络服务和设备登录状态（推荐）。$\r$\n否：进入卸载重装确认。$\r$\n取消：退出安装。" IDYES keepSession IDNO fullRemoval
       Goto canceled
       keepSession:
         StrCpy $Preserve 1
         Goto prepareRemoval
     ${EndIf}
     fullRemoval:
-    MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "检测到 PerceptLeap Net $OldVersion。$\r$\n$OldDir$\r$\n$\r$\n卸载旧版并继续安装 ${VERSION} 吗？$\r$\n这会断开本机连接、删除本机登录状态，安装后需要重新登录。请先备份旧目录中的个人文件。$\r$\n选择「否」将保留旧版并退出。" IDYES prepareRemoval
+    MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "检测到已安装版本 $OldVersion。$\r$\n$OldDir$\r$\n$\r$\n卸载旧版并继续安装 ${VERSION} 吗？$\r$\n这会断开本机连接、删除本机登录状态，安装后需要重新登录。请先备份旧目录中的个人文件。$\r$\n选择「否」将保留旧版并退出。" IDYES prepareRemoval
     canceled:
       SetErrorLevel 2
       Abort
@@ -122,7 +124,7 @@ FunctionEnd
       ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\preflight.ps1" -Preserve "$Preserve"' $0
       ${EnableX64FSRedirection}
       ${If} $0 == 10
-        MessageBox MB_RETRYCANCEL|MB_ICONINFORMATION "请右键系统托盘图标，退出 PerceptLeap Net 后重试。仅关闭窗口可能仍在后台运行。" IDRETRY checkRunning
+        MessageBox MB_RETRYCANCEL|MB_ICONINFORMATION "请右键系统托盘图标，退出组网客户端后重试。仅关闭窗口可能仍在后台运行。" IDRETRY checkRunning
         Goto canceled
       ${ElseIf} $0 != 0
         MessageBox MB_ICONSTOP "无法核实旧版网络服务的归属。未卸载旧版，请检查系统中的 Tailscale 服务。"
@@ -133,7 +135,7 @@ FunctionEnd
         Goto updateOnly
       ${EndIf}
       Call ChooseSite
-      DetailPrint "正在卸载 PerceptLeap Net $OldVersion…"
+      DetailPrint "正在卸载旧版本 $OldVersion…"
       ClearErrors
       ${If} $Legacy == 1
         CopyFiles /SILENT "$OldDir\Uninstall.exe" "$PLUGINSDIR"

@@ -50,14 +50,14 @@ while read -r hash file; do
 Package: perceptleap-net
 Version: $version
 Architecture: amd64
-Maintainer: PerceptLeap
+Maintainer: IsletLink
 Conflicts: tailscale
 Depends: python3, pkexec, systemd, libgtk-3-0, libnss3, libasound2t64, libgbm1
-Description: PerceptLeap Net desktop controller
+Description: IsletLink private network client
 CTRL
         cat > "$work/usr/share/applications/perceptleap-net.desktop" <<ENTRY
 [Desktop Entry]
-Name=PerceptLeap Net
+Name=IsletLink | 屿连
 Type=Application
 Exec=/opt/perceptleap-net/launch
 Icon=perceptleap-net

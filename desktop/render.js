@@ -188,7 +188,7 @@ function openPanel(key){
      controls.append(b)
    }
    controls.append(locate);controls.firstChild.click()
-   content.append(el('strong','1　安装 PerceptLeap Net'),controls,guide,
+   content.append(el('strong','1　安装 IsletLink | 屿连'),controls,guide,
      el('strong','2　在新电脑上登录同一账号'),el('p','在身份窗口核对并确认新设备。同一账号下的设备会自动显示，无需邀请码。'))
  }else{
    if(data.state==='Running'){content.append(el('p','本机已连接。如需加入另一台设备，请在那台设备上输入邀请码。'));return}

@@ -4,7 +4,14 @@ let net,accountURL
 let authWindow
 const path=require('node:path')
 const fs=require('node:fs')
-app.name='PerceptLeap Net'
+// Keep the pre-rename profile and persistent auth partition across upgrades.
+if(app.isPackaged&&!app.commandLine.hasSwitch('user-data-dir')){
+  const profile=path.join(app.getPath('appData'),'PerceptLeap Net')
+  fs.mkdirSync(profile,{recursive:true,mode:0o700})
+  app.setPath('userData',profile)
+  app.setPath('sessionData',profile)
+}
+app.name='IsletLink'
 app.commandLine.appendSwitch('class','perceptleap-net')
 app.commandLine.appendSwitch('disable-background-networking')
 app.commandLine.appendSwitch('disable-component-update')
@@ -17,7 +24,7 @@ try{
 }catch{}
 async function uninstall(){
   if(!app.isPackaged)return {error:'开发模式不能卸载已安装的客户端。'}
-  if(!await confirm('卸载 PerceptLeap Net？','将立即断开本机网络，移除客户端、专用服务和本机登录状态。服务器上的设备记录将保留。'))return {cancel:true}
+  if(!await confirm('卸载 IsletLink | 屿连？','将立即断开本机网络，移除客户端、专用服务和本机登录状态。服务器上的设备记录将保留。'))return {cancel:true}
   const run=require('node:util').promisify(require('node:child_process').execFile)
   try{
     if(process.platform==='win32'){
@@ -69,10 +76,10 @@ function updateTray(s){
   const signature=JSON.stringify(s)
   if(signature===lastMenu)return
   lastMenu=signature
-  tray.setToolTip('PerceptLeap Net · '+(on?'已连接':'未连接'))
+  tray.setToolTip('IsletLink | 屿连 · '+(on?'已连接':'未连接'))
   const peer=n=>({label:n.name+'   '+n.ip,click:()=>copy(n.ip)})
   tray.setContextMenu(Menu.buildFromTemplate([
-    {label:'打开 PerceptLeap Net',click:show},
+    {label:'打开 IsletLink | 屿连',click:show},
     ...(s.account?[{label:s.account,enabled:false}]:[]),
     {label:on?'断开连接':s.auth?'查看注册进度':'连接网络',click:async()=>{
       if(!on&&(!['Stopped','NeedsLogin'].includes(s.state)||s.auth))return show()
@@ -104,7 +111,7 @@ async function installUpdate(){
     })
     clearTimeout(timeout)
     if(controller.signal.aborted)return {cancel:true}
-    if(!await confirm('安装 PerceptLeap Net v'+selected.latest+'？','已验证发布签名和安装包。请保存工作，更新会退出桌面程序，网络可能暂时断开。请选择原地更新以保留配置。'))return {cancel:true}
+    if(!await confirm('安装 IsletLink | 屿连 v'+selected.latest+'？','已验证发布签名和安装包。请保存工作，更新会退出桌面程序，网络可能暂时断开。请选择原地更新以保留配置。'))return {cancel:true}
     const run=require('node:util').promisify(require('node:child_process').execFile)
     if(process.platform==='win32'){
       await run(path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'),

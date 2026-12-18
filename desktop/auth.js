@@ -21,7 +21,7 @@ function identity(parent){
     if(active?.url===url){active.window.focus();return}
     active?.window.destroy()
     const window=new BrowserWindow({parent,modal:true,width:740,height:720,
-      title:'PerceptLeap · '+(url===accountURL?'账号中心':'登录并注册设备'),
+      title:'IsletLink | 屿连 · '+(url===accountURL?'账号中心':'登录并注册设备'),
       autoHideMenuBar:true,backgroundColor:'#191a20',icon:path.join(__dirname,'icon.png'),
       webPreferences:{session:isolated,contextIsolation:true,sandbox:true,nodeIntegration:false,devTools:false}})
     active={window,url}

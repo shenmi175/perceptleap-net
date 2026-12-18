@@ -2,7 +2,8 @@ Unicode true
 !include "x64.nsh"
 !include "LogicLib.nsh"
 !include "MUI2.nsh"
-Name "PerceptLeap Net"
+!define BRAND "IsletLink | 屿连"
+Name "${BRAND}"
 OutFile "${OUT}"
 InstallDir "$PROGRAMFILES64\PerceptLeap Net"
 RequestExecutionLevel admin
@@ -11,7 +12,7 @@ SetCompress force
 !define MUI_ICON "app.ico"
 !define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\PerceptLeapNet"
 !define ENGINE_DIR "$PROGRAMFILES64\PerceptLeap Engine"
-!define MUI_DIRECTORYPAGE_TEXT_TOP "选择客户端安装目录。如已安装 PerceptLeap Net，点击「安装」后可选择原地更新或卸载重装。网络服务将安装在受保护的系统目录中。"
+!define MUI_DIRECTORYPAGE_TEXT_TOP "选择客户端安装目录。如已安装 IsletLink 或原 PerceptLeap Net，点击「安装」后可选择原地更新或卸载重装。网络服务将安装在受保护的系统目录中。"
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE ValidateDirectory
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
@@ -63,9 +64,12 @@ Section
   registration:
   WriteRegStr HKLM "${REGKEY}" "InstallLocation" "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  CreateShortcut "$SMPROGRAMS\PerceptLeap Net.lnk" "$INSTDIR\PerceptLeap Net.exe" "" "$INSTDIR\app.ico"
-  CreateShortcut "$DESKTOP\PerceptLeap Net.lnk" "$INSTDIR\PerceptLeap Net.exe" "" "$INSTDIR\app.ico"
-  WriteRegStr HKLM "${REGKEY}" "DisplayName" "PerceptLeap Net"
+  ; Windows paths cannot contain the ASCII vertical bar.
+  Delete "$SMPROGRAMS\PerceptLeap Net.lnk"
+  Delete "$DESKTOP\PerceptLeap Net.lnk"
+  CreateShortcut "$SMPROGRAMS\IsletLink 屿连.lnk" "$INSTDIR\PerceptLeap Net.exe" "" "$INSTDIR\app.ico"
+  CreateShortcut "$DESKTOP\IsletLink 屿连.lnk" "$INSTDIR\PerceptLeap Net.exe" "" "$INSTDIR\app.ico"
+  WriteRegStr HKLM "${REGKEY}" "DisplayName" "${BRAND}"
   WriteRegStr HKLM "${REGKEY}" "DisplayIcon" "$INSTDIR\app.ico"
   WriteRegStr HKLM "${REGKEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKLM "${REGKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
@@ -87,6 +91,8 @@ Section "Uninstall"
   ${EndIf}
   Delete "$SMPROGRAMS\PerceptLeap Net.lnk"
   Delete "$DESKTOP\PerceptLeap Net.lnk"
+  Delete "$SMPROGRAMS\IsletLink 屿连.lnk"
+  Delete "$DESKTOP\IsletLink 屿连.lnk"
   DeleteRegKey HKLM "${REGKEY}"
   !insertmacro RemoveEngineFiles
   !include "${REMOVE}"

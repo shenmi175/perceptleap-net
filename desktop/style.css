@@ -13,7 +13,8 @@ button.link:hover{color:white}
 i,svg{display:inline-flex;width:18px;height:18px;flex-shrink:0}
 aside{background:#191a20;border-right:1px solid var(--line);padding:24px 14px 16px;width:203px;display:flex;flex-direction:column;flex-shrink:0}
 .brand,.line,.toolbar,header,.host,.status,.search,.rowname,.actions,.empty{display:flex;align-items:center}
-.brand{font-size:18px;font-weight:650;gap:10px;padding:2px 9px;letter-spacing:-.4px}
+.brand{font-size:17px;font-weight:650;gap:6px;padding:2px 3px;letter-spacing:-.4px;white-space:nowrap}
+.brand span{color:#c2aaff;font-size:14px;font-weight:500}
 .brand img{width:31px}
 aside button{width:100%;background:none;border-color:transparent;color:#c6c7d1;justify-content:flex-start;gap:12px;margin:2px 0;padding:11px 14px}
 aside button.selected{background:#312944;color:#c2aaff}

@@ -1,5 +1,5 @@
 [Unit]
-Description=PerceptLeap Net private network
+Description=IsletLink private network
 After=network.target
 [Service]
 Environment=TS_NO_LOGS_NO_SUPPORT=true

@@ -59,7 +59,7 @@ try {
     foreach ($key in $settings.Keys) {
         New-ItemProperty $policy -Name $key -PropertyType String -Value $settings[$key] | Out-Null
     }
-    New-Service -Name Tailscale -DisplayName 'PerceptLeap Net Engine' -BinaryPathName $image -StartupType Manual | Out-Null
+    New-Service -Name Tailscale -DisplayName 'IsletLink Engine' -BinaryPathName $image -StartupType Manual | Out-Null
     New-ItemProperty $service -Name Environment -PropertyType MultiString -Value @('TS_NO_LOGS_NO_SUPPORT=true') | Out-Null
     Set-Service Tailscale -StartupType Automatic
     Start-Service Tailscale
