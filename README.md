@@ -11,6 +11,14 @@ IsletLink 为普通应用提供私有 IP 和域名连接。应用沿用自己的
 - 管理端使用 [Headscale UI](https://github.com/munmunmiao/headscale-ui)，仅通过管理机 SSH 隧道访问。桌面客户端不需要服务器 SSH 权限。
 - 桌面使用 [Electron](https://github.com/electron/electron) 和 [Tailscale](https://github.com/tailscale/tailscale) 网络引擎。本项目独立维护，与上游产品无官方关联。
 
+## 个人设备管理
+
+v0.8.0 测试版在「我的网络」保留连接、地址和诊断入口。打开「设备管理」或点击个人设备旁的 •••，可以按名称、备注、IP 和在线状态筛选，查看注册时间，修改私网名称、同步备注、使其他设备登录过期或删除离线设备。管理员需先部署[个人设备服务](server/devices/README.md)。共享节点和跨账号操作仍由独立管理控制台处理。
+
+重装时建议原地更新。若需要先卸载，可在 v0.8.0 设置中选择保留身份。Ubuntu 普通 remove 保留本机密钥、操作用户与站点，purge 清除这些数据。Windows 保留模式会停止并禁用专用服务，重装时验证归属和签名后恢复。彻底移除时请选择清除身份。旧版本的卸载器没有此保护，先原地升级。服务端记录不会随本机卸载自动删除。过期或已被移除的节点仍需重新授权。
+
+设备密钥与网页会话分开保存。应用内卸载会清除当前桌面的身份会话。通过系统工具卸载前，请在设置中清除应用内会话，尤其是在转让设备时。
+
 ## NAS 和共享节点
 
 v0.7.0 桌面测试版支持筛选个人设备和共享节点。Agent 独立部署，面向 Linux amd64 的应用入口与存储入口可分别启用。部署前阅读 [访问策略与回滚](access/README.md)、[Docker Agent 使用说明](docker/agent/README.md) 和 [P0-04 / P0-05 验收结果](docs/p0-04-05.md)。这些工具不会在升级桌面端时修改服务器策略。
@@ -19,7 +27,7 @@ v0.7.0 桌面测试版支持筛选个人设备和共享节点。Agent 独立部�
 
 在 [GitHub Releases](https://github.com/shenmi175/perceptleap-net/releases/latest) 获取 Windows x64 或 Ubuntu amd64 安装包。旧版 0.4.6 只能提示版本，需手动安装一次。0.5.0 起在「设置 → 检查更新」中选择「下载并安装」，下载时可取消。客户端验证签名、文件大小和 SHA-256 后请求安装确认及系统授权。
 
-- Windows 用户退出托盘程序，在 0.4.3 至 0.4.6 或 0.5.0 至 0.6.0 的原安装目录选择「是，原地更新」。安装器只替换客户端，保留当前网络服务、设备状态及用户数据。更早版本使用不同安装架构，卸载重装会清除组网状态。
+- Windows 用户退出托盘程序，在 0.4.3 至 0.4.6 或 0.5.0 至 0.7.0 的原安装目录选择「是，原地更新」。安装器更新客户端和引擎管理脚本，保留当前网络服务、设备状态及用户数据。更早版本使用不同安装架构，卸载重装会清除组网状态。
 - Ubuntu 用户退出托盘后执行 `sudo apt install ./perceptleap-net_amd64.deb`。升级时网络服务可能短暂中断，设备密钥保留。不要在仅有的远程组网连接上执行升级。
 - 更新会将旧版的控制和身份域名迁移到独立的 site.json，后续升级沿用此文件。网页登录仍受身份服务过期策略约束。无法确认旧配置时请先核对原安装，不要通过卸载来修复登录。
 - 首次使用通用包时，请向自己的管理员获取仅包含 network 和 identity 两个域名的 `site.json`，例如 `{"network":"net.example.com","identity":"auth.example.com"}`。必须替换示例域名，不要添加密码。Windows 安装时选择该文件或提前放在安装器旁边，安装后配置保存在 Program Files 下的 PerceptLeap Engine 目录。Ubuntu 首次启动时选择配置文件并核对两个地址，也可以在安装前执行 `sudo install -Dm644 site.json /etc/perceptleap-net/site.json`。仅使用可信管理员提供的地址。
