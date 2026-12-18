@@ -45,8 +45,7 @@ async function uninstall(){
       await run('/usr/bin/pkexec',['/usr/bin/dpkg',keep?'--remove':'--purge','perceptleap-net'])
       try{if(fs.readFileSync(desktop,'utf8')===launcher)fs.unlinkSync(desktop)}catch{}
     }
-    await management.logout()
-    await authWindow.clear().catch(()=>{})
+    await authWindow.clear(management.logout).catch(()=>{})
     app.quit()
     return {ok:true}
   }catch{return {error:'卸载已取消或未能启动，请检查系统授权或使用系统应用管理。'}}
@@ -198,8 +197,7 @@ async function handle(op,value){
   }
   if(op==='clearIdentity'){
     if(!await confirm('清除应用内登录会话？','下次访问账号中心时需重新登录。已注册设备的网络连接不受影响。'))return {cancel:true}
-    await management.logout()
-    await authWindow.clear()
+    await authWindow.clear(management.logout)
     return {ok:true}
   }
   if(op==='uninstall')return transfer?{error:'请先结束更新。'}:uninstall()

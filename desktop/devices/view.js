@@ -2,12 +2,12 @@
 const manager=(()=>{
  const hint=$('#manageHint')
  const call=command=>network.call('devices',command).catch(()=>({error:'设备服务暂不可用。'}))
- let records=new Map(),scope='',generation=0,saving=false,writable=false,loading=false
+ let records=new Map(),scope='',generation=0,saving=false,writable=false,login=false,loading=false
  const identity=()=>['Running','Stopped'].includes(data.state)&&data.self?.nodeId?
    JSON.stringify([data.siteId,data.self.nodeId,data.state]):''
  function clear(){
    generation++;records.clear();hint.replaceChildren()
-   writable=false;loading=false;scope=''
+   writable=false;login=false;loading=false;scope=''
  }
  function sync(force=false){
    const key=identity()
@@ -43,6 +43,7 @@ const manager=(()=>{
    hint.replaceChildren()
    records=new Map((r.devices||[]).map(n=>[n.id,n]))
    writable=!!r.writable
+   login=!!r.login
    if(r.error)hint.append(el('span',r.error),button('重试',()=>load(),'link'))
    draw()
  }
@@ -51,7 +52,7 @@ const manager=(()=>{
    const record=records.get(n.nodeId)
    if(!record){
      if(loading)info.append(el('small','正在同步设备权限…','pending'))
-     else if(!hint.textContent)info.append(button('验证账号以管理设备',authorize,'link'))
+     else if(login)info.append(button('登录屿连以管理设备',authorize,'link'))
      return
    }
    if(!writable)return
@@ -90,13 +91,14 @@ const manager=(()=>{
    controls.forEach(b=>b.disabled=false)
    if(result.cancel||view!=='home')return
    if(result.error){notify(result.error);return}
+   if(result.login)return authorize() // Keep the draft. Never replay a mutation.
    modal.close()
-   notify(result.login?'会话已过期，请重新授权后重试。':({rename:'名称已修改',note:'备注已保存',expire:'已使登录过期，请稍后刷新',delete:'设备已删除'})[action])
+   notify(({rename:'名称已修改',note:'备注已保存',expire:'已使登录过期，请稍后刷新',delete:'设备已删除'})[action])
    await refresh();load()
  }
  async function authorize(){
    const r=await call({action:'authorize'})
    if(r.error)notify(r.error)
  }
- return {sync,clear,list,merge,current,actions,status:()=>[writable,loading,!!hint.textContent]}
+ return {sync,clear,list,merge,current,actions,status:()=>[writable,login,loading,!!hint.textContent]}
 })()

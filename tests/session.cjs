@@ -15,7 +15,8 @@ const fs=require('node:fs')
      const s=session.fromPartition('persist:perceptleap-identity')
      globalThis.renewals=0
      s.protocol.handle('https',req=>{
-       if(req.url.endsWith('/devices/login')){
+       if(req.url.endsWith('/devices/login'))return Response.redirect(new URL('complete',req.url).href)
+       if(req.url.endsWith('/devices/renew')){
          globalThis.renewals++
          return Response.redirect(new URL('complete',req.url).href)
        }
@@ -27,14 +28,22 @@ const fs=require('node:fs')
      const s=popup.webContents.session
      if(s===session.defaultSession||!s.isPersistent())throw Error('Wrong session')
      const url='https://auth.example.com/'
-     if(set)await s.cookies.set({url,name:'test-identity',value:'test',secure:true,httpOnly:true})
-     const cookies=await s.cookies.get({url,name:'test-identity'})
+     if(set)await s.cookies.set({url,name:'authentik_session',value:'test',secure:true,httpOnly:true})
+     const cookies=await s.cookies.get({url,name:'authentik_session'})
      if(BrowserWindow.getAllWindows().length!==1)throw Error('unexpected popup')
      return cookies.length
    },set)
    await page.click('[data-page=settings]')
    await page.click('#account')
    await page.waitForSelector('#identityPanel[open]')
+   await app.evaluate(async({BrowserWindow})=>{
+     const wc=BrowserWindow.getAllWindows()[0].contentView.children.find(v=>v.webContents).webContents
+     for(let n=0;n<80;n++){
+       if(wc.getURL()==='https://auth.example.com/if/user/')return
+       await new Promise(r=>setTimeout(r,50))
+     }
+     throw Error('Account did not open via SSO')
+   })
    assert.equal(await check(true),1)
    await page.click('#identityBack')
    await page.waitForSelector('#identityPanel',{state:'hidden'})
