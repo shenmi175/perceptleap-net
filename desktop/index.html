@@ -6,17 +6,65 @@
 <link rel="icon" href="icon.png">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="devices/style.css">
+<link rel="stylesheet" href="overview/style.css">
 <body>
 <header class="appbar">
   <div class="brand"><img src="icon.png" alt="">IsletLink <span>| 屿连</span></div>
   <nav aria-label="主导航">
     <button data-page="home" class="selected"><i data-icon="network"></i>我的网络</button>
+    <button data-page="overview"><i data-icon="overview"></i>网络概览</button>
     <button data-page="settings"><i data-icon="settings"></i>设置</button>
   </nav>
   <div class="host"><i data-icon="server"></i><span id="serverName"></span></div>
   <button id="profile" title="账号与帮助"><i data-icon="shield"></i><span>账号</span></button>
 </header>
 <main>
+<div id="overview" hidden>
+ <div class="overview-inner">
+  <div class="line overview-heading">
+   <h1>网络概览</h1>
+   <span id="overviewStamp"></span>
+   <button id="overviewRefresh" title="刷新网络概览" aria-label="刷新网络概览"><i data-icon="refresh"></i></button>
+  </div>
+  <section id="metrics" aria-label="按连接状态筛选设备"></section>
+  <div class="overview-grid">
+   <section class="traffic">
+    <div class="line"><h3>私网流量</h3>
+     <div id="period" aria-label="图表时间范围"><button data-minutes="1" aria-pressed="true">1 分钟</button><button data-minutes="5" aria-pressed="false">5 分钟</button></div>
+    </div>
+    <div class="rates"><span>↓ 接收 <b id="rx"></b></span><span>↑ 发送 <b id="tx"></b></span></div>
+    <div id="plot" tabindex="0" role="group" aria-label="收发速率历史，左右方向键查看采样点">
+     <div id="series"></div><div id="plotHint" hidden></div><output id="reading" hidden></output>
+    </div>
+   </section>
+   <section class="local">
+    <div class="line"><h3>本机状态</h3><span id="overviewState" class="badge"></span></div>
+    <div id="localFacts"></div>
+    <button class="link" id="localAction"></button>
+   </section>
+  </div>
+  <section class="paths">
+   <div class="line"><h3>连接拓扑</h3><small id="pathCount"></small>
+    <button id="pathHelp" popovertarget="pathNote" aria-label="连接与测试说明"><i data-icon="help"></i></button>
+    <div id="pathPages" hidden>
+     <button id="prevPath" aria-label="上一页">‹</button><small id="pathIndex"></small><button id="nextPath" aria-label="下一页">›</button>
+    </div>
+    <select id="pathFilter" aria-label="连接拓扑筛选">
+     <option value="all">全部设备</option><option value="online">在线设备</option>
+     <option value="direct">直连</option><option value="relay">中继</option>
+     <option value="unknown">路径待确认</option><option value="offline">离线设备</option>
+    </select>
+   </div>
+   <div id="branches"></div>
+   <div id="pathNote" popover>
+    <strong>连接与测试说明</strong>
+    <p>仅统计本机网络映射中的其他设备。在线设备可能暂时没有活动路径。箭头表示本机接收和发送速率。</p>
+    <p>测试会向选中的设备发送 3 次私网探测。结果保留 1 分钟，显示平均往返延迟和本次丢包率。私网可达不代表具体服务可用。</p>
+   </div>
+  </section>
+ </div>
+</div>
+
 <div id="settings" hidden>
 <nav class="categories" aria-label="设置分类">
 <h1>设置</h1>
@@ -98,4 +146,6 @@
 <script src="render.js"></script>
 <script src="devices/view.js"></script>
 <script src="devices/controls.js"></script>
+<script src="overview/traffic.js"></script>
+<script src="overview/view.js"></script>
 </body></html>

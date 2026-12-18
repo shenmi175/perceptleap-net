@@ -110,6 +110,7 @@ function engine(socket,execute=exec){
     }
     throw Error('Unavailable')
   }
-  return {status,action,checkDNS,invalidate,close:()=>pendingLogin?.kill()}
+  const probe=require('./overview/probe').connectionTest(status,cli)
+  return {status,action,checkDNS,probe,invalidate,close:()=>pendingLogin?.kill()}
 }
 module.exports={watchSession,loginOutput,binary,project,engine,server}

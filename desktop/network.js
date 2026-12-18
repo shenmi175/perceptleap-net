@@ -38,10 +38,11 @@ function project(status,prefs){
   const state=status.BackendState
   const self=status.Self||{}
   const profile=state!=='NeedsLogin'&&status.User?.[self.UserID]
-  const peers=[],shared=[]
+  const peers=[],shared=[],traffic=[]
   for(const n of Object.values(status.Peer||{})){
     if(state!=='Running'||n.InNetworkMap===false)continue
     if(self.UserID&&self.UserID===n.UserID&&!n.Tags?.length){
+      traffic.push({id:n.ID,rx:n.RxBytes,tx:n.TxBytes})
       peers.push(node(n))
       continue
     }
@@ -50,11 +51,12 @@ function project(status,prefs){
     if(!n.ID||!n.InNetworkMap)continue
     const tag=n.Tags?.length===1?n.Tags[0]:null
     const role=tag==='tag:islet-app'?'app':tag==='tag:islet-storage'?'storage':'shared'
+    traffic.push({id:n.ID,rx:n.RxBytes,tx:n.TxBytes})
     shared.push({...node(n),role,...(n.Tags?.length?{type:'server'}:{})})
   }
   const local=node(self)
   if(state==='Stopped'&&!local.nodeId&&typeof prefs.Config?.NodeID==='string')local.nodeId=prefs.Config.NodeID
-  return {siteId,state,account:profile?.LoginName||profile?.DisplayName||'',self:local,peers,shared,
+  return {siteId,state,account:profile?.LoginName||profile?.DisplayName||'',self:local,peers,shared,traffic,
     wantRunning:prefs.WantRunning===true,unattended:!!prefs.ForceDaemon,
     dnsEnabled:prefs.CorpDNS===true,magicDNS:status.CurrentTailnet?.MagicDNSEnabled===true,
     suffix:domain(status.CurrentTailnet?.MagicDNSSuffix||status.MagicDNSSuffix),

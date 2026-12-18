@@ -26,7 +26,7 @@ function menuModel(s,version,installed,run){
     }
     items.push(open('地址与 DNS','dns'))
   }
-  items.push(separator(),open('网络设备','devices'),open('添加设备','invite'),open('设置','settings'),
+  items.push(separator(),open('网络概览','overview'),open('网络设备','devices'),open('添加设备','invite'),open('设置','settings'),
     open('检查更新','updates'),separator(),item('退出桌面程序','quit'))
   return {tooltip:'IsletLink | 屿连 · '+status+' · v'+version,items}
 }

@@ -211,6 +211,7 @@ async function handle(op,value){
     copy(auth,true)
     return {ok:true}
   }
+  if(op==='testConnection')return net.probe(value)
   if(op==='diagnoseDNS')return net.checkDNS(value)
   if(op==='dns'||op==='unattended'){
     const result=await change(op,value)

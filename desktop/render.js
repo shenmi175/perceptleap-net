@@ -1,5 +1,10 @@
 const $=s=>document.querySelector(s)
 const paths={
+ overview:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+ direct:'M3 9h17l-4-4M21 15H4l4 4',
+ relay:'M9 6h6M6 9v6M18 9v6M9 18h6M3 6a3 3 0 1 0 6 0 3 3 0 1 0-6 0M15 6a3 3 0 1 0 6 0 3 3 0 1 0-6 0M3 18a3 3 0 1 0 6 0 3 3 0 1 0-6 0M15 18a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
+ offline:'M3 3l18 18M8 4h11v11M15 17H5V8M2 20h20',
+ pulse:'M2 12h5l3-8 4 16 3-8h5',
  check:'M4 12l5 5L20 6',
  settings:'M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
  network:'M12 4 3 19h18L12 4ZM9 4a3 3 0 1 0 6 0 3 3 0 1 0-6 0M1 19a2 2 0 1 0 4 0 2 2 0 1 0-4 0M19 19a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
@@ -103,6 +108,7 @@ function draw(){
    $('#info').replaceChildren(el('p','连接后可查看设备地址、状态和 DNS。','empty'))
  }
  if(view==='home')devices()
+ else if(view==='overview')overview.draw()
 }
 function devices(){
  const list=$('#list')
@@ -150,15 +156,16 @@ async function refresh(){
  if(refreshing){queued=true;return}
  refreshing=true
  const id=++serial
- const next=await network.call('status').catch(()=>({error:'无法读取网络状态'}))
+ const {traffic,...next}=await network.call('status').catch(()=>({error:'无法读取网络状态'}))
  refreshing=false
  if(queued){queued=false;queueMicrotask(refresh)}
  if(id!==serial||busy)return
+ overview.sample(next,traffic)
  if(JSON.stringify(next)!==JSON.stringify(data)){
    data=next
    manager.sync()
    draw()
- }
+ }else if(view==='overview')overview.draw()
 }
 function section(key){
  for(const b of document.querySelectorAll('[data-section]')){
@@ -173,10 +180,12 @@ document.querySelectorAll('[data-section]').forEach(b=>b.onclick=()=>section(b.d
 function page(key){
  $('#toast').hidden=true
  view=key
+ $('#overview').hidden=key!=='overview'
  $('#settings').hidden=key!=='settings'
  $('#workspace').hidden=key!=='home'
  document.querySelectorAll('[data-page]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.page===key)))
  if(key==='home')devices()
+ else if(key==='overview'){overview.draw();refresh()}
  else{if(data.self?.nodeId)manager.sync(true);showSessions()}
 }
 async function perform(op,value){
@@ -376,7 +385,7 @@ network.onTray(async key=>{
    page('home');hideDetails(false)
    $('#find').focus()
    manager.sync(true)
- }else if(['home','settings'].includes(key))page(key)
+ }else if(['home','settings','overview'].includes(key))page(key)
 })
 const identityPanel=$('#identityPanel')
 $('#identityBack').onclick=()=>network.call('closeIdentity')

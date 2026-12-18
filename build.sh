@@ -18,6 +18,8 @@ while read -r hash file; do
     mkdir -p "$dest/resources/app"
     unzip -qo ".cache/$file" -d "$dest"
     mkdir -p "$dest/resources/app/devices"
+    mkdir -p "$dest/resources/app/overview"
+    cp desktop/overview/{traffic.js,probe.js,view.js,style.css} "$dest/resources/app/overview/"
     cp desktop/devices/{client.js,view.js,controls.js,style.css} "$dest/resources/app/devices/"
     cp desktop/{auth.js,sessions.js,setup.js,setup.html,engine.js,index.html,main.js,network.js,package.json,preload.js,render.js,site.js,style.css,tray.js,updates.js,icon.png,update-public.pem} "$dest/resources/app/"
     if [[ "$file" == *win32* ]]; then
