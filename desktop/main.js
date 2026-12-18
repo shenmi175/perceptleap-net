@@ -51,7 +51,11 @@ async function uninstall(){
     return {ok:true}
   }catch{return {error:'卸载已取消或未能启动，请检查系统授权或使用系统应用管理。'}}
 }
-function show(){win.show();win.focus()}
+function show(){
+  if(win.isMinimized())win.restore()
+  win.show()
+  win.focus()
+}
 function copy(value,secret=false){
   clipboard.writeText(value)
   if(secret)setTimeout(()=>{if(clipboard.readText()===value)clipboard.clear()},600000).unref()
@@ -80,26 +84,53 @@ async function change(op,value){
     await net.action(op,value)
   }finally{changing=false}
 }
+const {menuModel}=require('./tray')
+function installedUpgrade(){
+  if(!app.isPackaged||process.platform!=='linux')return
+  try{
+    const pkg=JSON.parse(fs.readFileSync(path.join(__dirname,'package.json'),'utf8'))
+    if(pkg.name==='perceptleap-net'&&pkg.version!==app.getVersion()&&/^\d+\.\d+\.\d+$/.test(pkg.version))return pkg.version
+  }catch{} // dpkg may still be replacing the files
+}
+let prompting=false
+async function offerRestart(version){
+  if(prompting||transfer||changing||version!==installedUpgrade())return
+  prompting=true
+  try{
+    if(await confirm('已安装 IsletLink v'+version+'，现在重启桌面？','当前运行 v'+app.getVersion()+'。重启只会关闭桌面窗口，不会重启组网服务。')&&
+       version===installedUpgrade()&&!transfer&&!changing){
+      app.relaunch()
+      app.quit()
+    }
+  }finally{prompting=false}
+}
+async function trayAction(action,value){
+  if(action==='quit')return app.quit()
+  if(action==='restart'){show();return offerRestart(value)}
+  if(action==='open'){
+    show()
+    if(value!=='show')win.webContents.send('tray-open',value)
+    else if(installedUpgrade())await offerRestart(installedUpgrade())
+    return
+  }
+  try{
+    if(action==='copy')return await handle('copy',value)
+    if(action==='connect')show()
+    await change(action)
+  }catch{
+    show()
+    win.webContents.send('tray-open','error')
+  }finally{
+    if(!win.isDestroyed())win.webContents.send('network-resume')
+  }
+}
 function updateTray(s){
-  const on=s.state==='Running'
-  const signature=JSON.stringify({...s,auth:!!s.auth})
+  const model=menuModel(s,app.getVersion(),installedUpgrade(),trayAction)
+  const signature=JSON.stringify(model)
   if(signature===lastMenu)return
+  tray.setToolTip(model.tooltip)
+  tray.setContextMenu(Menu.buildFromTemplate(model.items))
   lastMenu=signature
-  tray.setToolTip('IsletLink | 屿连 · '+(on?'已连接':'未连接'))
-  const peer=n=>({label:n.name+'   '+n.ip,click:()=>copy(n.ip)})
-  tray.setContextMenu(Menu.buildFromTemplate([
-    {label:'打开 IsletLink | 屿连',click:show},
-    ...(s.account?[{label:s.account,enabled:false}]:[]),
-    {label:on?'断开连接':s.auth?'查看注册进度':'连接网络',click:async()=>{
-      if(!on&&(!['Stopped','NeedsLogin'].includes(s.state)||s.auth))return show()
-      try{
-        await change(on?'disconnect':'connect')
-        if(!on)show()
-      }catch{show()}
-    }},
-    ...(on?[{type:'separator'},...(s.self.ip?[peer(s.self)]:[]),...s.peers.filter(n=>n.ip).slice(0,10).map(peer)]:[]),
-    {type:'separator'},{label:'退出桌面程序',click:()=>app.quit()}
-  ]))
 }
 async function confirm(message,detail){
   const {response}=await dialog.showMessageBox(win,{type:'question',message,detail,buttons:['取消','确认'],defaultId:0,cancelId:0})
@@ -183,7 +214,7 @@ async function handle(op,value){
     return result||{ok:true}
   }
   if(op==='status'){
-    const s=await net.status()
+    const s=await net.status().catch(error=>{updateTray({});throw error})
     if(s.state==='Running')authWindow.complete()
     updateTray(s)
     return {...s,auth:!!s.auth}
@@ -248,8 +279,9 @@ else app.whenReady().then(async()=>{
   authWindow=auth.identity(win)
   management=require('./devices/client').management(authWindow.partition,authWindow,net,confirm)
   tray=new Tray(icon.resize({width:24,height:24}))
-  tray.on('click',show)
-  app.on('second-instance',show)
+  updateTray({state:'NoState'})
+  tray.on('click',()=>trayAction('open','show'))
+  app.on('second-instance',()=>trayAction('open','show'))
   app.on('before-quit',()=>{quitting=true;transfer?.abort()})
   win.on('close',e=>{if(!quitting&&app.isPackaged&&preferences.keepTray){e.preventDefault();win.hide()}})
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}))

@@ -13,7 +13,14 @@ const fs=require('node:fs')
    await app.evaluate(({session,dialog})=>{
      dialog.showMessageBox=async()=>({response:1})
      const s=session.fromPartition('persist:perceptleap-identity')
-     s.protocol.handle('https',()=>new Response('<html>Test</html>',{headers:{'content-type':'text/html'}}))
+     globalThis.renewals=0
+     s.protocol.handle('https',req=>{
+       if(req.url.endsWith('/devices/login')){
+         globalThis.renewals++
+         return Response.redirect(new URL('complete',req.url).href)
+       }
+       return new Response('<html>Test</html>',{headers:{'content-type':'text/html'}})
+     })
    })
    const check=async(set=false)=>app.evaluate(async({BrowserWindow,session},set)=>{
      const popup=BrowserWindow.getAllWindows().find(w=>w.getParentWindow())
@@ -29,7 +36,21 @@ const fs=require('node:fs')
    assert.equal(await check(true),1)
    await page.click('#account')
    assert.equal(await check(),1)
-   await page.click('[data-page=settings]')
+   const visible=await app.evaluate(async({app,BrowserWindow})=>{
+     let shown=false
+     app.on('browser-window-created',(_,w)=>w.on('show',()=>{shown=true}))
+     const main=BrowserWindow.getAllWindows().find(w=>!w.getParentWindow())
+     main.webContents.send('tray-open','devices')
+     for(let i=0;i<100;i++){
+       if(globalThis.renewals&&BrowserWindow.getAllWindows().length===1)return shown
+       await new Promise(r=>setTimeout(r,100))
+     }
+     throw Error('silent SSO did not complete')
+   })
+   assert.equal(visible,false)
+   await page.waitForSelector('#manageHint button')
+   await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].webContents.send('tray-open','settings'))
+   await page.waitForSelector('#settings')
    await page.click('#clearIdentity')
    await page.waitForSelector('text=已清除应用内登录会话',{timeout:4000})
    await page.click('#account')

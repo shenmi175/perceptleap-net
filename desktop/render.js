@@ -153,7 +153,7 @@ function page(key,target){
  $('#management').hidden=key!=='devices'
  document.querySelectorAll('header button').forEach(b=>b.hidden=settings)
  document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('selected',b.dataset.page===key))
- if(key==='devices'){$('h1').textContent='设备管理';manager.load(true,target);return}
+ if(key==='devices'){$('h1').textContent='设备管理';manager.load(target);return}
  if(settings){$('h1').textContent='设置';return}
  $('h1').textContent='我的网络'
  $('#find').value='';$('#filter').value=$('#offline').checked?'all':'online'
@@ -326,6 +326,20 @@ $('#installUpdate').onclick=async()=>{
  }
 }
 $('#uninstall').onclick=()=>perform('uninstall')
+network.onTray(async key=>{
+ if(key==='error')return notify('托盘操作未完成，请刷新后检查连接状态。')
+ if(modal.open||busy)return notify('请先完成当前操作。')
+ if(key==='updates'){
+   page('settings')
+   $('#checkUpdates').scrollIntoView({block:'center'})
+   $('#checkUpdates').click()
+ }else if(key==='invite')openPanel('invite')
+ else if(key==='dns'){
+   await refresh()
+   if(data.state==='Running'&&data.self&&!modal.open)details(data.self)
+   else notify('连接网络后可查看地址与 DNS。')
+ }else if(['home','devices','settings'].includes(key))page(key)
+})
 network.onIdentityClosed(()=>{if(view==='devices')manager.load();refresh();setTimeout(refresh,1200)})
 network.onIdentityError(()=>notify('无法加载身份服务，请检查网络或在设置中切换到系统浏览器。'))
 async function initialize(){
