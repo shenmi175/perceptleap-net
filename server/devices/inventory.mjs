@@ -57,7 +57,7 @@ export function inventory(request,file){
     }else{
       ensure(value===nameOf(n),409,'stale')
       if(action==='delete'){
-        ensure(!n.online,409,'online')
+        ensure(!n.online||command.allowOnline===true,409,'online')
         const {policy}=await request('policy')
         ensure(typeof policy==='string',503,'policy')
         // Never release an address explicitly referenced in an ACL without admin review.
@@ -71,7 +71,7 @@ export function inventory(request,file){
       if(value.trim())set.run(fingerprint(n),value.trim())
       else remove.run(fingerprint(n))
     }else if(action==='delete'){
-      ensure(!fresh.online,409,'online')
+      ensure(!fresh.online||command.allowOnline===true,409,'online')
       await request(route,'DELETE')
       remove.run(fingerprint(n))
     }else if(action==='expire'){

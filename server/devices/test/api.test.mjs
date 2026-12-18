@@ -37,12 +37,14 @@ test('notes sync and reject stale concurrent writes',async()=>{
  assert.deepEqual(results.map(r=>r.status),['fulfilled','rejected'])
  assert.equal((await target(f)).note,'中文备注')
 })
-test('stale identity, unsafe names, online deletion and address grants blocked',async()=>{
+test('stale identity, unsafe names, unconfirmed online deletion and address grants blocked',async()=>{
  const f=fake(),row=await target(f)
  for(const value of ['-bad','foo.bar','x/y','中文'])await assert.rejects(f.manage(subject,{...row,action:'rename',value}))
  const del={...row,action:'delete',value:'one'}
  f.first.online=true
  await assert.rejects(f.manage(subject,del),/online/)
+ await f.manage(subject,{...del,allowOnline:true})
+ assert.deepEqual(f.calls.splice(0),[['node/8','DELETE']])
  f.first.online=false;f.policy='100.64.0.2'
  await assert.rejects(f.manage(subject,del),/referenced/)
  f.policy='{}';f.changed={...sample,machineKey:'changed'}

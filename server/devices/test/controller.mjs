@@ -19,17 +19,20 @@ const manage=inventory(async(path,method)=>{
 const list=async()=>(await manage(subject,{action:'list'})).devices
 let [node]=await list()
 assert.equal((await list()).length,1)
-for(let i=0;node.online&&i<60;i++){await new Promise(r=>setTimeout(r,2000));[node]=await list()}
-assert.equal(node.online,false)
+const online=process.env.ONLINE==='1'
+for(let i=0;node.online!==online&&i<60;i++){await new Promise(r=>setTimeout(r,2000));[node]=await list()}
+assert.equal(node.online,online)
 await manage(subject,{...node,action:'note',value:'设备备注'})
 ;[node]=await list()
 assert.equal(node.note,'设备备注')
 await manage(subject,{...node,action:'rename',value:'lab-renamed'})
 ;[node]=await list()
 assert.equal(node.name,'lab-renamed')
-await manage(subject,{...node,action:'expire',value:node.name})
+if(!online)await manage(subject,{...node,action:'expire',value:node.name})
 ;[node]=await list()
-await manage(subject,{...node,action:'delete',value:node.name})
+assert.equal(node.online,online)
+if(online)await assert.rejects(manage(subject,{...node,action:'delete',value:node.name}),/online/)
+await manage(subject,{...node,action:'delete',value:node.name,allowOnline:online})
 assert.equal((await list()).length,0)
 assert.equal((await request('node')).nodes[0].user.name,'guest')
 console.log('Real Headscale lifecycle OK')

@@ -45,9 +45,11 @@ client(){
 client owner 1
 client guest 2
 hs apikeys create -e 10m > "$work/key-api"
+if [[ ${ONLINE:-0} != 1 ]]; then
 docker exec "$name-owner" /engine/tailscale down
 docker stop -t 5 "$name-owner" >/dev/null
+fi
 sleep 4
 docker run --rm "${common[@]}" --read-only --cap-drop ALL \
-  -e LAB_URL="$url" -e NODE_EXTRA_CA_CERTS=/lab.crt -v "$work/key-api:/lab-token:ro" \
+  -e ONLINE="${ONLINE:-0}" -e LAB_URL="$url" -e NODE_EXTRA_CA_CERTS=/lab.crt -v "$work/key-api:/lab-token:ro" \
   -v "$PWD/server/devices:/api:ro" node:22.17.0-alpine3.22 node /api/test/controller.mjs
