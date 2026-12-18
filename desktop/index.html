@@ -53,6 +53,7 @@
 </div>
 <div class="toolbar"><h3 id="heading">网络设备</h3><b id="count">0</b>
 <label class="search"><i data-icon="search"></i><input id="find" placeholder="搜索名称、IP 或域名" aria-label="搜索名称、IP 或域名"></label>
+<select id="scope" aria-label="设备归属" hidden><option value="all">全部设备</option><option value="mine">个人设备</option><option value="shared">共享节点</option></select>
 <select id="filter" aria-label="按状态筛选"><option value="all">全部状态</option><option value="online">在线</option><option value="offline">离线</option></select>
 </div>
 <article><div class="titles grid"><span>设备名称</span><span>网络地址</span><span>状态</span><span id="last">连接方式</span></div><div id="list"></div></article>

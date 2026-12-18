@@ -192,7 +192,7 @@ async function handle(op,value){
   }
   if(op==='copy'){
     const s=await net.status()
-    if(s.state!=='Running'||!value||![s.self,...s.peers].flatMap(n=>[...(n?.addresses||[]),n?.dns]).includes(value))throw Error('Invalid input')
+    if(s.state!=='Running'||!value||!require('./network').listDevices(s).flatMap(n=>[...(n?.addresses||[]),n?.dns]).includes(value))throw Error('Invalid input')
     copy(value)
   }else if(['login','connect','join','account','disconnect'].includes(op))await change(op,value)
   else throw Error('Invalid input')

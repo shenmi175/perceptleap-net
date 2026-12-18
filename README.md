@@ -15,7 +15,7 @@ IsletLink 为普通应用提供私有 IP 和域名连接。应用沿用自己的
 
 在 [GitHub Releases](https://github.com/shenmi175/perceptleap-net/releases/latest) 获取 Windows x64 或 Ubuntu amd64 安装包。旧版 0.4.6 只能提示版本，需手动安装一次。0.5.0 起在「设置 → 检查更新」中选择「下载并安装」，下载时可取消。客户端验证签名、文件大小和 SHA-256 后请求安装确认及系统授权。
 
-- Windows 用户退出托盘程序，在 0.4.3 至 0.4.6 或 0.5.0 至 0.5.2 的原安装目录选择「是，原地更新」。安装器只替换客户端，保留当前网络服务、设备状态及用户数据。更早版本使用不同安装架构，卸载重装会清除组网状态。
+- Windows 用户退出托盘程序，在 0.4.3 至 0.4.6 或 0.5.0 至 0.6.0 的原安装目录选择「是，原地更新」。安装器只替换客户端，保留当前网络服务、设备状态及用户数据。更早版本使用不同安装架构，卸载重装会清除组网状态。
 - Ubuntu 用户退出托盘后执行 `sudo apt install ./perceptleap-net_amd64.deb`。升级时网络服务可能短暂中断，设备密钥保留。不要在仅有的远程组网连接上执行升级。
 - 更新会将旧版的控制和身份域名迁移到独立的 site.json，后续升级沿用此文件。网页登录仍受身份服务过期策略约束。无法确认旧配置时请先核对原安装，不要通过卸载来修复登录。
 - 首次使用通用包时，请向自己的管理员获取仅包含 network 和 identity 两个域名的 `site.json`，例如 `{"network":"net.example.com","identity":"auth.example.com"}`。必须替换示例域名，不要添加密码。Windows 安装时选择该文件或提前放在安装器旁边，安装后配置保存在 Program Files 下的 PerceptLeap Engine 目录。Ubuntu 首次启动时选择配置文件并核对两个地址，也可以在安装前执行 `sudo install -Dm644 site.json /etc/perceptleap-net/site.json`。仅使用可信管理员提供的地址。

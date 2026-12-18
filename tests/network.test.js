@@ -92,3 +92,16 @@ test('refresh never reconnects stopped user, explicit resume preserves all flags
 test('startup snapshot never exposes stale peers or marks an uninitialized site foreign',()=>{
  assert.deepEqual(project({...raw,BackendState:'NoState'},{}),{state:'NoState',peers:[]})
 })
+test('shared NAS list excludes other accounts, ambiguous tags, stale mappings and revoked peers',()=>{
+ const shared={...node,UserID:33,InNetworkMap:true,Tags:['tag:islet-app'],ID:'app'}
+ const s=project({...raw,Peer:{...raw.Peer,shared,
+   storage:{...shared,ID:'store',Tags:['tag:islet-storage']},
+   stale:{...shared,ID:'missing',InNetworkMap:false},
+   ambiguous:{...shared,ID:'bad',Tags:['tag:islet-app','tag:islet-storage']},
+   other:{...shared,UserID:node.UserID,ID:'internal',Tags:['tag:different']}}},prefs)
+ assert.deepEqual(s.shared.map(n=>n.role),['app','storage'])
+ assert.deepEqual(s.peers.map(n=>n.nodeId),['b'])
+ const target={siteId:s.siteId,nodeId:'store'}
+ assert.equal(resolveDevice(s,target).role,'storage')
+ assert.equal(resolveDevice(snapshot,target),null)
+})

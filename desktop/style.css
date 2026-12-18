@@ -112,3 +112,4 @@ aside{overflow-y:auto}
 .dns-result{padding:13px;background:#191a21;border-radius:9px}
 .dns-result strong{font-weight:550;color:#d7caff}
 .dns-result p{font-size:13px;margin-top:6px}
+.toolbar .search{min-width:100px;flex-shrink:1}.toolbar h3{white-space:nowrap}

@@ -86,7 +86,7 @@ function draw(){
    step.append(el('p','重新连接即可访问网络设备。'),button('重新连接',()=>toggle.click(),'primary'))
  }else step.append(el('p',data.error||(data.state==='Foreign'?'请先检查已有的网络账户。':'正在同步连接状态…')))
  if(modal.open&&detailRef){
-   const current=[data.self,...(data.peers||[])].find(n=>n?.nodeId===detailRef.nodeId)
+   const current=[data.self,...(data.peers||[]),...(data.shared||[])].find(n=>n?.nodeId===detailRef.nodeId)
    if(!on||data.siteId!==detailRef.siteId||!current||!current.nodeId)modal.close()
    else if(JSON.stringify(current)!==detailRef.signature||data.dnsEnabled!==detailRef.enabled||data.magicDNS!==detailRef.magic)details(current)
  }
@@ -95,17 +95,20 @@ function draw(){
 function devices(){
  const list=$('#list')
  const query=$('#find').value.trim().toLowerCase(),filter=$('#filter').value
- const all=data.state==='Running'?data.peers:[]
- const peers=all.filter(n=>[n.name,...(n.addresses||[]),n.os,n.dns,n.nodeId].join(' ').toLowerCase().includes(query)&&
+ const all=data.state==='Running'?[...data.peers,...(data.shared||[])]:[]
+ $('#scope').hidden=!data.shared?.length
+ if($('#scope').hidden)$('#scope').value='all'
+ const scope=$('#scope').value
+ const peers=all.filter(n=>(scope==='all'||(scope==='shared')===!!n.role)&&[n.name,...(n.addresses||[]),n.os,n.dns,n.nodeId].join(' ').toLowerCase().includes(query)&&
     (filter==='all'||n.online===(filter==='online'))).sort((a,b)=>Number(b.online)-Number(a.online))
  $('#count').textContent=peers.length
  list.replaceChildren()
  for(const n of peers){
    const row=el('div',null,'peer grid'),name=el('div',null,'rowname')
    const glyph=el('div',null,'glyph')
-   glyph.append(icon(/android|ios/i.test(n.os)?'phone':'laptop'))
+   glyph.append(icon(n.role?'server':/android|ios/i.test(n.os)?'phone':'laptop'))
    const title=el('div')
-   title.append(el('strong',n.name),el('small',n.os||'未知系统'))
+   title.append(el('strong',n.name),el('small',n.role?roleLabels[n.role]:n.os||'未知系统'))
    name.append(glyph,title)
    row.append(name,n.ip?copy(n.ip):el('small','未分配'),el('span',n.online?'在线':'离线','badge'+(n.online?' online':'')),
      el('small',n.route||'—'))
@@ -179,7 +182,7 @@ function openPanel(key){
    panel('使用帮助')
    for(const [heading,text] of [
      ['加入网络','点击「登录并注册设备」，在身份窗口登录已有账号，然后核对设备名称并确认注册。同一账号下的设备可互访。'],
-     ['设备管理','桌面仅显示同账号设备。全网管理和邀请码签发由管理员在独立控制台完成。'],
+     ['设备管理','桌面显示同账号设备及网络下发的共享节点。实际访问由网络策略和服务权限决定。全网管理和邀请码签发由管理员在独立控制台完成。'],
      ['后台连接','Ubuntu 由系统服务维护连接。Windows 可保留托盘，或在个人电脑上开启无人值守连接。主动断开后需要手动重连。'],
      ['私网域名','点击本机「地址与 DNS」或设备行。检查系统 DNS 可对比当前解析结果与设备地址。未返回 IPv6 时，可单独使用设备 IPv6 地址。'],
      ['卸载','进入「设置」选择「卸载应用」，按系统提示确认。管理员可在设备管理中要求旧设备重新认证。']
@@ -222,6 +225,7 @@ function openPanel(key){
    input.focus()
  }
 }
+const roleLabels={app:'共享应用 · TCP 443',storage:'共享存储 · TCP 445'}
 const dnsResult={
  ok:'解析正常，返回的地址与设备一致。',
  partial:'部分地址未返回，其他地址可用。',
@@ -239,8 +243,9 @@ function details(n){
    line.append(el('span',k),canCopy?copy(v):el('strong',v))
    content.append(line)
  }
+ if(n.role)field('共享用途',roleLabels[n.role])
  field('节点 ID',n.nodeId||'不可用')
- field('设备类型',({mobile:'移动设备',computer:'计算机',unknown:'未知'})[n.type])
+ field('设备类型',({mobile:'移动设备',computer:'计算机',server:'服务节点',unknown:'未知'})[n.type])
  for(const a of n.addresses||[])field(a.includes(':')?'IPv6':'IPv4',a,true)
  field('设备域名',n.dns,true)
  field('客户端版本',n.version)
@@ -270,6 +275,7 @@ document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openPanel(b.da
 document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>page(b.dataset.page))
 $('#find').oninput=devices
 $('#filter').onchange=devices
+$('#scope').onchange=devices
 $('#refresh').onclick=refresh
 $('#toggle').onclick=()=>perform(['Starting','Running'].includes(data.state)?'disconnect':'connect')
 $('#clearIdentity').onclick=()=>perform('clearIdentity')

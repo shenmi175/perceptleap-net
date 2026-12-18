@@ -27,9 +27,16 @@ const assert=require('node:assert/strict')
    await p.waitForSelector('text=网络服务启动中')
    await app.evaluate(()=>{
      const node={name:'test',nodeId:'stable',addresses:['fd00::1'],ip:'fd00::1',dns:'node.mesh.test',online:true}
-     globalThis.snapshot={siteId:'test',state:'Running',self:node,peers:[],dnsEnabled:true,magicDNS:true}
+     globalThis.snapshot={siteId:'test',state:'Running',self:node,peers:[],
+       shared:[{...node,name:'NAS',nodeId:'storage',role:'storage',type:'server'}],dnsEnabled:true,magicDNS:true}
    })
    await p.getByText('地址与 DNS',{exact:true}).click()
+   await p.click('#close')
+   await p.selectOption('#scope','mine')
+   assert.equal(await p.locator('.peer').count(),0)
+   await p.selectOption('#scope','shared')
+   await p.click('.peer .rowname')
+   assert.match(await p.locator('#content').textContent(),/共享存储 · TCP 445/)
    await p.getByText('检查系统 DNS',{exact:true}).click()
    await p.waitForSelector('text=解析到了非预期地址')
    await app.evaluate(({powerMonitor})=>{
