@@ -70,4 +70,4 @@ ENTRY
         dpkg-deb --root-owner-group -Zgzip -z2 --build "$work" dist/perceptleap-net_amd64.deb
     fi
 done < desktop/checksums
-(cd dist && sha256sum *.deb *.exe > SHA256SUMS)
+(cd dist && shopt -s nullglob && files=(*.deb *.exe) && (( ${#files[@]} )) && sha256sum "${files[@]}" > SHA256SUMS)
