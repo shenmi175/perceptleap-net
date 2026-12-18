@@ -25,3 +25,13 @@ test('only connected, matching devices can issue writes and destructive operatio
  assert((await m.handle(remove)).ok)
  assert.deepEqual(writes,[remove])
 })
+
+test('expired management session uses existing SSO once without repeating a write',async()=>{
+ let renewals=0,requests=0
+ const identity={renew:async()=>{renewals++;return true}}
+ const net={status:async()=>({state:'Running',self:{nodeId:'1'}})}
+ const m=management({},identity,net,null,async()=>++requests===1?{login:true}:{devices:[{id:'1'}]})
+ assert.equal((await m.handle({action:'list'})).writable,true)
+ assert.equal(renewals,1)
+ assert.equal(requests,2)
+})

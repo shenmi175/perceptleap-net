@@ -29,7 +29,7 @@ const manager=(()=>{
      glyph.append(icon(n.current?'laptop':'devices'))
      const title=el('strong',n.name)
      if(n.current)title.append(el('span',' · 本机','current'))
-     info.append(title,el('small',n.note||'未添加备注'))
+     info.append(title,el('small',n.local?'等待账号验证':n.note||'未添加备注'))
      info.title=n.name+'\n'+n.note
      name.append(glyph,info)
      const menu=button('•••',()=>actions(n),'more')
@@ -42,7 +42,16 @@ const manager=(()=>{
  }
  function actions(n){
    panel(n.name+(n.current?' · 本机':''))
-   content.append(el('p',n.note||'未添加备注'),el('span',n.addresses.join(' · ')),el('small','注册时间 '+date(n.created)+'　最近在线 '+(n.online?'现在':date(n.seen))))
+   content.append(el('p',n.local?'等待账号验证':n.note||'未添加备注'),el('span',n.addresses.join(' · ')),el('small','注册时间 '+date(n.created)+'　最近在线 '+(n.online?'现在':date(n.seen))))
+   if(n.local){
+     content.append(button('验证账号以编辑',()=>{
+       modal.close()
+       target=n.id
+       if(rows.some(row=>!row.local))load()
+       else authorize()
+     },'primary'))
+     return
+   }
    const group=el('div',null,'device-actions')
    group.append(button('修改名称',()=>edit(n,'rename')),button('编辑备注',()=>edit(n,'note')))
    if(!n.current){
@@ -87,19 +96,34 @@ const manager=(()=>{
    const r=await call({action:'authorize'})
    if(r.error)notify(r.error)
  }
- async function load(auto=false,id){
-   if(id)target=id
+ function localView(){
+   writable=false
+   rows=data.state==='Running'?[data.self,...(data.peers||[])].filter(n=>n?.nodeId).map(n=>({
+     ...n,id:n.nodeId,current:n===data.self,local:true,addresses:n.addresses||[]
+   })):[]
+   if(rows.length)drawList()
+ }
+ async function load(id){
+   if(typeof id==='string')target=id
    const attempt=++serial
    rows=[];$('#manageHint').textContent='';$('#managedCount').textContent='0'
    empty('正在获取个人设备…')
+   localView()
+   $('#manageHint').textContent='正在同步账号权限…'
    const r=await call({action:'list'})
    if(attempt!==serial||view!=='devices')return
    if(r.login){
-     empty('使用组网账号授权管理个人设备',button('继续授权',authorize,'primary'))
-     if(auto)await authorize()
+     localView()
+     if(!rows.length)empty('连接网络后可查看本机和同账号设备')
+     $('#manageHint').textContent='当前为只读模式。修改设备或查看备注需要有效的账号会话。 '
+     $('#manageHint').append(button('验证账号',authorize,'link'))
      return
    }
-   if(!r.devices)return empty(r.error||'无法获取设备',button('重试',()=>load()))
+   if(!r.devices){
+     $('#manageHint').textContent=r.error||'无法获取设备'
+     if(!rows.length)empty('暂时无法同步',button('重试',()=>load()))
+     return
+   }
    rows=r.devices;writable=r.writable
    $('#manageHint').textContent=writable?'点击 ••• 修改名称、编辑备注或移除旧设备。':'只读模式 · 连接本机后可管理设备。'
    drawList()

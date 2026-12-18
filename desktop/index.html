@@ -30,13 +30,13 @@
 </div>
 <h3>客户端偏好</h3>
 <div class="preferences">
-<label><span>使用系统浏览器登录<small>默认在应用内登录并注册设备。开启后可使用浏览器已有的登录状态。</small></span><input type="checkbox" role="switch" id="externalBrowser"></label>
+<label><span>使用系统浏览器登录<small>默认在应用内登录并注册设备。系统浏览器与应用内设备管理的会话相互独立。</small></span><input type="checkbox" role="switch" id="externalBrowser"></label>
 <label><span>关闭窗口时保留托盘<small>关闭窗口时继续在托盘中运行桌面客户端。</small></span><input type="checkbox" role="switch" id="keepTray"></label>
 <label><span>自动刷新设备<small>每 4 秒更新本机连接和同账号设备状态。</small></span><input type="checkbox" role="switch" id="autoRefresh"></label>
 <label><span>显示离线设备<small>关闭后默认只显示在线设备，仍可手动筛选。</small></span><input type="checkbox" role="switch" id="offline"></label>
 </div>
 <h3>账号与登录</h3>
-<div class="preferences"><div><span>应用内登录会话<small>登录和账号中心共用会话。清除后不会断开组网。</small></span><button id="clearIdentity">清除会话</button></div></div>
+<div class="preferences"><div><span>应用内登录会话<small>注册设备、账号中心和设备管理共用应用内会话。清除后不会断开组网。</small></span><button id="clearIdentity">清除会话</button></div></div>
 <h3>应用管理</h3>
 <div class="preferences"><div><span>IsletLink | 屿连 <small id="version"></small></span><button id="checkUpdates">检查更新</button></div>
 <p id="updateResult" role="status">手动检查 GitHub Releases，安装前验证签名和哈希。访问会暴露来源 IP，不发送账号或设备信息。</p>

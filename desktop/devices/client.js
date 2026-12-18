@@ -34,6 +34,11 @@ async function request(partition,command){
 }
 function management(partition,identity,net,confirm,send=request){
   let writing=false
+  async function list(){
+    const result=await send(partition,{action:'list'})
+    if(result.login&&await identity.renew())return send(partition,{action:'list'})
+    return result
+  }
   async function handle(input){
     const {action,id,value,revision}=input||{}
     if(action==='authorize'){identity.open(base+'login');return {ok:true}}
@@ -47,7 +52,7 @@ function management(partition,identity,net,confirm,send=request){
       if(write){
         if(!current||s?.state!=='Running')return {error:'请先连接当前网络再管理设备。'}
         if(typeof value!=='string'||typeof id!=='string'||typeof revision!=='string')throw Error('Invalid input')
-        const check=await send(partition,{action:'list'})
+        const check=await list()
         if(!check.devices)return check
         if(!check.devices.some(n=>n.id===current))return {error:'管理身份与本机不匹配。'}
         if(!check.devices.some(n=>n.id===id&&n.revision===revision))return {error:messages.stale}
@@ -57,7 +62,7 @@ function management(partition,identity,net,confirm,send=request){
           if(!await confirm((action==='delete'?'移除设备':'使设备下线')+'「'+value+'」？',text))return {cancel:true}
         }
       }
-      const response=await send(partition,{action,id,value,revision})
+      const response=write?await send(partition,{action,id,value,revision}):await list()
       if(response.devices){
         if(current&&!response.devices.some(n=>n.id===current))return {error:'当前管理账号与本机组网身份不匹配，请清除应用内会话后使用正确账号。'}
         return {devices:response.devices.map(n=>({...n,current:n.id===current})),writable:!!current&&s.state==='Running'}
