@@ -37,15 +37,13 @@ const reach=(()=>{
      const active=pending&&pending.id===n?.nodeId
      $('#checkService').disabled=!!pending||!eligible(data,n)
      port.disabled=!!active
-     const target=shortcuts.service(n||{})
-     const preset=target&&Number(port.value)===target[3]
-     $('#checkService').textContent=active?'检查中…':match&&Number(port.value)===service.port?'重新检测':preset?({web:'测试网页端口',storage:'测试共享端口',rdp:'测试远程端口'})[target[0]]:'检查 TCP'
+     $('#checkService').textContent=active?'检查中…':match&&Number(port.value)===service.port?'重新检测':'检查 TCP'
      $('#serviceResult').textContent=active?'正在连接，切网后可能需要几秒…':match&&Number(port.value)===service.port?
        stamp(service.time)+' · TCP '+service.port+' · '+(messages[service.code]||'检查失败'):'仅验证 TCP 连接，不验证应用功能。'
      const result=$('#serviceResult')
      result.classList.toggle('issue',!!(match&&!active&&Number(port.value)===service.port&&service.code!=='connected'))
      if(result.classList.contains('issue')&&service.code==='refused'){
-       result.textContent+='。请检查'+(preset?{storage:' NAS 的 SMB 文件共享',web:' HTTPS 服务',rdp:' Windows 远程桌面'}[target[0]]:'目标服务')+'是否开启，以及防火墙规则。'
+       result.textContent+='。请检查目标服务是否开启，以及防火墙规则。'
      }
      if(test&&!test.received)$('#reachTime').textContent+=' · 请确认对端连接及访问策略'
    }
@@ -67,7 +65,6 @@ const reach=(()=>{
    const line=el('div',null,'tcp-line'),port=el('input'),result=el('small')
    port.id='servicePort';port.type='number';port.min=1;port.max=65535;port.required=true
    port.placeholder='服务端口';port.setAttribute('aria-label','TCP 服务端口')
-   port.value=shortcuts.service(n)?.[3]||''
    if(service?.id===n.nodeId)port.value=service.port
    if(draft)port.value=draft.value
    if(pending?.id===n.nodeId)port.value=pending.port

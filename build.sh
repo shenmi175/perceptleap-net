@@ -20,7 +20,7 @@ while read -r hash file; do
     mkdir -p "$dest/resources/app/devices"
     mkdir -p "$dest/resources/app/overview"
     cp desktop/overview/{traffic.js,quality.js,probe.js,view.js,style.css} "$dest/resources/app/overview/"
-    cp desktop/devices/{access.js,shortcuts.js,client.js,view.js,controls.js,service.js,reach.js,style.css} "$dest/resources/app/devices/"
+    cp desktop/devices/{shortcuts.js,client.js,view.js,controls.js,service.js,reach.js,style.css} "$dest/resources/app/devices/"
     cp desktop/{backup.js,backup-view.js,recovery.js,lifetime.js,auth.js,sessions.js,discovery.js,pair-keys.js,pairing.js,pair-view.js,setup.js,engine.js,index.html,main.js,network.js,package.json,preload.js,render.js,site.js,style.css,tray.js,workspace.css,desktop-tools.js,update-route.js,updates.js,icon.png,update-public.pem} "$dest/resources/app/"
     if [[ "$file" == *win32* ]]; then
         mv "$dest/electron.exe" "$dest/PerceptLeap Net.exe"

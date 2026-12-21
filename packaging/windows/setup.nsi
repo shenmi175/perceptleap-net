@@ -42,6 +42,7 @@ Section
     Abort
   clientFiles:
   Delete "$INSTDIR\resources\app\setup.html"
+  Delete "$INSTDIR\resources\app\devices\access.js"
   SetOutPath "$INSTDIR"
   File /r "${PAYLOAD}/*"
   File "app.ico"

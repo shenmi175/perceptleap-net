@@ -47,22 +47,6 @@ const shortcuts=(()=>{
    return pos(list.pins,a)-pos(list.pins,b)||($('#order').value==='recent'?pos(list.recent,a)-pos(list.recent,b):0)||
      Number(!!b.online)-Number(!!a.online)
  }
- function service(n){
-   if(n.role==='storage')return ['storage','打开共享目录','复制共享路径',445]
-   if(n.role==='app')return ['web','打开网页','复制网页地址',443]
-   if(!n.role&&/^windows$/i.test(n.os))return ['rdp','远程桌面','复制远程地址',3389]
- }
- function actions(n){
-   const info=service(n)
-   if(!info||!n.online||n.remote||!n.ip||n.ip.includes(':')||data.stale||!data.self?.online)return []
-   const ref={siteId:data.siteId,nodeId:n.nodeId,owner:data.self.nodeId,ip:n.ip,kind:info[0]}
-   async function run(copy){
-     const r=await network.call('deviceAccess',{...ref,copy}).catch(()=>({error:'无法访问，请刷新设备。'}))
-     if(r.ok){touch(n);notify(copy?'已复制地址':'已请求系统打开')}
-     else if(r.error)notify(r.error)
-   }
-   return [[info[1],()=>run(false)],[info[2],()=>run(true)]]
- }
  function activity(n){
    if(n.online)return n.path==='direct'?'直连':n.path==='relay'?'中继':''
    if(n.online==null||!n.seen||!Number.isFinite(Number(n.seen)))return ''
@@ -70,5 +54,5 @@ const shortcuts=(()=>{
    if(m>=43200)return "最后在线 "+new Date(n.seen).toLocaleDateString()
    return "最后在线 "+(m<1?'刚刚':m<60?m+' 分钟前':m<1440?Math.floor(m/60)+' 小时前':Math.floor(m/1440)+' 天前')
  }
- return {sync,sort,touch,pinned,star,rank,actions,service,activity}
+ return {sync,sort,touch,pinned,star,rank,activity}
 })()

@@ -68,7 +68,6 @@ function attachActions(row,n){
        else notify(r.error)
      })
    }
-   for(const [label,run] of shortcuts.actions(n))item(label,run)
    item('查看设备详情',target=>details(target))
    for(const [label] of manager.options(n))item(label,target=>{
      const option=manager.options(target).find(([name])=>name===label)

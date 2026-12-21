@@ -178,7 +178,7 @@ function presence(n){return n.online==null?'待确认':n.online?'在线':'离线
 function devices(){
  const list=$('#list')
  const focused=document.activeElement.closest('.peer')?.dataset.id
- const focusKind=['ip','more','pin','launch'].find(k=>document.activeElement.classList.contains(k))
+ const focusKind=['ip','more','pin'].find(k=>document.activeElement.classList.contains(k))
  shortcuts.sync()
  const query=$('#find').value.trim().toLowerCase(),filter=$('#filter').value
  const all=manager.list()
@@ -206,10 +206,7 @@ function devices(){
    if(manager.pending(n))title.append(el('small','未保存草稿','draft-mark'))
    name.setAttribute('aria-pressed',String(!!n.nodeId&&detailRef?.nodeId===n.nodeId))
    const ip=n.ip||n.addresses?.[0]
-   const action=shortcuts.actions(n)[0]
-   const launch=action?button(action[0],action[1],'launch link'):el('span',null,'launch')
-   if(action)launch.setAttribute('aria-label',action[0]+' · '+n.name)
-   row.append(shortcuts.star(n),name,launch,el('span',presence(n),'badge'+(n.online?' online':'')),ip?copy(ip):el('small','未分配'))
+   row.append(shortcuts.star(n),name,el('span',presence(n),'badge'+(n.online?' online':'')),ip?copy(ip):el('small','未分配'))
    attachActions(row,n)
    row.onclick=e=>{if(!e.target.closest('button'))details(n)}
    list.append(row)
@@ -357,12 +354,6 @@ function details(n,passive=false){
 
  info.replaceChildren(heading)
  if(!local){
-   const actions=shortcuts.actions(n)
-   if(actions.length){
-     const bar=el('div',null,'access-actions')
-     for(const [name,fn] of actions)bar.append(button(name,fn,bar.childElementCount?'link':'soft'))
-     info.append(bar)
-   }
    reach.mount(info,n,draftPort)
  }
  if(!passive)for(const row of document.querySelectorAll('.peer'))row.querySelector('.rowname').setAttribute('aria-pressed',String(row.dataset.id===n.nodeId))

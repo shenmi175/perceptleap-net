@@ -23,9 +23,8 @@ const assert=require('node:assert/strict')
      ipcMain.handle('net',(e,op,c)=>{
        if(op==='status')return {account:'demo',state:'Running',siteId:globalThis.other?'second':'first',
          self:items[0],peers:items.slice(1,2),shared:[{...items[2],role:'storage'},{...items[3],role:'app'}]}
-       if(op==='settings')return {configured:true,host:'net.example.com',issuer:'auth.example.com',offline:true,theme:'dark',version:'0.18.0'}
+       if(op==='settings')return {configured:true,host:'net.example.com',issuer:'auth.example.com',offline:true,theme:'dark',version:'0.18.1'}
        if(op==='devices'||op==='identitySessions')return {login:true}
-       if(op==='deviceAccess'){globalThis.action=c;return {ok:true}}
        if(op==='testService')return {code:'refused'}
        return {ok:true}
      })
@@ -33,16 +32,25 @@ const assert=require('node:assert/strict')
    await p.click('#refresh')
    await p.waitForSelector('#state.online')
    const nas='.peer[data-id="3"]'
+   for(const id of [2,4,3]){
+     const row='.peer[data-id="'+id+'"]'
+     assert.deepEqual(await p.locator(row+' button').evaluateAll(buttons=>buttons.map(b=>b.classList[0])),
+       ['pin','rowname','ip','more'])
+     await p.click(row+' .more')
+     assert.deepEqual(await p.locator('#quick button').allTextContents(),['复制 IP 地址','复制私网域名','查看设备详情'])
+     await p.keyboard.press('Escape')
+     await p.click(row+' .rowname')
+     assert.equal(await p.inputValue('#servicePort'),'')
+     await p.keyboard.press('Escape')
+   }
    await p.click(nas+' .pin')
    assert.equal(await p.locator('.peer').first().getAttribute('data-id'),'3')
    await p.selectOption('#order','pins')
    assert.equal(await p.locator('.peer').count(),1)
-   await p.click(nas+' .launch')
-   assert.deepEqual(await app.evaluate(()=>globalThis.action),{siteId:'first',nodeId:'3',owner:'1',ip:'100.64.0.3',kind:'storage',copy:false})
    await p.click(nas+' .rowname')
-   assert.equal(await p.inputValue('#servicePort'),'445')
+   await p.fill('#servicePort','445')
    await p.click('#checkService')
-   await p.waitForSelector('#serviceResult:text("SMB")')
+   await p.waitForSelector('#serviceResult:text("请检查目标服务")')
    await p.click('[data-page=overview]')
    await p.waitForSelector('#attention span:text("445")')
    await p.click('#attention button')

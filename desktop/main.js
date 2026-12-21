@@ -291,7 +291,6 @@ async function handle(op,value){
     return {ok:true}
   }
   if(op==='uninstall')return transfer?{error:'请先结束更新。'}:uninstall()
-  if(op==='deviceAccess')return require('./devices/access').access(value,net,confirm,shell,copy)
   if(op==='copyLogin'){
     await verifyLogin()
     const {auth}=await net.status()
