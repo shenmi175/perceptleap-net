@@ -101,7 +101,7 @@ function setupComputer(){
    const b=button(name,()=>{
      platform=name
      for(const choice of controls.children)choice.setAttribute('aria-pressed',String(choice===b))
-     guide.textContent=name==='Ubuntu'?'Ubuntu 首次启动时可输入接入码。':'Windows 首次安装时可输入接入码。'
+     guide.textContent='打开客户端，选择「账号登录」。'
    })
    controls.append(b)
  }
@@ -123,12 +123,11 @@ function setupComputer(){
        active?.reset()
        if(active)active.textContent=r.error||success
      }
-     status.textContent=r.cancel?'':r.error||success
+     status.textContent=r.cancel?'':r.error||(typeof success==='function'?success():success)
    })
  }
  const download=action('下载安装包','downloadClient',()=>platform==='Ubuntu'?'linux':'win32','安装包已保存到下载目录。')
  const local=action('查看本地安装包','installer',()=>platform,'已定位安装包。')
- const save=action('导出 site.json','exportSite',null,'已导出站点配置，请仅分享给可信设备。')
  const line=el('div',null,'actions')
  const cancel=button('取消下载',()=>network.call('cancelUpdate'))
  line.append(download,local,cancel)
@@ -140,18 +139,24 @@ function setupComputer(){
  status.reset=renderTransfer
  renderTransfer()
  status.id='setupStatus'
- const code=el('code','正在读取站点…')
- const copyCode=action('复制站点接入码','copySiteCode',null,'已复制接入码，只包含两个站点域名。')
- copyCode.className='primary'
- network.call('siteCode').then(r=>{code.textContent=r.code||'无法读取站点';copyCode.disabled=!r.code})
+ const identifier=el('code','正在读取登录信息…')
+ const copyLogin=action('复制登录标识','copyLoginHint',()=>identifier.textContent,()=>copyLogin.textContent==='复制组网域名'?'已复制组网域名。':'已复制，可在新电脑的「账号登录」中粘贴。')
+ copyLogin.className='primary'
+ copyLogin.disabled=true
+ const steps=el('p','在新电脑选择「账号登录」，粘贴下方标识，登录同一账号并确认设备。')
+ network.call('loginHint').then(r=>{
+   identifier.textContent=r.text||'无法读取登录信息'
+   copyLogin.disabled=!r.text
+   if(r.text&&!r.hasUser){
+     copyLogin.textContent='复制组网域名'
+     steps.textContent='在新电脑选择「账号登录」，输入用户名、@ 和下方组网域名，然后确认设备。'
+   }
+ })
  const extra=el('details',null,'setup-extra')
- extra.append(el('summary','安装程序与旧版配置'),controls,guide,line,
-   el('p','下载会访问 GitHub，安装包需通过签名校验。旧版可导入站点配置。'),save)
- content.append(el('strong','在另一台电脑上打开屿连'),
-   el('p','已配置同一站点？直接登录同一账号并确认新设备，无需邀请码。'),
-   el('strong','首次配置时，粘贴站点接入码'),code,copyCode,
-   el('p','Ubuntu 在首次启动时输入，Windows 在安装时输入。请核对网络与身份服务域名，接入码不含登录凭据。'),
-   joined,status,extra)
+ extra.append(el('summary','获取桌面客户端'),controls,guide,line,
+   el('p','下载会访问 GitHub 并校验安装包签名。测试期间请使用同版本安装包。'))
+ content.append(pairView.offer(),el('strong','使用账号登录'),steps,identifier,copyLogin,
+   el('p','登录标识只用于查找登录页，不包含密码。'),joined,status,extra)
 }
 network.onClientProgress(pct=>{
  const status=$('#setupStatus')
@@ -161,18 +166,29 @@ network.onClientProgress(pct=>{
 let sessionRequest=0
 const sessionDate=value=>value&&Number.isFinite(new Date(value).getTime())?
  new Date(value).toLocaleString('zh-CN',{hour12:false}):'未知'
-async function showSessions(){
+let sessionKey='',sessionUntil=0
+async function showSessions(force=false){
+ const key=JSON.stringify([data.siteId,data.self?.nodeId,data.account])
+ if(force||key!==sessionKey){
+   sessionKey=key;sessionUntil=0;sessionRequest++
+   $('#currentSession').textContent=''
+   $('#otherSessions').replaceChildren()
+   $('#otherSessions').hidden=true
+ }
  if(view!=='settings'||$('#identity').hidden)return
+ if(Date.now()<sessionUntil)return
+ sessionUntil=Date.now()+60000
  const seq=++sessionRequest
  const current=$('#currentSession'),list=$('#otherSessions')
  $('#checkSessions').disabled=true
- current.textContent='正在核对…'
- list.replaceChildren()
- list.hidden=true
+ if(!current.textContent)current.textContent='正在核对…'
  const result=await network.call('identitySessions').catch(()=>({error:'身份服务暂不可用'}))
  if(seq!==sessionRequest)return
  $('#checkSessions').disabled=false
+ list.replaceChildren()
+ list.hidden=true
  if(result.error||result.login){
+   sessionUntil=0
    current.textContent=result.error||'没有应用内登录会话。在可信电脑上登录时可选择「记住我」。'
    return
  }
@@ -189,7 +205,7 @@ async function showSessions(){
      const r=await network.call('revokeSession',s.id).catch(()=>({error:'撤销失败'}))
      remove.disabled=false
      if(r.error)notify(r.error)
-     if(r.ok)showSessions()
+     if(r.ok)showSessions(true)
    },'danger')
    row.append(title,remove)
    list.append(row)

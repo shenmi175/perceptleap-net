@@ -1,8 +1,10 @@
 // Management credentials never leave the main process. All requests have a fixed origin and path.
 const https=require('node:https')
-const {server}=require('../site')
+const {server,fingerprint}=require('../site')
 const base=server+'/_islet/devices/'
 const messages={
+  primary:'仅已验证的主设备可以执行此操作。',owner:'请用本机所属账号重新登录，并确认本机在线。',match:'核对数字不匹配，请查看新设备上的六位数字。',ended:'配对已结束，请重新生成。',
+  proof:'设备签名无效，请校准系统时间或重新设置主设备。',reauth:'需要重新登录并验证身份。',replay:'请求已处理，请刷新。',
   stale:'设备信息已变化，请刷新后重试。',duplicate:'该设备名称已被使用。',online:'设备仍在线，请确认服务端已升级并重新操作。',
   referenced:'策略引用了此设备的地址，请管理员先检查并移除授权。',
   forbidden:'当前身份没有设备管理权限。',unavailable:'设备已移除或不属于当前账号。',
@@ -39,7 +41,7 @@ function management(partition,identity,net,confirm,send=request){
     if(result.login&&await identity.renew())return send(partition,{action:'list'})
     return result
   }
-  async function handle(input){
+  async function handle(input,initialize=false){
     const {action,id,value,revision}=input||{}
     if(action==='authorize'){identity.open(base+'login');return {ok:true}}
     if(!['list','rename','note','expire','delete'].includes(action))throw Error('Invalid input')
@@ -65,7 +67,12 @@ function management(partition,identity,net,confirm,send=request){
       const response=write?await send(partition,{action,id,value,revision,...(action==='delete'?{allowOnline:true}:{})}):await list()
       if(response.devices){
         if(current&&!response.devices.some(n=>n.id===current))return {error:'当前管理账号与本机组网身份不匹配，请清除应用内会话后使用正确账号。'}
-        return {devices:response.devices.map(n=>({...n,current:n.id===current})),writable:!!current&&['Running','Stopped'].includes(s.state)}
+        let enrolled=!initialize
+        if(fingerprint&&initialize&&s.state==='Running'&&response.devices.some(n=>n.id===current&&n.online)){
+          const result=await send(partition,{action:'enroll',fingerprint,id:current}).catch(()=>null)
+          enrolled=!!result?.ok
+        }
+        return {enrolled,devices:response.devices.map(n=>({...n,current:n.id===current})),writable:(!response.primaryId||response.primaryId===current)&&!!current&&['Running','Stopped'].includes(s.state)}
       }
       if(response.ok)net.invalidate()
       return response
@@ -74,4 +81,4 @@ function management(partition,identity,net,confirm,send=request){
   }
   return {handle,logout:()=>send(partition,{action:'logout'}).catch(()=>{})}
 }
-module.exports={management,base}
+module.exports={management,base,request}

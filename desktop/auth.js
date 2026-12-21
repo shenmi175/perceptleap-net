@@ -47,24 +47,32 @@ function identity(parent){
     if(!entry.wc.isDestroyed())entry.wc.close({waitForBeforeUnload:false})
     isolated.cookies.flushStore().catch(()=>{})
     if(entry.silent){entry.resolve(reason==='success');return}
+    if(entry.step)entry.resolve(reason==='success'?entry.partition:null)
     if(reason==='shutdown')return
     send('identity-closed',reason)
     if(reason==='error')send('identity-error')
   }
-  function open(url,resolve){
+  function open(url,resolve,step=false){
     if(clearing||!allowed(url)||!alive())throw Error('Invalid input')
     if(active?.url===url&&!active.silent&&!active.wc.isDestroyed()){
       active.wc.focus()
       return
     }
     end(active,'replace')
+    const partition=step?session.fromPartition('step-'+require('node:crypto').randomUUID(),{cache:false}):isolated
+    if(step){
+      partition.setPermissionRequestHandler((wc,p,done)=>done(false))
+      partition.setPermissionCheckHandler(()=>false)
+      partition.on('will-download',e=>e.preventDefault())
+      partition.webRequest.onBeforeRequest(({url},done)=>done({cancel:!allowed(url)}))
+    }
     const view=new WebContentsView({webPreferences:{
-      session:isolated,contextIsolation:true,sandbox:true,nodeIntegration:false,devTools:false
+      session:partition,contextIsolation:true,sandbox:true,nodeIntegration:false,devTools:false
     }})
     const wc=view.webContents
-    const entry=active={view,wc,url,silent:!!resolve,resolve}
+    const entry=active={view,wc,url,step,partition,silent:!!resolve&&!step,resolve}
     const current=()=>active===entry&&alive()&&!wc.isDestroyed()
-    const title=url===accountURL?'账号中心':url===base+'login'?'登录屿连':'登录并注册设备'
+    const title=step?'重新登录以设置主设备':url===accountURL?'账号中心':url===base+'login'?'登录屿连':'登录并注册设备'
     wc.setWindowOpenHandler(()=>({action:'deny'}))
     for(const event of ['will-navigate','will-redirect','will-frame-navigate']){
       wc.on(event,(e,target)=>{if(!current()||!allowed(e.url||target))e.preventDefault()})
@@ -85,18 +93,19 @@ function identity(parent){
           entry.forwarded=true
           return navigate(accountURL)
         }
-        if(entry.silent||url===base+'login')return end(entry,'success')
+        if(step||entry.silent||url===base+'login')return end(entry,'success')
       }
       if(entry.silent){
         if(here===base+'required'||here.startsWith(base+'callback'))end(entry)
         return
       }
-      send('identity-view',title,false)
+      send('identity-view',title,false,new URL(here).hostname)
     })
     if(entry.silent){
       // Never attach the background SSO view, even when interaction is required.
       entry.timer=setTimeout(()=>end(entry),20000)
     }else{
+      if(step)entry.timer=setTimeout(()=>end(entry,'error'),300000)
       view.setBackgroundColor(require('electron').nativeTheme.shouldUseDarkColors?'#191b1e':'#ffffff')
       parent.contentView.addChildView(view)
       resize()
@@ -127,13 +136,15 @@ function identity(parent){
     if(main&&!inPlace)end(active,'shutdown')
   })
   return {open,renew,partition:isolated,
+    stepUp:()=>new Promise(resolve=>open(base+'reauth',resolve,true)),
     close(){if(active&&!active.silent)end(active)},
+    resetLocal(){return this.clear(null)},
     async clear(logout){
       generation++
       clearing=true
       end(active,'clear')
       try{
-        await Promise.allSettled([logout(),revokeCurrent(isolated)])
+        if(logout)await Promise.allSettled([logout(),revokeCurrent(isolated)])
         await isolated.closeAllConnections()
         await isolated.clearStorageData()
         await isolated.clearAuthCache()

@@ -35,14 +35,13 @@ Section
   SetRegView 64
   Call ValidateDirectory
   StrCmp $Restore 1 clientFiles
-  StrCmp $OldDir "" 0 +2
-  Call ChooseSite
   !insertmacro Reinstall
   StrCmp $Preserve 1 clientFiles
   IfFileExists "$INSTDIR\*.*" 0 +3
     MessageBox MB_ICONSTOP "目录仍有其他文件，已保留这些文件。请重新运行安装包并选择新目录。" /SD IDOK
     Abort
   clientFiles:
+  Delete "$INSTDIR\resources\app\setup.html"
   SetOutPath "$INSTDIR"
   File /r "${PAYLOAD}/*"
   File "app.ico"
@@ -65,10 +64,10 @@ Section
   File "${ENGINE}/*"
   StrCpy $0 1
   ${DisableX64FSRedirection}
-  ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${ENGINE_DIR}\engine.ps1" -ConfigFile "$SiteFile"' $0
+  ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${ENGINE_DIR}\engine.ps1" -Install' $0
   ${EnableX64FSRedirection}
   ${If} $0 != 0
-    MessageBox MB_ICONSTOP "网络引擎安装失败 ($0)。17 表示已有服务、数据或策略，19 表示签名验证失败，20 表示站点配置无效。"
+    MessageBox MB_ICONSTOP "网络引擎安装失败 ($0)。17 表示已有服务、数据或策略，19 表示签名验证失败。"
     SetOutPath "$TEMP"
     !insertmacro RemoveEngineFiles
     !include "${REMOVE}"
@@ -77,6 +76,18 @@ Section
     Abort
   ${EndIf}
   registration:
+  ; Only install recovery for the registered, product-owned engine.
+  ReadRegStr $0 HKLM "SYSTEM\CurrentControlSet\Services\Tailscale" "ImagePath"
+  ${If} $0 == '"${ENGINE_DIR}\tailscaled.exe"'
+  ${OrIf} $0 == "${ENGINE_DIR}\tailscaled.exe"
+    ${DisableX64FSRedirection}
+    nsExec::ExecToLog '"$SYSDIR\sc.exe" failure Tailscale reset= 86400 actions= restart/5000/restart/15000/restart/60000'
+    Pop $0
+    ${EnableX64FSRedirection}
+    ${If} $0 != 0
+      MessageBox MB_ICONEXCLAMATION "未能启用网络服务崩溃恢复，请检查系统服务权限。" /SD IDOK
+    ${EndIf}
+  ${EndIf}
   WriteRegStr HKLM "${REGKEY}" "InstallLocation" "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   ; Windows paths cannot contain the ASCII vertical bar.
@@ -93,6 +104,8 @@ Section "Uninstall"
   SetShellVarContext all
   SetRegView 64
   StrCpy $KeepArg ""
+  ReadRegStr $0 HKLM "SOFTWARE\PerceptLeapNet" "Pending"
+  StrCmp $0 "1" chosen
   IfSilent silentOptions
   MessageBox MB_YESNOCANCEL "保留设备身份以便重装吗？选择是将停用并保留专用服务和本机配置，选择否将删除服务和本机设备密钥。服务器记录不变。" IDYES keepIdentity IDNO chosen
   Abort
@@ -125,6 +138,7 @@ Section "Uninstall"
     !insertmacro RemoveEngineFiles
   ${EndIf}
   !include "${REMOVE}"
+  Delete "$INSTDIR\resources\app\setup.html"
   Delete "$INSTDIR\app.ico"
   Delete /REBOOTOK "$INSTDIR\Uninstall.exe"
   RMDir /REBOOTOK "$INSTDIR"

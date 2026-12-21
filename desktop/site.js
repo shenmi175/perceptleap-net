@@ -17,13 +17,23 @@ function checked(names){
   return site
 }
 function parse(file){
-  return checked(JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,'')))
+  const data=JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''))
+  const site=checked(data)
+  if(Object.hasOwn(data,'fingerprint')){
+    if(typeof data.fingerprint!=='string'||!(/^[a-f0-9]{64}$/).test(data.fingerprint))throw Error('Invalid fingerprint')
+    site.fingerprint=data.fingerprint
+  }
+  return site
 }
-function fromCode(value){
-  if(typeof value!=='string')throw Error('Invalid site code')
-  const match=/^islet:([a-z0-9.-]+)\/([a-z0-9.-]+)$/.exec(value.trim())
-  if(!match)throw Error('Invalid site code')
-  return checked({network:match[1],identity:match[2]})
+function hostname(value){
+  if(typeof value!=='string')throw Error('Invalid server')
+  const host=value.trim().toLowerCase().replace(/^https:\/\//,'').replace(/\/$/,'')
+  if(host.length>253||host.endsWith('.example.com')||!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host))
+    throw Error('Invalid server')
+  return host
+}
+function fromInput({network,identity}){
+  return checked({network:hostname(network),identity:hostname(identity)})
 }
 function read(){
   if(!process.versions.electron||process.defaultApp){
@@ -36,4 +46,4 @@ function read(){
   if(!fs.existsSync(file))return {}
   try{return parse(file)}catch{return {invalid:true}}
 }
-module.exports={...read(),validate,parse,fromCode}
+module.exports={...read(),validate,parse,fromInput,hostname}

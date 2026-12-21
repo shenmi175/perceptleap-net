@@ -4,6 +4,7 @@ const {lookup}=require('node:dns').promises
 const {networkInterfaces}=require('node:os')
 const {createHash}=require('node:crypto')
 const {server}=require('./site')
+const {deadline}=require('./lifetime')
 const siteId=createHash('sha256').update(server).digest('hex').slice(0,24)
 const osNames={linux:'Linux',windows:'Windows',darwin:'macOS',android:'Android',ios:'iOS'}
 function domain(name){
@@ -25,7 +26,7 @@ function node(n){
   return {nodeId,addresses,ip:addresses.find(a=>isIP(a)===4)||addresses[0]||'',dns,
     name:dns.split('.')[0]||n.HostName||'未命名设备',online:!!n.Online,os,
     type:['Android','iOS'].includes(os)?'mobile':['Windows','Linux','macOS'].includes(os)?'computer':'unknown',
-    version:n.Version?.split('-')[0]||'',seen:Date.parse(n.LastSeen)||0,path,
+    version:n.Version?.split('-')[0]||'',seen:deadline(n.LastSeen)?.at||0,expiry:deadline(n.KeyExpiry)?.at||0,path,
     route:path==='direct'?'直连':path==='relay'?'中继 · '+n.Relay.toUpperCase():''}
 }
 function project(status,prefs){
@@ -55,8 +56,12 @@ function project(status,prefs){
     shared.push({...node(n),role,...(n.Tags?.length?{type:'server'}:{})})
   }
   const local=node(self)
+  const stale=self.Online===false||(status.Health||[]).some(msg=>/not connected to.*control|unable to connect to.*control|not in sync|network is down|no internet/i.test(msg))
+  if(stale)for(const peer of [...peers,...shared]){
+    peer.online=null;peer.path='unknown';peer.route=''
+  }
   if(state==='Stopped'&&!local.nodeId&&typeof prefs.Config?.NodeID==='string')local.nodeId=prefs.Config.NodeID
-  return {siteId,state,account:profile?.LoginName||profile?.DisplayName||'',self:local,peers,shared,traffic,
+  return {siteId,state,stale,account:profile?.LoginName||profile?.DisplayName||'',self:local,peers,shared,traffic,
     wantRunning:prefs.WantRunning===true,unattended:!!prefs.ForceDaemon,
     dnsEnabled:prefs.CorpDNS===true,magicDNS:status.CurrentTailnet?.MagicDNSEnabled===true,
     suffix:domain(status.CurrentTailnet?.MagicDNSSuffix||status.MagicDNSSuffix),

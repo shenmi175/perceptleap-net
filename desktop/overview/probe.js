@@ -15,7 +15,7 @@ function connectionTest(status,cli){
      const target=async()=>{
        const s=await status()
        const n=resolveDevice(s,ref)
-       if(!n?.online||!n.ip||s.self?.online===false||n===s.self)throw Error('Unavailable')
+       if(s.stale||!n?.online||!n.ip||s.self?.online===false||n===s.self)throw Error('Unavailable')
        return n.ip
      }
      const ip=await target(),times=[]

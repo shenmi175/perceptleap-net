@@ -7,12 +7,12 @@ const manager=(()=>{
    JSON.stringify([data.siteId,data.self.nodeId,data.state]):''
  // Drafts remain in memory for this site's local node and account only.
  const drafts=new Map()
- let owner=''
+ let owner='',loaded=0
  function pending(n){return !!n&&!n.role&&writable&&records.has(n.nodeId)&&drafts.has(n.nodeId)}
  function clear(){
    drafts.clear()
    $('#info .device-form')?.remove()
-   generation++;records.clear();hint.replaceChildren()
+   generation++;loaded=0;records.clear();hint.replaceChildren()
    writable=false;login=false;loading=false;scope=''
  }
  function sync(force=false){
@@ -24,13 +24,16 @@ const manager=(()=>{
      scope=key;owner=next
      if(key)load()
    }
-   else if(force&&key&&!loading)load()
+   else if(key&&!loading&&(force||(!login&&Date.now()-loaded>=20000)))load()
  }
  function merge(n){
    const r=!n.role&&records.get(n.nodeId)
    if(!r)return n
+   // Inventory records can remain after a peer disappears from the live map.
+   const stale=data.stale||Date.now()-loaded>30000||(r.online&&data.state==='Running')
+   const online=n.remote?(stale?null:!!r.online):n.online
    return {...n,name:r.name,note:r.note,created:r.created,revision:r.revision,
-     online:n.remote?r.online:n.online,seen:n.seen||r.seen}
+     expiry:n.expiry||(Date.parse(r.expiry)>0?Date.parse(r.expiry):0),online,seen:n.seen||(Date.parse(r.seen)>0?Date.parse(r.seen):0)}
  }
  function list(){
    const nodes=data.state==='Running'?[...(data.peers||[]),...(data.shared||[])]:[]
@@ -52,6 +55,7 @@ const manager=(()=>{
    describe()
    const r=await call({action:'list'})
    if(attempt!==generation||scope!==identity())return
+   loaded=Date.now()
    loading=false
    hint.replaceChildren()
    records=new Map((r.devices||[]).map(n=>[n.id,n]))
@@ -59,12 +63,13 @@ const manager=(()=>{
    writable=!!r.writable
    login=!!r.login
    if(r.error)hint.append(el('span',r.error),button('重试',()=>load(),'link'))
+   else if(r.enrolled===false)hint.append(el('span','待确认首台设备。请保持本机在线并使用同一账号登录。'),button('重新验证',()=>load(),'link'))
    draw()
  }
  function describe(){
-   $('#sessionState').textContent=!scope?'本机接入网络后可管理设备':loading?'正在同步权限…':
+   $('#sessionState').textContent=!scope?'本机接入网络后可管理设备':!loaded&&loading?'正在获取设备权限…':
      login?'登录后可管理个人设备':hint.textContent?'暂时无法核对权限':writable?'已登录，可管理个人设备':'当前仅可查看'
-   $('#signIn').hidden=!scope||!login||loading
+   $('#signIn').hidden=!scope||!login
  }
  function options(n){
    const r=records.get(n.nodeId)
@@ -77,7 +82,7 @@ const manager=(()=>{
    if(n.role||!n.nodeId||!scope)return
    const record=records.get(n.nodeId)
    if(!record){
-     if(loading)info.append(el('small','正在同步设备权限…','pending'))
+     if(loading&&!loaded)info.append(el('small','正在同步设备权限…','pending'))
      else if(login)info.append(button('登录屿连以管理设备',authorize,'link'))
      return
    }
@@ -157,5 +162,5 @@ const manager=(()=>{
    const r=await call({action:'authorize'})
    if(r.error)notify(r.error)
  }
- return {sync,clear,pending,describe,authorize,options,list,merge,current,actions,status:()=>[writable,login,loading,!!hint.textContent]}
+ return {sync,clear,pending,describe,authorize,options,list,merge,current,actions,status:()=>[writable,login,loading&&!loaded,!!hint.textContent]}
 })()

@@ -13,7 +13,7 @@ if [ -f "$app/engine.js" ] && [ -f "$app/auth.js" ]; then
     identity=$(sed -n "s|^const accountURL='https://\\([a-z0-9.-]*\\)/if/user/'$|\\1|p" "$app/auth.js")
 fi
 if [ -z "$network" ] || [ -z "$identity" ]; then
-    echo "Provide /etc/perceptleap-net/site.json with network and identity hostnames before installing." >&2
+    echo "Unable to identify the installed server. Check the existing installation before upgrading." >&2
     exit 1
 fi
 install -d -m755 "$dir"

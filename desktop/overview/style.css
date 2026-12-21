@@ -119,3 +119,16 @@
  #metrics button{padding-block:6px}
  .appbar{height:52px}
 }
+.quality{padding:12px 20px;min-width:0}
+.quality .line{gap:10px}
+#qualityTarget{margin-left:auto;max-width:46%;height:32px;padding:3px 8px;background:var(--bg)}
+#monitor{height:32px;padding:0 12px;color:var(--accent);background:var(--tint)}
+#qualityNote{display:block;margin-top:6px;font-size:12px;color:var(--muted)}
+#qualityStats{display:grid;grid-template-columns:1fr 1fr 1.3fr 2fr;gap:10px;align-items:center;margin:12px 0}
+#qualityStats>div{min-width:0}
+#qualityStats strong{display:block;font-size:16px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#qualityBars{display:flex;align-items:flex-end;justify-content:flex-end;gap:2px;height:40px;border-bottom:1px solid var(--line)}
+#qualityBars span{width:3%;background:var(--accent);border-radius:2px 2px 0 0;min-height:3px}
+#qualityBars .loss{background:light-dark(#ae5207,#ffb365)}
+#qualityBars .failed{background:var(--off)}
+@media(max-width:940px){.quality{padding:10px 15px}}

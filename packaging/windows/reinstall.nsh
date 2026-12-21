@@ -4,34 +4,6 @@ Var OldDir
 Var OldVersion
 Var Legacy
 Var Preserve
-Var SiteFile
-
-Function ChooseSite
-  InitPluginsDir
-  SetOutPath "$PLUGINSDIR"
-  File "engine.ps1"
-  StrCpy $SiteFile "$EXEDIR\site.json"
-  IfFileExists "$SiteFile" validateSite
-  IfSilent invalidSite
-  StrCpy $0 1
-  ${DisableX64FSRedirection}
-  ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File "$PLUGINSDIR\engine.ps1" -ValidateOnly -ChooseSite' $0
-  ${EnableX64FSRedirection}
-  StrCmp $0 0 siteReady invalidSite
-  validateSite:
-    StrCpy $0 1
-    ${DisableX64FSRedirection}
-    ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\engine.ps1" -ValidateOnly -ConfigFile "$SiteFile"' $0
-    ${EnableX64FSRedirection}
-    StrCmp $0 0 0 invalidSite
-  siteReady:
-    StrCpy $SiteFile "$PLUGINSDIR\site.json"
-    Return
-  invalidSite:
-    MessageBox MB_ICONSTOP "未确认有效的接入码或站点配置，已停止安装。" /SD IDOK
-    Abort
-FunctionEnd
-
 ; Only accept this product's machine-wide installation record.
 Function .onInit
   ${IfNot} ${RunningX64}
@@ -91,6 +63,15 @@ Function .onInit
     ${AndIf} $OldVersion != "0.9.0"
     ${AndIf} $OldVersion != "0.9.1"
     ${AndIf} $OldVersion != "0.10.0"
+    ${AndIf} $OldVersion != "0.11.0"
+    ${AndIf} $OldVersion != "0.11.1"
+    ${AndIf} $OldVersion != "0.12.0"
+    ${AndIf} $OldVersion != "0.12.1"
+    ${AndIf} $OldVersion != "0.12.2"
+    ${AndIf} $OldVersion != "0.12.3"
+    ${AndIf} $OldVersion != "0.13.0"
+    ${AndIf} $OldVersion != "0.13.1"
+    ${AndIf} $OldVersion != "0.14.0"
     ${AndIf} $OldVersion != "${VERSION}"
       Goto conflict
     ${EndIf}
@@ -157,7 +138,6 @@ FunctionEnd
         DetailPrint "保留网络服务和设备登录状态。"
         Goto updateOnly
       ${EndIf}
-      Call ChooseSite
       DetailPrint "正在卸载旧版本 $OldVersion…"
       ClearErrors
       ${If} $Legacy == 1

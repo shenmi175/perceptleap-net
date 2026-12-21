@@ -74,12 +74,8 @@ button.ip{padding:0;border:0;background:none;justify-content:flex-start;color:va
 dialog{width:490px;max-width:93vw;padding:25px;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:17px;box-shadow:0 22px 80px #0007}
 dialog::backdrop{background:#080911ad;backdrop-filter:blur(3px)}
 #close{margin-left:auto;border:0;background:none;color:var(--muted)}
-#tabs{display:flex;gap:3px;background:var(--bg);border-radius:9px;padding:4px;margin:18px 0}
-#tabs button{flex:1;font-size:13px;padding:7px 0;border:0;background:none;color:var(--muted)}
-#tabs button.active{background:var(--panel);color:var(--ink)}
 #content{display:grid;gap:14px;margin-top:16px;overflow-wrap:anywhere}
 #content p{line-height:1.85;color:var(--muted)}
-#content input{width:100%;padding:12px}
 #content .actions{gap:7px;flex-wrap:wrap}
 #content .actions button.active{border-color:var(--accent);color:var(--accent)}
 .danger{color:var(--danger)}
@@ -156,7 +152,6 @@ button.soft:hover{border-color:var(--accent)}
 #setupStatus{position:sticky;bottom:0;background:var(--panel);color:var(--accent);padding:6px}
 #content>strong:not(:first-child){border-top:1px solid var(--line);padding-top:15px}
 #content p{color:var(--muted)}
-#tabs button.active{box-shadow:0 1px 4px #0002}
 #toast{z-index:10}
 button.ip{min-height:28px}
 button.ip.copied,.copied i{color:var(--success)}
@@ -165,11 +160,39 @@ button.ip.copied,.copied i{color:var(--success)}
 :root[data-theme=light]{color-scheme:light}
 #joined:empty{display:none}
 #content #joined{color:var(--success)}
-.first-run{overflow:auto;justify-content:safe center}
-#setup{display:grid;gap:16px;padding:32px 44px}
-#setup input{padding:12px}
-#setup [role=status]{color:var(--danger)}
+#serverHint{color:var(--muted);margin:8px 0 20px}
+#setup{display:grid;gap:16px;padding:22px;border-radius:14px;background:var(--panel);border:1px solid var(--line)}
+#setup label{display:grid;gap:6px}
+#setup input{padding:10px 12px;background:var(--bg);width:100%}
+#setup button{justify-self:start;flex:none}
+#accessMode{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;background:var(--bg);border-radius:10px}
+#accessMode button{width:100%;border-color:transparent;background:transparent;color:var(--muted)}
+#accessMode button[aria-pressed=true]{color:var(--accent);background:var(--panel);border-color:var(--line);font-weight:600}
+#accountFields,#serverFields,#pairFields{display:grid;gap:12px}
+#setup #sitePin{font:clamp(11px,1.15vw,14px) monospace}
+#setup [role=status]{overflow-wrap:anywhere}
+#setup small{line-height:1.6}
+#setup [role=status]:empty{display:none}
+#setup .setup-actions{display:flex;align-items:center;gap:14px}
+#setup [role=status]{color:var(--ink);margin:0;min-width:0}
+#setup [role=status].problem{color:var(--danger)}
 #content code{padding:12px;border-radius:9px;background:var(--bg);text-align:center;user-select:all}
 .setup-extra summary{cursor:pointer;color:var(--accent)}
 .setup-extra[open]{display:grid;gap:10px}
-#tabs[hidden]+#content{margin-top:20px}
+
+.pair-block{display:grid;gap:12px;background:var(--bg);border-radius:12px;padding:16px}
+.pair-block input{width:100%}
+.pair-digits{font:600 28px/1.4 monospace;letter-spacing:.1em;color:var(--accent);text-align:center;user-select:all}
+#pairCode{text-transform:uppercase}
+#content .pair-block code{background:var(--panel)}
+#primaryState{overflow-wrap:anywhere}
+#pairHost{display:block;overflow-wrap:anywhere;user-select:text;color:var(--accent);padding:12px;background:var(--bg);border-radius:9px;margin:16px 0}
+#pairReview p{line-height:1.6;color:var(--muted)}
+#pairReview .actions{justify-content:flex-end;gap:10px;margin-top:20px}
+#deviceStamp{color:var(--muted);font-size:12px;white-space:nowrap}
+.expiry strong{white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--accent);font-size:14px}
+.expiry [data-tone=soon]{color:var(--warning)}
+.expiry [data-tone=expired]{color:var(--danger)}
+.expiry details{border-top:1px solid var(--line)}
+.expiry summary{padding:14px 0;cursor:pointer;color:var(--muted)}
+#peerDeadlines>div{display:flex;justify-content:space-between;gap:14px;align-items:center;padding:12px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}

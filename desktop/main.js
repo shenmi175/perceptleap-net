@@ -1,7 +1,18 @@
 const {app,BrowserWindow,ipcMain,clipboard,session,Tray,Menu,nativeImage,shell,dialog,nativeTheme}=require('electron')
 const {powerMonitor}=require('electron')
 const site=require('./site')
-let net,accountURL
+const configured=!!site.server&&(!app.isPackaged||!!site.fingerprint)
+const discovery=require('./discovery')
+async function verifyLogin(){
+  if(!site.fingerprint)return
+  try{
+    const result=await discovery.discover(site.server,site.fingerprint)
+    if(result.issuer===site.issuer)return result
+  }catch{}
+  throw Error('Untrusted site')
+}
+const pairing=require('./pairing')
+let net,accountURL,pairs,watchdog
 let authWindow,management
 const path=require('node:path')
 const fs=require('node:fs')
@@ -27,12 +38,12 @@ try{
 async function uninstall(){
   if(!app.isPackaged)return {error:'开发模式不能卸载已安装的客户端。'}
   const {response}=await dialog.showMessageBox(win,{type:'question',message:'卸载 IsletLink | 屿连？',
-    detail:'两种方式都会断开网络，服务器记录不变。保留身份可在重装时恢复原设备。'+
+    detail:!site.server?'本机尚未配置服务器。':'两种方式都会断开网络，服务器记录不变。保留身份可在重装时恢复原设备。'+
       (process.platform==='win32'?'Windows 将保留已禁用的专用服务和配置。':'保留本机密钥及站点配置。')+
       '转让电脑前请选择清除身份。',
-    buttons:['取消','保留身份并卸载','清除身份并卸载'],defaultId:0,cancelId:0})
+    buttons:!site.server?['取消','卸载']:['取消','保留身份并卸载','清除身份并卸载'],defaultId:0,cancelId:0})
   if(!response)return {cancel:true}
-  const keep=response===1
+  const keep=!!site.server&&response===1
   const run=require('node:util').promisify(require('node:child_process').execFile)
   try{
     if(process.platform==='win32'){
@@ -46,7 +57,8 @@ async function uninstall(){
       await run('/usr/bin/pkexec',['/usr/bin/dpkg',keep?'--remove':'--purge','perceptleap-net'])
       try{if(fs.readFileSync(desktop,'utf8')===launcher)fs.unlinkSync(desktop)}catch{}
     }
-    await authWindow.clear(management.logout).catch(()=>{})
+    if(!keep)for(const file of ['pair-primary','pair-next','pair-claim'])pairing.forget(file)
+    if(authWindow)await authWindow.clear(management.logout).catch(()=>{})
     app.quit()
     return {ok:true}
   }catch{return {error:'卸载已取消或未能启动，请检查系统授权或使用系统应用管理。'}}
@@ -69,10 +81,12 @@ async function change(op,value){
   if(changing)throw Error('Busy')
   changing=true
   try{
+    if(['login','account'].includes(op))await verifyLogin()
     if(op==='account')return await authorize(accountURL)
     if(op==='login'||op==='connect'){
       const before=await net.status()
       if(before.state==='Running')return
+      if(op==='connect'&&(!before.siteId||before.state!=='Stopped'))await verifyLogin()
       const url=before.auth||await net.action('connect',null,before)
       const current=url?{auth:url}:await net.status()
       if(current.auth){
@@ -82,6 +96,16 @@ async function change(op,value){
     }
     if(op==='unattended'&&value&&!await confirm('启用无人值守连接？','退出桌面、注销或重启后，此电脑仍可接入私网。其他本机用户也可能使用这条连接，只有启用者能管理配置。仅在可信电脑上开启。'))return {cancel:true}
     await net.action(op,value)
+    if(op==='disconnect'){
+      // Confirm the engine accepted down before reporting a successful switch.
+      for(let i=0;i<6;i++){
+        net.invalidate()
+        const after=await net.status()
+        if(after.state==='Stopped'||after.state==='NeedsLogin')return
+        await new Promise(r=>setTimeout(r,300))
+      }
+      throw Error('Stop not confirmed')
+    }
   }finally{changing=false}
 }
 const {menuModel}=require('./tray')
@@ -136,6 +160,25 @@ async function confirm(message,detail){
   const {response}=await dialog.showMessageBox(win,{type:'question',message,detail,buttons:['取消','确认'],defaultId:0,cancelId:0})
   return response===1
 }
+// Keep the original parsed request in the main process until an explicit
+// decision arrives from this window. Never infer consent from a button index.
+let review
+function reviewPair(host,match){
+  if(review)throw Error('busy')
+  const id=require('node:crypto').randomUUID()
+  return new Promise(resolve=>{
+    const finish=approved=>{
+      if(review?.id!==id)return
+      review=null
+      win.webContents.removeListener('did-start-loading',abort)
+      resolve(approved)
+    }
+    const abort=()=>finish(false)
+    review={id,finish}
+    win.webContents.once('did-start-loading',abort)
+    win.webContents.send('pair-review',{id,host,match})
+  })
+}
 const updates=require('./updates')
 let updateRequest,release,transfer
 async function installUpdate(){
@@ -173,10 +216,24 @@ async function installUpdate(){
   }
 }
 async function handle(op,value){
+  if(op==='pairDecision'){
+    if(!review||value?.id!==review.id||!['approve','cancel'].includes(value.action))throw Error('Invalid input')
+    review.finish(value.action==='approve')
+    return {ok:true}
+  }
+  if(op==='pair'&&configured)return pairs.handle(value)
+  if(op==='configure'&&!configured)return configureSite(value)
+  if(!configured){
+    if(!['settings','setting','uninstall','checkUpdates','installUpdate','cancelUpdate'].includes(op))
+      return {error:'请先选择设备配对、账号登录或服务器配置。'}
+  }
   if(op==='closeIdentity'){authWindow.close();return {ok:true}}
   if(op==='identitySessions')return require('./sessions').manage(authWindow.partition,undefined,confirm)
   if(op==='revokeSession'&&typeof value==='string')return require('./sessions').manage(authWindow.partition,value,confirm)
-  if(op==='devices')return management.handle(value)
+  if(op==='devices'){
+    const verified=await verifyLogin()
+    return management.handle(value,verified?.enrolled===false)
+  }
   if(op==='cancelUpdate'){transfer?.abort();return {ok:true}}
   if(op==='installUpdate')return installUpdate()
   if(op==='checkUpdates'){
@@ -190,7 +247,9 @@ async function handle(op,value){
     }
     return updateRequest
   }
-  if(op==='settings')return {...preferences,windows:process.platform==='win32',version:app.getVersion(),host:new URL(require('./site').server).hostname}
+  if(op==='settings')return {...preferences,windows:process.platform==='win32',version:app.getVersion(),configured,
+    fingerprint:site.fingerprint,continuePair:configured&&app.commandLine.hasSwitch('continue-pair'),continueLogin:!!site.fingerprint&&app.commandLine.hasSwitch('continue-login'),
+    host:site.server?new URL(site.server).hostname:'未配置服务器',issuer:site.server?new URL(site.issuer).hostname:''}
   if(op==='setting'){
     if(!Object.hasOwn(preferences,value.key)||(value.key==='theme'?!themes.includes(value.enabled):typeof value.enabled!=='boolean'))throw Error('Invalid input')
     const next={...preferences,[value.key]:value.enabled}
@@ -201,16 +260,19 @@ async function handle(op,value){
   }
   if(op==='clearIdentity'){
     if(!await confirm('清除应用内登录会话？','下次访问账号中心时需重新登录。已注册设备的网络连接不受影响。'))return {cancel:true}
+    pairs.clear()
     await authWindow.clear(management.logout)
     return {ok:true}
   }
   if(op==='uninstall')return transfer?{error:'请先结束更新。'}:uninstall()
   if(op==='copyLogin'){
+    await verifyLogin()
     const {auth}=await net.status()
     if(!auth)throw Error('Invalid input')
     copy(auth,true)
     return {ok:true}
   }
+  if(op==='testService')return net.service(value)
   if(op==='testConnection')return net.probe(value)
   if(op==='diagnoseDNS')return net.checkDNS(value)
   if(op==='dns'||op==='unattended'){
@@ -221,24 +283,20 @@ async function handle(op,value){
     const s=await net.status().catch(error=>{updateTray({});throw error})
     if(s.state==='Running')authWindow.complete()
     updateTray(s)
+    watchdog.observe(s).catch(()=>{})
     return {...s,auth:!!s.auth}
   }
-  if(op==='siteCode'){
-    const code='islet:'+new URL(site.server).hostname+'/'+new URL(site.issuer).hostname
-    return {code}
-  }
-  if(op==='copySiteCode'){
-    copy((await handle('siteCode')).code)
-    return {ok:true}
-  }
-  if(op==='exportSite'){
-    const {canceled,filePath}=await dialog.showSaveDialog(win,{title:'导出站点配置',defaultPath:'site.json',filters:[{name:'站点配置',extensions:['json']}]})
-    if(canceled)return {cancel:true}
-    if(!filePath?.toLowerCase().endsWith('.json'))return {error:'请选择 JSON 文件。'}
-    const config={network:new URL(site.server).hostname,identity:new URL(site.issuer).hostname}
-    try{await fs.promises.writeFile(filePath,JSON.stringify(config,null,2),{mode:0o600,flag:'wx'})}
-    catch{return {error:'请选择可写目录和未占用的文件名。'}}
-    return {ok:true}
+  if(op==='loginHint'||op==='copyLoginHint'){
+    const host=new URL(site.server).hostname
+    const account=(await net.status().catch(()=>null))?.account
+    const user=typeof account==='string'?account.split('@')[0].trim():''
+    const hasUser=/^[^@\s/]{1,128}$/.test(user)
+    const text=hasUser?user+'@'+host:host
+    if(op==='copyLoginHint'){
+      if(text!==value)return {error:'当前账号已变化，请重新打开「添加设备」。'}
+      copy(text)
+    }
+    return {text,hasUser}
   }
   if(op==='downloadClient'){
     if(!['linux','win32'].includes(value)||transfer)return {error:'请检查平台或等待当前下载结束。'}
@@ -281,64 +339,62 @@ async function handle(op,value){
       if(!result.devices?.some(n=>n.addresses.includes(value)))throw Error('Invalid input')
     }
     copy(value)
-  }else if(['login','connect','join','account','disconnect'].includes(op))await change(op,value)
+  }else if(['login','connect','account','disconnect'].includes(op))await change(op,value)
   else throw Error('Invalid input')
   return {ok:true}
 }
-async function importSite(){
-  if(site.invalid||process.platform!=='linux'){
-    dialog.showErrorBox('站点配置不可用','请联系管理员检查系统中的 site.json。')
-    return
+let importing=false
+async function configureSite(value){
+  if(importing||transfer)return {error:'请等待当前操作完成。'}
+  importing=true
+  try{
+    if(value?.mode==='pair'){
+      const progress=text=>{if(!win.isDestroyed())win.webContents.send('pair-progress',text)}
+      const config=await pairing.reserve(value,reviewPair,progress)
+      if(!config)return {cancel:true}
+      progress('请完成系统授权，屿连将重启并显示核对数字。')
+      try{return await installSite(config,true)}catch{pairing.forget('pair-claim');return {error:'系统授权未完成，请重新申请配对。'}}
+    }
+    const {network,pin}=discovery.loginTarget(value)
+    if(site.server&&site.server!=='https://'+site.hostname(network))throw Error('mismatch')
+    const config=await discovery.discover(network,pin)
+    if(site.server&&config.issuer!==site.issuer)throw Error('mismatch')
+    return await installSite(config).catch(e=>({error:e.code===17?'检测到服务或配置冲突，请检查系统中的 Tailscale。':'保存失败，请检查系统授权和网络服务，然后重试。'}))
+  }catch(e){
+    if(pairing.errors[e.message])return {error:pairing.errors[e.message]}
+    if(e.message==='first')return {first:true,error:'这个站点尚未初始化。请在首台设备上核对管理员提供的公钥指纹。'}
+    const messages={pin:'请输入完整的 64 位 SHA-256 公钥指纹。',account:'请使用 用户名@组网域名 格式。',mismatch:'站点指纹或身份域名不匹配，已停止接入。','Invalid server':'请输入有效的组网域名。'}
+    return {error:messages[e.message]||'无法验证站点，请核对域名、网络连接和设备服务版本。'}
   }
-  nativeTheme.themeSource=preferences.theme
-  const setup=new BrowserWindow({width:580,height:470,minWidth:480,minHeight:400,autoHideMenuBar:true,
-    webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,preload:path.join(__dirname,'preload.js')}})
-  setup.webContents.setWindowOpenHandler(()=>({action:'deny'}))
-  setup.webContents.on('will-navigate',e=>e.preventDefault())
-  let importing=false
-  ipcMain.handle('net',async(event,op,code)=>{
-    if(event.senderFrame!==setup.webContents.mainFrame||op!=='configure'||importing)return
-    importing=true
-    try{
-      let config
-      if(code===null){
-        const choice=await dialog.showOpenDialog(setup,{title:'选择站点配置',filters:[{name:'JSON',extensions:['json']}]})
-        if(choice.canceled)return {cancel:true}
-        config=site.parse(choice.filePaths[0])
-      }else config=site.fromCode(code)
-      return await installSite(config)
-    }catch{return {error:'请检查接入码或配置文件，并确认已授权写入站点。'}}
-    finally{importing=false}
-  })
-  const closed=new Promise(resolve=>setup.once('closed',resolve))
-  await setup.loadFile('setup.html')
-  await closed
+  finally{importing=false}
 }
-async function installSite({server,issuer}){
-  const answer=await dialog.showMessageBox({type:'question',message:'确认使用此站点？',
-    detail:'网络服务　'+server+'\n身份服务　'+issuer+'\n请核对两个地址，仅导入可信配置。',
-    buttons:['取消','导入'],defaultId:0,cancelId:0})
+async function installSite({server,issuer,fingerprint},pair=false){
+  const answer=pair?{response:1}:await dialog.showMessageBox({type:'question',message:'确认你的登录站点',
+    detail:'网络服务　'+server+'\n身份服务　'+issuer+'\n请核对组织域名，确认后将授权保存并重启屿连。',
+    buttons:['取消','继续'],defaultId:0,cancelId:0})
   if(answer.response!==1)return {cancel:true}
   const run=require('node:util').promisify(require('node:child_process').execFile)
-  await run('/usr/bin/pkexec',['/opt/perceptleap-net/import-site',new URL(server).hostname,new URL(issuer).hostname])
-  app.relaunch()
+  const network=new URL(server).hostname,identity=new URL(issuer).hostname
+  if(process.platform==='win32'){
+    // Only validated DNS names cross the elevation boundary.
+    const command=String.raw`$ErrorActionPreference='Stop'
+      $file=Join-Path $env:ProgramFiles 'PerceptLeap Engine\engine.ps1'
+      $arguments=@('-NoProfile','-NonInteractive','-WindowStyle','Hidden','-ExecutionPolicy','Bypass','-File',('"'+$file+'"'),'-Configure','-Network',$env:ISLET_NETWORK,'-Identity',$env:ISLET_IDENTITY,'-Fingerprint',$env:ISLET_PIN)
+      $child=Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $arguments -Verb RunAs -Wait -PassThru
+      exit $child.ExitCode`
+    await run(path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'),
+      ['-NoProfile','-NonInteractive','-Command',command],
+      {windowsHide:true,env:{...process.env,ISLET_NETWORK:network,ISLET_IDENTITY:identity,ISLET_PIN:fingerprint}})
+  }else await run('/usr/bin/pkexec',['/opt/perceptleap-net/import-site',network,identity,fingerprint])
+  app.relaunch({args:[...process.argv.slice(1).filter(v=>!v.startsWith('--continue-')),pair?'--continue-pair':'--continue-login']})
   app.quit()
 }
 if(!app.requestSingleInstanceLock())app.quit()
 else app.whenReady().then(async()=>{
-  if(!site.server){
-    try{await importSite()}catch{dialog.showErrorBox('站点导入失败','请检查配置中的 network、identity 域名及系统授权，然后重新打开应用。')}
+  if(site.invalid||!['linux','win32'].includes(process.platform)){
+    dialog.showErrorBox('站点配置不可用','本机保存的站点信息已损坏，请联系管理员核对设备配置。')
     app.quit()
     return
-  }
-  const {engine,binary,watchSession}=require('./engine')
-  const auth=require('./auth')
-  accountURL=auth.accountURL
-  net=engine(!app.isPackaged && process.env.PLNET_TEST_SOCKET)
-  app.once('will-quit',net.close)
-  if(process.platform==='win32'){
-    const stop=watchSession(binary('win32'))
-    app.once('will-quit',stop)
   }
   nativeTheme.themeSource=preferences.theme
   session.defaultSession.setPermissionRequestHandler((wc,p,done)=>done(false))
@@ -346,30 +402,62 @@ else app.whenReady().then(async()=>{
   const icon=nativeImage.createFromPath(path.join(__dirname,'icon.png'))
   win=new BrowserWindow({width:1040,height:728,minWidth:800,minHeight:580,icon,autoHideMenuBar:true,
     backgroundColor:nativeTheme.shouldUseDarkColors?'#111315':'#f6f7f9',webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,preload:path.join(__dirname,'preload.js')}})
-  authWindow=auth.identity(win)
-  management=require('./devices/client').management(authWindow.partition,authWindow,net,confirm)
-  tray=new Tray(icon.resize({width:24,height:24}))
-  updateTray({state:'NoState'})
-  tray.on('click',()=>trayAction('open','show'))
-  app.on('second-instance',()=>trayAction('open','show'))
   app.on('before-quit',()=>{quitting=true;transfer?.abort()})
-  win.on('close',e=>{if(!quitting&&app.isPackaged&&preferences.keepTray){e.preventDefault();win.hide()}})
+  if(configured){
+    const {engine,binary,watchSession}=require('./engine')
+    const auth=require('./auth')
+    accountURL=auth.accountURL
+    net=engine(!app.isPackaged && process.env.PLNET_TEST_SOCKET)
+    app.once('will-quit',net.close)
+    if(app.isPackaged||!process.env.PLNET_TEST_SOCKET){
+      const stop=watchSession(binary(process.platform),undefined,3000,()=>{
+        if(!win.isDestroyed()&&preferences.autoRefresh&&win.isVisible()&&!win.isMinimized())
+          win.webContents.send('network-changed')
+      })
+      app.once('will-quit',stop)
+    }
+    authWindow=auth.identity(win)
+    pairs=pairing.pairing(win,net,authWindow,verifyLogin,confirm,reviewPair)
+    management=require('./devices/client').management(authWindow.partition,authWindow,net,confirm,pairs.send)
+    tray=new Tray(icon.resize({width:24,height:24}))
+    updateTray({state:'NoState'})
+    tray.on('click',()=>trayAction('open','show'))
+    app.on('second-instance',()=>trayAction('open','show'))
+    win.on('close',e=>{if(!quitting&&app.isPackaged&&preferences.keepTray){e.preventDefault();win.hide()}})
+    watchdog=require('./recovery').recovery(net,{
+      available:()=>!changing&&!transfer&&require('electron').net.isOnline(),
+      changed:s=>{
+        if(win.isDestroyed())return
+        updateTray(s||{})
+        if(preferences.autoRefresh&&win.isVisible())win.webContents.send('network-resume')
+      }
+    })
+    watchdog.start()
+    app.once('will-quit',watchdog.stop)
+    function wake(){
+      watchdog.wake()
+      if(!win.isDestroyed())win.webContents.send('network-resume')
+    }
+    powerMonitor.on('resume',wake)
+    powerMonitor.on('unlock-screen',wake)
+    win.on('show',wake)
+    win.on('restore',wake)
+  }else app.on('second-instance',()=>{win.show();win.focus()})
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
   win.webContents.on('will-navigate',e=>e.preventDefault())
   ipcMain.handle('net',async(event,op,value)=>{
     if(event.senderFrame!==win.webContents.mainFrame)return
     try{return await handle(op,value)}
     catch(e){
+      if(op==='pair'&&e.message!=='Untrusted site')return {error:pairing.errors[e.message]||pairing.errors.failed}
+      if(e.message==='Untrusted site')return {error:'无法验证服务器签名或身份域名，已停止登录。请检查网络并联系管理员。'}
+      if(e.message==='Stop not confirmed')return {error:'网络引擎尚未确认断开，请刷新检查。'}
       if(e.message==='Invalid input')return {error:'内容格式不正确，请检查后重试。'}
       if(op==='unattended'||op==='dns')return {error:'设置未生效，请确认已连接并有权修改本机的网络设置。'}
       if(op==='account')return {error:'无法打开账号中心，请检查网络。'}
       if(op==='login'||op==='connect')return {error:'未获取到登录链接，请检查网络服务和控制服务器连接。'}
-      return {error:op==='join'?'接入失败，请检查网络或重新获取一次性邀请码。':'无法操作网络引擎，请检查服务状态和本机授权。'}
+      return {error:'无法操作网络引擎，请检查服务状态和本机授权。'}
     }
-  })
-  powerMonitor.on('resume',()=>{
-    net.invalidate()
-    if(!win.isDestroyed())win.webContents.send('network-resume')
   })
   win.loadFile('index.html')
 })

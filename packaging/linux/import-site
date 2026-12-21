@@ -7,7 +7,9 @@ import re
 import sys
 import tempfile
 
-network, identity = sys.argv[1:]
+network, identity, fingerprint = sys.argv[1:]
+if not re.fullmatch(r"[a-f0-9]{64}", fingerprint):
+    sys.exit(1)
 for host in (network, identity):
     if (len(host) > 253 or host.endswith(".example.com") or
             not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", host)):
@@ -16,8 +18,15 @@ if network == identity:
     sys.exit(1)
 directory = Path("/etc/perceptleap-net")
 directory.mkdir(mode=0o755, exist_ok=True)
-with tempfile.NamedTemporaryFile(dir=directory) as f:
-    f.write(json.dumps(dict(network=network, identity=identity)).encode())
+with tempfile.TemporaryDirectory(dir=directory) as work, open(Path(work) / "site", "xb") as f:
+    f.write(json.dumps(dict(network=network, identity=identity, fingerprint=fingerprint)).encode())
     f.flush()
     os.fchmod(f.fileno(), 0o644)
-    os.link(f.name, directory / "site.json")
+    target = directory / "site.json"
+    if target.exists():
+        old = json.loads(target.read_text())
+        if old != {"network": network, "identity": identity}:
+            sys.exit(1)
+        os.replace(f.name, target)
+    else:
+        os.link(f.name, target)

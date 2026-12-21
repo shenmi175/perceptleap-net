@@ -20,13 +20,13 @@ function menuModel(s,version,installed,run){
     if(self.dns)items.push(item('复制本机域名','copy',self.dns))
     const nodes=[...(s.peers||[]),...(s.shared||[])].filter(n=>n.ip).sort((a,b)=>Number(b.online)-Number(a.online))
     if(nodes.length){
-      const submenu=nodes.slice(0,12).map(n=>item((n.online?'在线':'离线')+'   '+label(n.name)+'   '+n.ip,'copy',n.ip))
+      const submenu=nodes.slice(0,12).map(n=>item((n.online==null?'待确认':n.online?'在线':'离线')+'   '+label(n.name)+'   '+n.ip,'copy',n.ip))
       if(nodes.length>12)submenu.push(separator(),open('查看全部设备','home'))
       items.push({label:'复制设备 IP',submenu})
     }
     items.push(open('地址与 DNS','dns'))
   }
-  items.push(separator(),open('网络概览','overview'),open('网络设备','devices'),open('添加设备','invite'),open('设置','settings'),
+  items.push(separator(),open('网络概览','overview'),open('网络设备','devices'),open('添加设备','addDevice'),open('设置','settings'),
     open('检查更新','updates'),separator(),item('退出桌面程序','quit'))
   return {tooltip:'IsletLink | 屿连 · '+status+' · v'+version,items}
 }

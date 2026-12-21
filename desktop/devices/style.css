@@ -95,3 +95,10 @@
 .preferences #otherSessions{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
 .session-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
 #currentSession,.session-row span{overflow-wrap:anywhere}
+#reach{margin:12px 0;padding:12px;border-radius:12px;background:var(--bg);font-size:13px}
+#reach .line{gap:8px;justify-content:flex-start;flex-wrap:wrap}
+#reach .link{margin-left:auto;font-size:13px;padding:4px 0}
+#peerReach[data-ok=true]{color:var(--accent)}
+#reach small{display:block;margin-top:5px;line-height:1.5}
+.tcp-line{display:flex;align-items:center;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+#servicePort{min-width:0;flex:1;width:100px;padding:6px 9px;height:32px;font-size:13px}

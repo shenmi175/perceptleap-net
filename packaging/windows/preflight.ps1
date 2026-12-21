@@ -15,6 +15,10 @@ if ($record.InstallLocation) {
 if ($service.ImagePath.Trim('"') -ne $binary) { exit 11 }
 if ($Preserve -eq '1') {
     $site = Join-Path $env:ProgramFiles 'PerceptLeap Engine\site.json'
+    if ($marker.Pending -eq '1') {
+        if ($service.Start -ne 4 -or (Test-Path -LiteralPath $site)) { exit 12 }
+        exit 0
+    }
     if (!(Test-Path -LiteralPath $site)) {
         $app = Join-Path $record.InstallLocation 'resources\app'
         $code = Get-Content -LiteralPath (Join-Path $app 'engine.js') -Raw

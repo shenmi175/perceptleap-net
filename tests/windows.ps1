@@ -1,4 +1,13 @@
 $ErrorActionPreference = 'Stop'
+$marker = Get-ItemProperty 'HKLM:\SOFTWARE\PerceptLeapNet'
+if ($marker.Pending -eq '1') {
+    $svc = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\Tailscale'
+    if ($svc.Start -ne 4 -or (Get-Service Tailscale).Status -ne 'Stopped') {throw 'Pending engine should be disabled'}
+    if (Test-Path (Join-Path $env:ProgramFiles 'PerceptLeap Engine\site.json')) {throw 'Unexpected site'}
+    if (Test-Path 'HKLM:\SOFTWARE\Policies\Tailscale') {throw 'Unexpected policy'}
+    Write-Output 'Installed without a site. Configure the servers in Settings and run again.'
+    exit 0
+}
 $site = Get-Content -Raw -LiteralPath (Join-Path $env:ProgramFiles 'PerceptLeap Engine\site.json') | ConvertFrom-Json
 $control = 'https://' + $site.network
 $engine = Join-Path $env:ProgramFiles 'PerceptLeap Engine\tailscale.exe'
@@ -18,3 +27,6 @@ $prefs = & $engine debug prefs | ConvertFrom-Json
 $status = & $engine status --json | ConvertFrom-Json
 if ($prefs.ControlURL -ne $control -or $status.BackendState -ne 'Running') {throw 'Private network is not connected'}
 Write-Host 'Connected:' $status.TailscaleIPs[0]
+if (!(Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\Tailscale').FailureActions) {
+    throw 'Missing service recovery configuration'
+}

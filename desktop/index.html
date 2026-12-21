@@ -43,6 +43,16 @@
     <button class="link" id="localAction"></button>
    </section>
   </div>
+  <section class="quality">
+   <div class="line"><h3>链路质量</h3><select id="qualityTarget" aria-label="监测设备"></select><button id="monitor">开始监测</button></div>
+   <div id="qualityStats" hidden>
+    <div><small>平均往返</small><strong id="qualityLatency"></strong></div>
+    <div><small>探测丢包</small><strong id="qualityLoss"></strong></div>
+    <div><small>当前路径</small><strong id="qualityPath"></strong></div>
+    <div id="qualityBars" aria-label="最近五分钟探测记录"></div>
+   </div>
+   <small id="qualityNote"></small>
+  </section>
   <section class="paths">
    <div class="line"><h3>连接拓扑</h3><small id="pathCount"></small>
     <button id="pathHelp" popovertarget="pathNote" aria-label="连接与测试说明"><i data-icon="help"></i></button>
@@ -69,17 +79,55 @@
 <nav class="categories" aria-label="设置分类">
 <h1>设置</h1>
 <button data-section="identity"><i data-icon="shield"></i>账号与帮助</button>
+<button data-section="servers"><i data-icon="server"></i>服务器</button>
 <button data-section="network"><i data-icon="network"></i>网络连接</button>
 <button data-section="general"><i data-icon="settings"></i>客户端偏好</button>
 <button data-section="app"><i data-icon="refresh"></i>更新与卸载</button>
 </nav>
 <div class="settings-body">
+<div id="servers" class="category" hidden>
+<h2 id="serverHeading">连接屿连</h2>
+<p id="serverHint">选择接入方式，使用已有的组织账号登录。</p>
+<form id="setup" autocomplete="off">
+<div id="accessMode" role="group" aria-label="接入方式">
+<button type="button" id="usePair" aria-pressed="false">设备配对</button>
+<button type="button" id="useAccount" aria-pressed="true">账号登录</button>
+<button type="button" id="useServer" aria-pressed="false">服务器配置</button>
+</div>
+<div id="pairFields" hidden>
+<label>主设备编号或配对链接<input id="pairTarget" placeholder="123456789@net.example.com" spellcheck="false" maxlength="512"></label>
+<label>临时配对码<input id="pairCode" placeholder="XXXX-XXXX" maxlength="9" spellcheck="false"></label>
+<small>在主设备打开「添加设备 → 生成配对码」。两端核对后即可加入，无需在这台电脑登录。</small>
+</div>
+<div id="accountFields">
+<label>登录标识<input id="loginId" placeholder="用户名@组网域名" spellcheck="false" required maxlength="382"></label>
+<small>例如 alex@net.example.com。仅用域名查找登录页，密码只在组织的身份服务中输入。</small>
+</div>
+<div id="serverFields" hidden>
+<label>组网域名<input id="networkHost" placeholder="net.example.com" spellcheck="false" required maxlength="262"></label>
+<label hidden>身份服务器<input id="identityHost" readonly></label>
+<label>公钥指纹 · SHA-256<input id="sitePin" placeholder="粘贴管理员提供的 64 位十六进制指纹" spellcheck="false" required maxlength="64"></label>
+<small id="pinHelp">首台设备请通过独立可信渠道取得指纹。验证通过后将自动识别身份服务器。</small>
+</div>
+<div class="setup-actions"><button class="primary" type="submit">继续登录</button>
+<p role="status" aria-live="polite"></p></div>
+</form>
+</div>
 <div id="identity" class="category"><h2>账号与帮助</h2>
 <div class="preferences">
 <div><span>本机组网账号<small id="accountName">管理账号资料与登录安全</small></span><button id="account"><i data-icon="shield"></i>账号中心</button></div>
 <div><span>设备管理<small id="sessionState" role="status"></small></span><button id="signIn" hidden>登录屿连</button></div>
 <div><span>快速入门<small>了解设备接入、私网域名和权限管理</small></span><button data-open="about"><i data-icon="help"></i>使用帮助</button></div>
 </div>
+<h3>授权有效期</h3>
+<div class="preferences expiry">
+<div><span>本机组网授权<small id="nodeExpiry">等待同步</small></span><strong id="nodeRemaining"></strong></div>
+<div id="rotationRow" hidden><span>管理 API 密钥<small id="rotationState"></small><small id="rotationHealth"></small></span><strong id="rotationRemaining"></strong></div>
+<details id="peerExpiry" hidden><summary>其他个人设备</summary><div id="peerDeadlines"></div></details>
+</div>
+<h3>主设备</h3>
+<div class="preferences"><div><span>允许本机批准新设备<small id="primaryState" role="status">设置时需要重新登录，原主设备会被替换。</small></span>
+<button id="setPrimary">设为主设备</button></div></div>
 <h3>登录与可信设备</h3>
 <div class="preferences">
 <div><span>本机登录会话<small id="currentSession" role="status">正在核对…</small></span><button id="checkSessions">刷新会话</button></div>
@@ -97,7 +145,7 @@
 <label><span>外观<small>跟随系统时，外观会随系统自动切换。</small></span><select id="theme" aria-label="外观"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
 <label><span>使用系统浏览器登录<small>默认在应用内登录并注册设备。系统浏览器与应用内设备管理的会话相互独立。</small></span><input type="checkbox" role="switch" id="externalBrowser"></label>
 <label><span>关闭窗口时保留托盘<small>关闭窗口时继续在托盘中运行桌面客户端。</small></span><input type="checkbox" role="switch" id="keepTray"></label>
-<label><span>自动刷新设备<small>每 4 秒更新本机连接和网络设备状态。</small></span><input type="checkbox" role="switch" id="autoRefresh"></label>
+<label><span>自动刷新设备<small>收到设备变化后刷新，每 4 秒定时核对。</small></span><input type="checkbox" role="switch" id="autoRefresh"></label>
 <label><span>显示离线设备<small>关闭后默认只显示在线设备，仍可手动筛选。</small></span><input type="checkbox" role="switch" id="offline"></label>
 </div>
 </div><div id="app" class="category" hidden><h2>更新与卸载</h2>
@@ -112,7 +160,7 @@
 <div class="network-list">
 <div class="line heading"><h1>我的网络</h1>
 <button id="refresh" title="刷新设备" aria-label="刷新设备"><i data-icon="refresh"></i></button>
-<button class="soft" data-open="invite"><i data-icon="plus"></i>添加设备</button></div>
+<button class="soft" data-open="addDevice"><i data-icon="plus"></i>添加设备</button></div>
 <div id="home">
 <section id="card">
   <div class="line"><div class="computer"><i data-icon="laptop"></i></div><div class="identity"><h2 id="device">本机</h2><span id="system"></span></div>
@@ -121,10 +169,10 @@
   <div id="step"></div>
 </section>
 </div>
-<div class="toolbar"><h3 id="heading">网络设备</h3><b id="count">0</b></div><div class="filters">
+<div class="toolbar"><h3 id="heading">网络设备</h3><b id="count">0</b><small id="deviceStamp" title="最近一次读取本机网络状态"></small></div><div class="filters">
 <label class="search"><i data-icon="search"></i><input id="find" placeholder="搜索设备、备注或 IP" aria-label="搜索名称、备注、IP 或域名"></label>
 <select id="scope" aria-label="设备归属" hidden><option value="all">全部设备</option><option value="mine">个人设备</option><option value="shared">共享节点</option></select>
-<select id="filter" aria-label="按状态筛选"><option value="all">全部状态</option><option value="online">在线</option><option value="offline">离线</option></select>
+<select id="filter" aria-label="按状态筛选"><option value="all">全部状态</option><option value="online">在线</option><option value="offline">离线</option><option value="unknown">待确认</option></select>
 </div>
 <div id="list" aria-label="网络设备"></div>
 <div id="manageHint" role="status"></div>
@@ -137,15 +185,26 @@
 <div id="quick" popover="auto" role="menu" aria-label="设备操作"></div>
 <div id="announce" class="sr" role="status"></div>
 <dialog aria-labelledby="title"><div class="line"><h2 id="title"></h2><button id="close" aria-label="关闭">✕</button></div>
-<div id="tabs"><button data-open="invite">让另一台电脑加入</button><button data-open="join">本机使用邀请码</button></div>
 <div id="content"></div></dialog>
+<dialog id="pairReview" aria-labelledby="pairReviewTitle">
+<h2 id="pairReviewTitle">确认组网服务器</h2>
+<strong id="pairHost"></strong>
+<p>请核对上方域名。确认后，屿连将验证站点签名并发送配对请求。只在自己的电脑上操作。</p>
+<div class="actions"><button type="button" id="pairBack" autofocus>取消</button>
+<button type="button" class="primary" id="pairAccept">确认并配对</button></div>
+</dialog>
 <dialog id="identityPanel" aria-labelledby="identityTitle">
 <div class="line"><button id="identityBack">← 返回</button><strong id="identityTitle"></strong><span role="status" id="identityProgress"></span></div>
 </dialog>
 <div id="toast" role="status" hidden></div>
+<script src="setup.js"></script>
+<script src="lifetime.js"></script>
 <script src="render.js"></script>
+<script src="pair-view.js"></script>
+<script src="devices/reach.js"></script>
 <script src="devices/view.js"></script>
 <script src="devices/controls.js"></script>
 <script src="overview/traffic.js"></script>
+<script src="overview/quality.js"></script>
 <script src="overview/view.js"></script>
 </body></html>
