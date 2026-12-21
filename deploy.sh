@@ -77,7 +77,7 @@ if [[ $mode == control || $mode == all ]]; then
         bash install.sh'
 fi
 if [[ $mode == devices || $mode == all ]]; then
-    (cd server/devices && tar -cf - install.sh compose.yaml location.conf package.json package-lock.json node_modules discovery.mjs http.mjs inventory.mjs main.mjs pairing.mjs session.mjs) |
+    (cd server/devices && tar -cf - install.sh compose.yaml location.conf package.json package-lock.json node_modules backup.mjs discovery.mjs http.mjs inventory.mjs main.mjs pairing.mjs session.mjs) |
         remote 'set -eu; install -d -m700 /opt/isletlink-devices; cd /opt/isletlink-devices
         stage=$(mktemp -d ./stage.XXXXXXXX)
         tar -C "$stage" --no-same-owner -xf -

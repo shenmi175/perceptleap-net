@@ -30,3 +30,5 @@ docker/agent/state/
 !docker/agent/example.env
 server/devices/secrets/
 server/devices/data/
+
+*.ilb

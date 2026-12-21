@@ -1,0 +1,23 @@
+[Unit]
+Description=IsletLink encrypted recovery points
+After=docker.service
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -EBs /opt/isletlink-backup/agent.py
+UMask=0077
+Restart=on-failure
+RestartSec=15
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+InaccessiblePaths=-/run/docker.sock
+ReadWritePaths=/var/lib/isletlink-backup /opt/isletlink-devices/bridge
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_CHOWN CAP_FOWNER
+MemoryMax=384M
+LimitCORE=0
+[Install]
+WantedBy=multi-user.target

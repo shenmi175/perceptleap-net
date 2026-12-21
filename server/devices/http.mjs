@@ -2,7 +2,7 @@ import {createServer} from 'node:http'
 import {Failure,ensure} from './inventory.mjs'
 import {prefix} from './session.mjs'
 
-export function api(origin,auth,manage,site,pairs,rotation=()=>null){
+export function api(origin,auth,manage,site,pairs,rotation=()=>null,backup){
   return createServer({requestTimeout:15000},async(req,res)=>{
     res.setHeader('cache-control','no-store')
     res.setHeader('referrer-policy','no-referrer')
@@ -35,6 +35,10 @@ export function api(origin,auth,manage,site,pairs,rotation=()=>null){
       let command
       try{command=JSON.parse(Buffer.concat(chunks))}catch{}
       ensure(command&&typeof command==='object')
+      if(route==="v1"&&command.action==="backup"){
+        ensure(backup,404,"unsupported")
+        return res.end(JSON.stringify(await backup(subject,command,()=>auth.consumeStep(req))))
+      }
       if(route==='primary'){
         const result=await pairs.device(command)
         if(command.action==='primaryStatus')result.rotation=rotation()

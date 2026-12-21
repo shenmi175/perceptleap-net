@@ -14,6 +14,7 @@ grep -Fq 'include /etc/nginx/isletlink/devices-*.conf;' "$site" || {
 test -s "$control/secrets/oidc"
 curl -fsS http://127.0.0.1:18780/health >/dev/null
 docker compose -f "$stage/compose.yaml" config -q
+install -d -m755 bridge
 install -d -m700 -o 65432 -g 65432 data secrets
 umask 077
 if [[ -e secrets/oidc ]]; then
@@ -75,3 +76,9 @@ curl --retry 5 --retry-all-errors -fsS --resolve net.example.com:443:127.0.0.1 \
 trap - ERR
 echo "Site public key fingerprint (SHA256)"
 openssl pkey -in data/site-key.pem -pubout -outform DER | sha256sum
+# Only retire marked rollbacks from completed deployments.
+touch "$backup/.completed"
+mapfile -t completed < <(find ./backup-devices.???????? -maxdepth 1 -name .completed -type f -printf '%T@ %h\n' | sort -rn | cut -d' ' -f2)
+for old in "${completed[@]:2}"; do
+    [[ $old =~ ^\./backup-devices\.[a-zA-Z0-9]{8}$ && -f $old/.completed ]] && rm -rf -- "$old"
+done
