@@ -1,0 +1,46 @@
+// Exercise real pointer and keyboard events with an unconfigured, isolated profile.
+const {_electron}=require('playwright')
+const fs=require('node:fs')
+const path=require('node:path')
+const assert=require('node:assert/strict')
+;(async()=>{
+ const profile=fs.mkdtempSync(path.resolve('.cache/pair-review-ui-'))
+ const src=path.resolve('desktop')
+ fs.cpSync(src,profile,{recursive:true})
+ fs.writeFileSync(path.join(profile,'package.json'),JSON.stringify({name:'review-test',main:'start.cjs'}))
+ fs.writeFileSync(path.join(profile,'start.cjs'),`
+   const src=${JSON.stringify(src)}
+   delete require(src+'/site').server
+   global.calls=0
+   require(src+'/discovery').discover=async()=>{
+     global.calls++
+     throw Object.assign(Error('simulated'),{code:'ENOTFOUND'})
+   }
+   require('electron').dialog.showMessageBox=async()=>({response:0})
+   require(src+'/main')
+ `)
+ const app=await _electron.launch({executablePath:process.env.ELECTRON,args:['--no-sandbox','--user-data-dir='+profile,profile]})
+ try{
+   const p=await app.firstWindow()
+   p.setDefaultTimeout(5000)
+   await p.setViewportSize({width:800,height:580})
+   await p.click('#usePair')
+   await p.fill('#pairTarget','isletlink://pair/vpn.sample.test/123456789/'+'a'.repeat(64)+'#ABCD6789')
+   const open=async()=>{
+     await p.click('#setup .primary')
+     await p.waitForSelector('#pairReview[open]')
+     assert.equal(await p.textContent('#pairHost'),'https://vpn.sample.test')
+     assert.equal(await p.evaluate(()=>document.activeElement.id),'pairBack')
+   }
+   await open()
+   await p.keyboard.press('Escape')
+   await p.waitForSelector('#setup [role=status]:text("已取消")')
+   assert.equal(await app.evaluate(()=>global.calls),0)
+   await open()
+   await p.screenshot({path:profile+'/review.png'})
+   await p.click('#pairAccept')
+   await p.waitForSelector('#setup [role=status]:text("DNS")')
+   assert.equal(await app.evaluate(()=>global.calls),1)
+   console.log('Pair review Escape and mouse approval OK',profile)
+ }finally{await app.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})

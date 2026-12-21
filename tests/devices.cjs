@@ -19,14 +19,15 @@ const assert=require('node:assert/strict')
      ipcMain.removeHandler('net')
      ipcMain.handle('net',(e,op,c)=>{
        if(op==='status')return {state:globalThis.stopped?'Stopped':'Running',self:nodes[0],peers:nodes.slice(1),shared:globalThis.stopped?[]:[{nodeId:'4',name:'NAS',role:'storage',dns:'storage.example.test',ip:'100.64.0.4',addresses:['100.64.0.4'],online:true}]}
-       if(op==='siteCode')return {code:'islet:net.sample.test/auth.sample.test'}
-       if(op==='copySiteCode')return {ok:true}
+       if(op==='pair')return {ok:true,primary:false}
+       if(op==='loginHint')return {text:'alex@net.sample.test',hasUser:true}
+       if(op==='copyLoginHint')return {ok:c==='alex@net.sample.test'}
        if(op==='copy')return {ok:true}
        if(op==='downloadClient'){globalThis.requested=c;return {ok:true}}
        if(op!=='devices')throw Error(op)
        if(c.action==='authorize'){authorized=true;e.sender.send('identity-closed');return {ok:true}}
        if(!authorized)return {login:true}
-       if(c.action==='list')return {devices:nodes,writable:true}
+       if(c.action==='list'){globalThis.lists=(globalThis.lists||0)+1;return {devices:nodes,writable:true}}
        const n=nodes.find(n=>n.id===c.id)
        if(c.action==='note')n.note=c.value
        if(c.action==='rename')n.name=c.value
@@ -37,9 +38,9 @@ const assert=require('node:assert/strict')
    await p.click('#refresh')
    await p.waitForSelector("#state.online")
    assert(await p.locator('#inspector').isHidden())
-   await p.click('#workspace [data-open=invite]')
-   await p.waitForSelector('code:text("islet:net.sample.test/auth.sample.test")')
-   await p.getByText('复制站点接入码',{exact:true}).click()
+   await p.click('#workspace [data-open=addDevice]')
+   await p.waitForSelector('code:text("alex@net.sample.test")')
+   await p.getByText('复制登录标识',{exact:true}).click()
    await p.waitForSelector('#setupStatus:text("已复制")')
    await p.click('.setup-extra summary')
    await p.getByRole('button',{name:'Windows'}).click()
@@ -58,6 +59,14 @@ const assert=require('node:assert/strict')
    assert.equal(app.windows().length,1)
    await p.click('#info button.link')
    await p.waitForSelector('#info .device-actions')
+   const count=await app.evaluate(()=>globalThis.lists)
+   for(let i=0;i<2;i++){
+     await p.click('[data-page=settings]')
+     assert.equal(await p.textContent('#sessionState'),'已登录，可管理个人设备')
+     await p.click('[data-page=home]')
+   }
+   assert.equal(await app.evaluate(()=>globalThis.lists),count)
+   assert.equal(await p.evaluate(()=>{manager.sync(true);return document.querySelector('#sessionState').textContent}),'已登录，可管理个人设备')
    await p.click('#list .more')
    await p.waitForSelector('#quick :text("删除设备")')
    await p.keyboard.press('Escape')
@@ -114,9 +123,9 @@ const assert=require('node:assert/strict')
    await app.evaluate(()=>{globalThis.stopped=true})
    await p.click('#refresh')
    await p.waitForSelector('text=已断开')
-   await p.click('#workspace [data-open=invite]')
-   await p.click('#tabs [data-open=join]')
-   assert(await p.locator('#content input[type=password]').isVisible())
+   await p.click('#workspace [data-open=addDevice]')
+   assert.equal(await p.locator('#content input, #tabs').count(),0)
+   assert(await p.getByText('复制登录标识',{exact:true}).isVisible())
    await p.click('#close')
    await p.waitForSelector('#list .rowname')
    await p.selectOption('#filter','offline')

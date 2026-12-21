@@ -19,6 +19,8 @@ const assert=require('node:assert/strict')
      ipcMain.handle('net',(_,op)=>{
        globalThis.commands.push(op)
        if(op==='status')return globalThis.snapshot
+       if(op==='pair')return {ok:true,primary:true,number:'123456789',rotation:{state:'healthy',checkedAt:Date.now()/1000,expiresAt:Date.now()/1000+86400*65.5}}
+       if(op==='devices')return {devices:[{id:'stable',current:true},{id:'pc',name:'Windows',online:true,addresses:['100.64.0.12']}]}
        if(op==='diagnoseDNS')return {code:'conflict',unexpected:['127.0.0.1']}
        return {error:'unexpected action'}
      })
@@ -30,9 +32,31 @@ const assert=require('node:assert/strict')
      globalThis.snapshot={siteId:'test',state:'Running',self:node,peers:[],
        shared:[{...node,name:'NAS',nodeId:'storage',role:'storage',type:'server'}],dnsEnabled:true,magicDNS:true}
    })
+   await p.waitForSelector('.peer[data-id=pc] .badge:text("待确认")')
+   await app.evaluate(()=>{
+     globalThis.snapshot.peers=[{nodeId:'pc',name:'Windows',online:false,ip:'100.64.0.12',addresses:['100.64.0.12']}]
+     globalThis.snapshot.self.expiry=Date.now()+86400000*3.5
+     globalThis.snapshot.peers[0].expiry=Date.now()+7200000+30000
+   })
+   await p.click('#refresh')
+   assert.equal(await p.locator('#expiryAlerts').count(),0)
+   await p.click('[data-page=settings]')
+   await p.click('[data-section=identity]')
+   await p.waitForSelector('#nodeRemaining:text("剩余 3 天")')
+   await p.waitForSelector('#rotationRemaining:text("剩余 65 天")')
+   await p.click('#peerExpiry summary')
+   await p.waitForSelector('#peerDeadlines strong:text("剩余 2 小时")')
+   await p.setViewportSize({width:800,height:580})
+   await p.locator('#peerExpiry summary').scrollIntoViewIfNeeded()
+   assert(await p.locator('.expiry').evaluate(e=>e.scrollWidth<=e.clientWidth))
+   await p.screenshot({path:profile+'/countdown.png'})
+   console.log('Countdown OK',profile)
+   await p.setViewportSize({width:1040,height:728})
+   await p.click('[data-page=home]')
+   await p.waitForSelector('.peer[data-id=pc] .badge:text("离线")')
    await p.getByText('本机详情',{exact:true}).click()
    await p.selectOption('#scope','mine')
-   assert.equal(await p.locator('.peer').count(),0)
+   assert.equal(await p.locator('.peer').count(),1)
    await p.selectOption('#scope','shared')
    await p.click('.peer .rowname')
    assert.match(await p.locator('#info').textContent(),/共享存储 · TCP 445/)
@@ -46,7 +70,7 @@ const assert=require('node:assert/strict')
    assert.equal(await p.locator('dialog[open]').count(),0)
    await p.waitForTimeout(2100)
    const actions=await app.evaluate(()=>globalThis.commands)
-   assert.ok(actions.every(op=>['status','diagnoseDNS','devices'].includes(op)))
+   assert.ok(actions.every(op=>['status','diagnoseDNS','devices','pair','identitySessions'].includes(op)))
    console.log('NoState recovery, DNS conflict and explicit stop on resume OK')
  }finally{await app.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})

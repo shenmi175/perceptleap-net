@@ -21,9 +21,16 @@ const assert=require('node:assert/strict')
        online:i!==2,seen:1700000000000}))
      ipcMain.removeHandler('net')
      ipcMain.handle('net',(e,op,c)=>{
+       if(op==='status'&&globalThis.renamed)nodes[3].name='NAS-updated'
        if(op==='status')return {account:'demo',siteId:'site',magicDNS:true,dnsEnabled:true,state:globalThis.stopped?'Stopped':'Running',
          self:nodes[0],peers:globalThis.many?Array.from({length:14},(_,i)=>({...nodes[1],nodeId:'id'+i,name:'long-name-of-workstation-number-'+i})):nodes.slice(1,3),shared:[{...nodes[3],role:'storage'}],traffic:[{id:'2',rx:12,tx:8}]}
-       if(op==='testConnection')return {ms:15,sent:3,received:2}
+       if(op==='testService')return {code:c.port===443?'connected':'refused'}
+       if(op==='testConnection'){
+         if(globalThis.timeout)return {ms:null,sent:3,received:0}
+         if(globalThis.changeRoute){nodes[3].route='直连';nodes[3].path='direct'}
+         if(globalThis.dropPeer)nodes[3].online=false
+         return {ms:15,sent:3,received:2}
+       }
        if(op==='setting')return {ok:true}
        if(op==='devices')return {login:true}
        throw Error(op)
@@ -54,14 +61,54 @@ const assert=require('node:assert/strict')
    assert.equal(await p.locator('.branch').count(),1)
    await p.click('.probe-cell button')
    await p.waitForSelector('.probe-cell :text("15 ms")')
+   await p.selectOption('#qualityTarget','4')
+   await p.click('#monitor')
+   await p.waitForSelector('#qualityLoss:text("33%")')
+   assert.equal(await p.textContent('#qualityLatency'),'15 ms')
+   assert.equal(await p.textContent('#qualityPath'),'中继 · SIN')
+   await p.waitForFunction(()=>document.querySelectorAll('#qualityBars span').length===2,null,{timeout:14000})
+   await p.screenshot({path:profile+'/quality.png'})
    await p.click('.destination')
    await p.waitForSelector('#info h2:text("NAS")')
+   await p.waitForSelector('#peerReach:text("可达")')
+   await p.fill('#servicePort','443')
+   await p.click('#checkService')
+   await p.waitForSelector('#serviceResult:text("连接成功")')
+   await p.screenshot({path:profile+'/reach.png'})
+   await p.fill('#servicePort','9876')
+   await p.evaluate(()=>{document.querySelector('#autoRefresh').checked=true})
+   await app.evaluate(({BrowserWindow})=>{
+     globalThis.renamed=true
+     BrowserWindow.getAllWindows()[0].webContents.send('network-changed')
+   })
+   await p.waitForSelector('#info h2:text("NAS-updated")',{timeout:2200})
+   assert.equal(await p.inputValue('#servicePort'),'9876')
+   assert(await p.locator('#servicePort').evaluate(e=>document.activeElement===e))
+   await p.evaluate(()=>{document.querySelector('#autoRefresh').checked=false})
+   assert(!(await p.textContent('#serviceResult')).includes('连接成功'))
+   await p.click('#checkService')
+   await p.waitForSelector('#serviceResult:text("连接被拒绝")')
+   await app.evaluate(()=>{globalThis.timeout=true})
+   await p.click('#checkPeer')
+   await p.waitForSelector('#peerReach:text("无应答")')
+   await p.waitForSelector('.peer[data-id="4"] .badge:text("在线")')
+   await app.evaluate(()=>{globalThis.timeout=false})
    await p.click('[data-page=settings]')
    await p.click('[data-section=general]')
    await p.selectOption('#theme','light')
    await p.waitForFunction(()=>document.documentElement.dataset.theme==='light')
    await p.setViewportSize({width:800,height:580})
    await p.click('[data-page=overview]')
+   assert(await p.isHidden('#qualityStats'))
+   await app.evaluate(()=>{globalThis.changeRoute=true})
+   await p.click('#monitor')
+   await p.waitForSelector('#qualityBars span')
+   await p.waitForSelector('#qualityPath:text("直连")')
+   assert(await p.locator('.quality').evaluate(e=>e.scrollWidth<=e.clientWidth))
+   await p.click('#monitor')
+   await app.evaluate(()=>{globalThis.dropPeer=true})
+   await p.click('#monitor')
+   await p.waitForFunction(()=>document.querySelector('#qualityStats').hidden&&document.querySelector('#qualityTarget').value!=='4')
    await p.selectOption('#pathFilter','all')
    await p.waitForSelector('.branch')
    await p.screenshot({path:profile+'/light.png'})

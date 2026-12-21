@@ -1,11 +1,6 @@
 const test=require('node:test')
 const assert=require('node:assert/strict')
 const {manage}=require('../desktop/sessions')
-const {fromCode}=require('../desktop/site')
-test('site code contains only two valid hosts',()=>{
- assert.deepEqual(fromCode('islet:net.sample.test/auth.sample.test'),{server:'https://net.sample.test',issuer:'https://auth.sample.test'})
- for(const code of ['a/b','islet:net.test/net.test','islet:net.test/other.test?token=bad','islet:net.test/user@auth.test','islet:net.test/a.test/other','islet:net.test/192.0.2.1'])assert.throws(()=>fromCode(code))
-})
 test('only other sessions owned by current user can be revoked, recheck after confirmation',async()=>{
  const uuid=i=>String(i).repeat(32)
  const rows=[1,2,3].map(i=>({uuid:uuid(i),current:i===1,user:i===3?42:7,expires:'2099-01-01T00:00:00Z'}))

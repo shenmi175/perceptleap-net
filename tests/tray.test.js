@@ -12,7 +12,7 @@ test('tray prioritizes live addresses, separates actions and exposes a pending r
  items.find(i=>i.submenu).submenu[0].click()
  click('网络设备');click('添加设备');click('设置');click('检查更新');click('重启桌面')
  assert.deepEqual(log,[['copy',s.self.ip],['copy',s.self.dns],['copy','100.64.0.3'],
-   ['open','devices'],['open','invite'],['open','settings'],['open','updates'],['restart','0.8.2']])
+   ['open','devices'],['open','addDevice'],['open','settings'],['open','updates'],['restart','0.8.2']])
 })
 test('offline tray omits addresses and authentication URLs',()=>{
  for(const state of ['Foreign','Stopped','NeedsLogin','NoState',undefined]){

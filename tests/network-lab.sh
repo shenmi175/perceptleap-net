@@ -18,6 +18,9 @@ hs(){ docker exec "$name-control" hs -c /tmp/config.yaml "$@"; }
 docker exec -d "$name-control" sh -c 'hs -c /tmp/config.yaml serve >/tmp/server.log 2>&1'
 sleep 2
 hs users create tester >/dev/null || { docker exec "$name-control" tail /tmp/server.log; exit 1; }
+docker cp server/devices/rotation.py "$name-control:/tmp/rotation.py"
+docker cp tests/rotation-lab.py "$name-control:/tmp/rotation-lab.py"
+docker exec "$name-control" python /tmp/rotation-lab.py
 ts(){ docker exec "$name-$1" /engine/tailscale "${@:2}"; }
 for node in a b; do
   docker run -d "${common[@]}" --name "$name-$node" --cap-add NET_ADMIN --device /dev/net/tun \
@@ -32,6 +35,14 @@ sleep 3
 before=$(addresses)
 read -r id v4 v6 dns <<<"$before"
 test -n "$dns"
+# Wait for the first map and handshake, independent of host build load.
+start=$SECONDS
+until ts a ping --c=1 --timeout=2s "$v4" >/dev/null 2>&1; do
+  if (( SECONDS-start >= 45 )); then echo 'Initial path unavailable'; exit 1; fi
+  sleep 1
+done
+echo "Initial path available in $((SECONDS-start))s"
+if [[ ${REACH_LAB:-0} == 1 ]]; then source tests/reach-lab.sh; fi
 docker cp tests/transport.py "$name-b:/tmp/"
 docker cp tests/transport.py "$name-a:/tmp/"
 probe(){
@@ -56,6 +67,12 @@ test "$(addresses)" = "$before"
 probe
 echo "link restored without explicit up"
 ts b down
+start=$SECONDS
+until ts a status --json | python3 -c 'import json,sys; p=list(json.load(sys.stdin)["Peer"].values());sys.exit(any(n.get("Online") for n in p))'; do
+  if (( SECONDS-start >= 40 )); then echo 'stale peer after explicit stop' >&2; exit 1; fi
+  sleep 1
+done
+echo "Peer disconnect observed in $((SECONDS-start))s"
 docker restart -t 3 "$name-b" >/dev/null
 sleep 3
 ts b status --json|python3 -c 'import sys,json;assert json.load(sys.stdin)["BackendState"]=="Stopped";print("intentional stop survived restart")'

@@ -37,3 +37,22 @@ test('probe only resolves authorized live peers, counts timeouts and hides CLI o
  assert.equal(latency('pong from pc in 200µs'),.2)
  assert.equal(latency('unknown'),null)
 })
+test('quality weights replies, excludes engine errors and ages out timeouts',()=>{
+ const w=require('../desktop/overview/quality').qualityWindow()
+ w.add({ms:10,sent:3,received:3},0)
+ w.add({ms:50,sent:3,received:1},10000)
+ w.add({error:'no engine'},20000)
+ assert.deepEqual(w.read(21000),{ms:20,loss:33,sent:6,received:4,errors:1})
+ w.add({ms:null,sent:3,received:0},30000)
+ assert.equal(w.read(320000).loss,100)
+ assert.equal(w.read(320000).ms,null)
+ assert.equal(w.read(330000).loss,null)
+ for(let i=0;i<50;i++)w.add({ms:1,sent:3,received:3},400000+i)
+ assert.equal(w.points.length,30)
+})
+test('stale maps cannot initiate monitoring',async()=>{
+ let calls=0
+ const probe=connectionTest(async()=>({...snapshot,stale:true}),async()=>calls++)
+ assert((await probe({siteId:'a',nodeId:'2'})).error)
+ assert.equal(calls,0)
+})
