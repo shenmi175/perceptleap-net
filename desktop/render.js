@@ -55,6 +55,8 @@ function copy(text,label=text,cls='ip'){
    const r=await network.call('copy',text)
    if(!r.ok)return notify(r.error)
    copied(b,text)
+   const parent=b.closest('.peer')
+   if(parent)shortcuts.touch(manager.current(parent.dataset.id))
 
  },cls)
  if(cls==='ip'){b.append(icon('copy'));b.setAttribute('aria-label','复制 '+text)}
@@ -116,6 +118,11 @@ function diagnostics(){
  $('#trayBehavior').textContent=tray+' 主动断开后，切网或唤醒不会自动连接。'
 }
 $('#refreshEvents').onclick=refresh
+$('#diagnose').onclick=()=>page('overview')
+$('#exportReport').onclick=async()=>{
+ const r=await network.call('exportReport')
+ if(!r.cancel)notify(r.ok?'已保存脱敏诊断报告':r.error||'保存失败')
+}
 function draw(){
  const on=data.state==='Running',self=data.self||{},auth=data.auth
  const state=$('#state'),toggle=$('#toggle')
@@ -130,8 +137,9 @@ function draw(){
  if(on&&data.stale)state.textContent='等待控制端同步'
  if(on&&self.online===false)state.textContent='等待网络恢复'
  state.className=auth||on&&(!self.online||data.hasWarnings||data.stale)?'wait':on?'online':''
+ $('#healthHint').textContent=state.textContent+(on&&data.stale?' · 等待控制端同步，检查本机互联网连接':on&&data.hasWarnings?' · 请检查 DNS 或恢复记录':on?' · 可在概览测试指定设备':' · 先在我的网络检查连接开关')
  $('#device').textContent=manager.merge(self).name||'本机'
- $('#accountName').textContent=data.account||'尚未绑定账号'
+ $('#accountName').textContent=data.account?data.account+' · '+state.textContent:'尚未绑定账号'
  $('#profile span').textContent=data.account||'账号'
  $('#profile').title=data.account?'本机组网账号 · '+data.account:'账号与帮助'
  manager.describe()
@@ -170,14 +178,15 @@ function presence(n){return n.online==null?'待确认':n.online?'在线':'离线
 function devices(){
  const list=$('#list')
  const focused=document.activeElement.closest('.peer')?.dataset.id
- const focusCopy=document.activeElement.classList.contains('ip')
+ const focusKind=['ip','more','pin','launch'].find(k=>document.activeElement.classList.contains(k))
+ shortcuts.sync()
  const query=$('#find').value.trim().toLowerCase(),filter=$('#filter').value
  const all=manager.list()
  $('#scope').hidden=!data.shared?.length
  if($('#scope').hidden)$('#scope').value='all'
  const scope=$('#scope').value
- const peers=all.filter(n=>(scope==='all'||(scope==='shared')===!!n.role)&&[n.name,n.note,...(n.addresses||[]),n.os,n.dns,n.nodeId].join(' ').toLowerCase().includes(query)&&
-    (filter==='all'||(filter==='unknown'?n.online==null:n.online===(filter==='online')))).sort((a,b)=>Number(b.online)-Number(a.online))
+ const peers=all.filter(n=>($('#order').value!=='pins'||shortcuts.pinned(n))&&(scope==='all'||(scope==='shared')===!!n.role)&&[n.name,n.note,...(n.addresses||[]),n.os,n.dns,n.nodeId].join(' ').toLowerCase().includes(query)&&
+    (filter==='all'||(filter==='unknown'?n.online==null:n.online===(filter==='online')))).sort(shortcuts.rank)
  // A filtered-out record must never remain an actionable selection.
  if(detailRef&&detailRef.nodeId!==data.self?.nodeId&&!peers.some(n=>n.nodeId===detailRef.nodeId))hideDetails(false)
  if(quick.matches(':popover-open'))quick.hidePopover()
@@ -190,16 +199,21 @@ function devices(){
    const title=el('div')
    title.append(el('strong',n.name),el('small',n.role?roleLabels[n.role]:n.note||n.os||'个人设备'))
    title.querySelector('small').append(el('span',reach.summary(n),'reach-summary'))
+   const activity=shortcuts.activity(n)
+   if(activity)title.querySelector('small').append(el('span',' · '+activity,'activity'))
    name.append(glyph,title)
    row.dataset.id=n.nodeId||''
    if(manager.pending(n))title.append(el('small','未保存草稿','draft-mark'))
    name.setAttribute('aria-pressed',String(!!n.nodeId&&detailRef?.nodeId===n.nodeId))
    const ip=n.ip||n.addresses?.[0]
-   row.append(name,el('span',presence(n),'badge'+(n.online?' online':'')),ip?copy(ip):el('small','未分配'))
+   const action=shortcuts.actions(n)[0]
+   const launch=action?button(action[0],action[1],'launch link'):el('span',null,'launch')
+   if(action)launch.setAttribute('aria-label',action[0]+' · '+n.name)
+   row.append(shortcuts.star(n),name,launch,el('span',presence(n),'badge'+(n.online?' online':'')),ip?copy(ip):el('small','未分配'))
    attachActions(row,n)
    row.onclick=e=>{if(!e.target.closest('button'))details(n)}
    list.append(row)
-   if(focused&&focused===n.nodeId)row.querySelector(focusCopy?'.ip':'.rowname')?.focus({preventScroll:true})
+   if(focused&&focused===n.nodeId)row.querySelector(focusKind?'.'+focusKind:'.rowname')?.focus({preventScroll:true})
  }
  if(peers.length)return
  const box=el('div',null,'empty')
@@ -207,6 +221,10 @@ function devices(){
  box.append(icon('devices'),el('strong',all.length?'未找到匹配设备':disconnected?'连接后查看设备':'还没有其他设备'))
  if(disconnected)box.append(el('p',data.auth?'完成登录并确认设备后自动刷新。':'加入网络后，可查看在线状态和复制 IP。'))
 
+ if(all.length)box.append(button('清除筛选',()=>{
+   $('#scope').value=$('#filter').value='all';$('#order').value='online';$('#find').value='';devices();$('#find').focus()
+ },'link'))
+ else if(!disconnected)box.append(button('添加第一台设备',()=>openPanel('addDevice'),'primary'))
  list.append(box)
 }
 let continueLogin=false,continuePair=false
@@ -292,7 +310,8 @@ function openPanel(key){
  if(key==='about'){
    panel('使用帮助')
    for(const [heading,text] of [
-     ['添加电脑','在本机点「添加设备」复制登录标识。在新电脑选「账号登录」，粘贴标识，登录同一账号并确认设备。'],
+     ['添加电脑','在本机点「添加设备」复制登录标识。在新电脑选「加入已有网络」，粘贴标识，登录同一账号并确认设备。'],
+     ['快捷键','Ctrl + 1 / 2 / 3 切换页面，Ctrl + F 查找设备，Esc 收起详情。星标设备始终置顶。'],
      ['设备管理','点击「我的网络」中的设备查看详情。登录后可改名、编辑备注或移除个人设备。删除会立即断开目标设备的私网连接。共享设备仅供查看。'],
      ['后台连接','Ubuntu 由系统服务维护连接。Windows 可保留托盘，或在个人电脑上开启无人值守连接。主动断开后需要手动重连。'],
      ['私网域名','点击本机「地址与 DNS」或设备行。检查系统 DNS 可对比当前解析结果与设备地址。未返回 IPv6 时，可单独使用设备 IPv6 地址。'],
@@ -316,6 +335,7 @@ const dnsResult={
 }
 function details(n,passive=false){
  n=manager.merge(n)
+ if(!passive)shortcuts.touch(n)
  $('#inspector').hidden=false
  if(!passive&&matchMedia('(max-width:849px)').matches)$('#collapse').focus()
 
@@ -336,6 +356,15 @@ function details(n,passive=false){
  heading.append(glyph,title)
 
  info.replaceChildren(heading)
+ if(!local){
+   const actions=shortcuts.actions(n)
+   if(actions.length){
+     const bar=el('div',null,'access-actions')
+     for(const [name,fn] of actions)bar.append(button(name,fn,bar.childElementCount?'link':'soft'))
+     info.append(bar)
+   }
+   reach.mount(info,n,draftPort)
+ }
  if(!passive)for(const row of document.querySelectorAll('.peer'))row.querySelector('.rowname').setAttribute('aria-pressed',String(row.dataset.id===n.nodeId))
  const advanced=el('details',null,'advanced')
  advanced.append(el('summary','技术信息'))
@@ -343,6 +372,10 @@ function details(n,passive=false){
    if(!v)return
    const line=el('div',null,'detail')
    line.append(el('span',k),canCopy?copy(v):el('strong',v))
+   if(canCopy&&v.length>21){
+     line.classList.add('long-value')
+     line.lastChild.title=v
+   }
    target.append(line)
  }
  if(n.role)field('共享用途',roleLabels[n.role])
@@ -351,7 +384,7 @@ function details(n,passive=false){
  field('私网域名',n.dns,true)
  field('连接方式',local?'本机':n.route||'暂无活动路径')
  field('最近在线',n.online?'现在':n.seen?new Date(n.seen).toLocaleString():'')
- if(!local)reach.mount(info,n,draftPort)
+
  field('组网授权到期',n.expiry?new Date(n.expiry).toLocaleString():'')
  field('注册时间',Date.parse(n.created)>0?new Date(n.created).toLocaleString():'',false,advanced)
  field('节点 ID',n.nodeId,false,advanced)
@@ -389,6 +422,7 @@ document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>page(b.dataset
 $('#find').oninput=devices
 $('#filter').onchange=devices
 $('#scope').onchange=devices
+$('#order').onchange=()=>{shortcuts.sort();devices()}
 $('#refresh').onclick=async()=>{
  const b=$('#refresh')
  b.disabled=true
@@ -397,11 +431,17 @@ $('#refresh').onclick=async()=>{
 }
 $('#toggle').onclick=()=>perform(['Starting','Running'].includes(data.state)?'disconnect':'connect')
 $('#clearIdentity').onclick=()=>perform('clearIdentity')
+network.onUpdateRoute(route=>{
+ const msg=route==='proxy'?'直连未成功，正在尝试代理…':'正在直连 GitHub…'
+ const output=clientTransfer?$('#setupStatus'):$('#updateResult')
+ if(output)output.textContent=msg
+})
+$('#stopCheck').onclick=()=>network.call('cancelUpdate')
 $('#checkUpdates').onclick=async()=>{
  const button=$('#checkUpdates'),result=$('#updateResult')
  button.disabled=true
  $('#updateActions').hidden=true
- button.textContent='正在检查…'
+ button.textContent='正在检查…';$('#stopCheck').hidden=false;result.textContent='正在直连 GitHub…'
  try{
    const r=await network.call('checkUpdates')
    $('#updateActions').hidden=!r.available
@@ -409,7 +449,7 @@ $('#checkUpdates').onclick=async()=>{
      '发现新版 v'+r.latest+'（'+Math.ceil(r.size/1048576)+' MB）。原地更新将保留配置。':
      '已是最新版本。GitHub 发布版本 v'+r.latest+'。')
  }catch{result.textContent='检查失败，请稍后重试。'}
- finally{button.disabled=false;button.textContent='检查更新'}
+ finally{button.disabled=false;button.textContent='检查更新';$('#stopCheck').hidden=true}
 }
 network.onProgress(pct=>{
  $('#updateActions progress').value=pct
@@ -501,7 +541,7 @@ async function initialize(){
  }
  $('#serverName').textContent=prefs.host
  $('#version').textContent='版本 '+prefs.version
- for(const key of ['externalBrowser','keepTray','autoRefresh','offline']){
+ for(const key of ['externalBrowser','keepTray','autoRefresh','offline','startup']){
    const input=$('#'+key)
    input.checked=prefs[key]
    input.onchange=async()=>{
@@ -517,7 +557,7 @@ async function initialize(){
  setupServers(prefs)
  setupBackup(prefs)
  if(prefs.configured===false){
-   for(const el of document.querySelectorAll('[data-page=home],[data-page=overview],#profile,[data-section=network],[data-section=identity]'))el.hidden=true
+   for(const el of document.querySelectorAll('[data-page=home],[data-page=overview],#profile,[data-section=support],[data-section=network],[data-section=identity]'))el.hidden=true
    $('#keepTray').closest('label').hidden=true
    section('servers')
    page('settings')

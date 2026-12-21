@@ -58,10 +58,11 @@ async function request(url,signal,get,trusted){
 }
 
 // A fresh request and a fresh output file per attempt. Never reuse a partial response.
-async function withFallback(url,signal,trusted,consume,{direct=nodeGet(directAgent),proxy=proxyRoute,timeout=6000}={}){
+async function withFallback(url,signal,trusted,consume,{direct=nodeGet(directAgent),proxy=proxyRoute,timeout=6000,onRoute=()=>{}}={}){
   if(!trusted(url))throw Error('Unexpected update URL')
   async function attempt(useProxy){
     signal.throwIfAborted()
+    onRoute(useProxy?'proxy':'direct')
     const controller=new AbortController()
     const abort=addAbortListener(signal,()=>controller.abort(signal.reason))
     const timer=setTimeout(()=>controller.abort(),useProxy?18000:timeout)

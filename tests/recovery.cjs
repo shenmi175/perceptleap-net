@@ -26,7 +26,7 @@ const assert=require('node:assert/strict')
      })
    })
    await p.click('#refresh')
-   await p.waitForSelector('text=网络服务启动中')
+   await p.waitForSelector('#state:text("网络服务启动中")')
    await app.evaluate(()=>{
      const node={name:'test',nodeId:'stable',addresses:['fd00::1'],ip:'fd00::1',dns:'node.mesh.test',online:true}
      globalThis.snapshot={siteId:'test',state:'Running',self:node,peers:[],
@@ -81,7 +81,7 @@ const assert=require('node:assert/strict')
      globalThis.snapshot={state:'Stopped',peers:[]}
      powerMonitor.emit('resume')
    })
-   await p.waitForSelector('text=已断开')
+   await p.waitForSelector('#state:text("已断开")')
    assert.equal(await p.locator('dialog[open]').count(),0)
    await p.waitForTimeout(2100)
    const actions=await app.evaluate(()=>globalThis.commands)

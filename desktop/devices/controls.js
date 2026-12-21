@@ -25,11 +25,17 @@ $('#collapse').onclick=()=>hideDetails()
 $('#profile').onclick=()=>{if(view==='settings')section('identity');else{section('identity');page('settings')}}
 $('#signIn').onclick=()=>manager.authorize()
 document.addEventListener('keydown',e=>{
- if(modal.open||$('#identityPanel').open||quick.matches(':popover-open'))return
+ if(modal.open||$('#identityPanel').open||$('#pairReview').open||quick.matches(':popover-open'))return
+ if(document.body.classList.contains('welcome'))return
+ if(e.ctrlKey&&['1','2','3'].includes(e.key)){
+   e.preventDefault();page(['home','overview','settings'][Number(e.key)-1]);return
+ }
  if(view==='home'&&e.key==='Escape'&&detailRef)hideDetails()
- if(view==='home'&&e.ctrlKey&&e.key==='f'){
+ if(e.ctrlKey&&(e.code==='KeyF'||e.key.toLowerCase()==='f')){
+   if(view!=='home')page('home')
    e.preventDefault()
    if(matchMedia('(max-width:849px)').matches)hideDetails(false)
+   $('#find').focus()
    $('#find').select()
  }
 })
@@ -62,6 +68,7 @@ function attachActions(row,n){
        else notify(r.error)
      })
    }
+   for(const [label,run] of shortcuts.actions(n))item(label,run)
    item('查看设备详情',target=>details(target))
    for(const [label] of manager.options(n))item(label,target=>{
      const option=manager.options(target).find(([name])=>name===label)
@@ -69,6 +76,8 @@ function attachActions(row,n){
      details(target)
      return option[1]()
    })
+   document.querySelector('.peer[data-menu]')?.removeAttribute('data-menu')
+   row.dataset.menu=''
    quick.showPopover()
    quick.style.left=Math.max(6,Math.min(e.clientX||pos.left,innerWidth-quick.offsetWidth-8))+'px'
    quick.style.top=Math.max(6,Math.min(e.clientY||pos.bottom,innerHeight-quick.offsetHeight-8))+'px'
@@ -78,6 +87,10 @@ function attachActions(row,n){
 quick.ontoggle=e=>{if(e.newState==='closed')quick.replaceChildren()}
 quick.onkeydown=e=>{
  const items=[...quick.children],index=items.indexOf(document.activeElement)
+ if(e.key==='Escape'){
+   e.preventDefault();quick.hidePopover()
+   document.querySelector('.peer[data-menu] .more')?.focus()
+ }
  if(['ArrowDown','ArrowUp'].includes(e.key)){
    e.preventDefault()
    items[(index+(e.key==='ArrowDown'?1:-1)+items.length)%items.length].focus()
@@ -101,7 +114,7 @@ function setupComputer(){
    const b=button(name,()=>{
      platform=name
      for(const choice of controls.children)choice.setAttribute('aria-pressed',String(choice===b))
-     guide.textContent='打开客户端，选择「账号登录」。'
+     guide.textContent='打开屿连，选择「加入已有网络」。'
    })
    controls.append(b)
  }
@@ -140,23 +153,25 @@ function setupComputer(){
  renderTransfer()
  status.id='setupStatus'
  const identifier=el('code','正在读取登录信息…')
- const copyLogin=action('复制登录标识','copyLoginHint',()=>identifier.textContent,()=>copyLogin.textContent==='复制组网域名'?'已复制组网域名。':'已复制，可在新电脑的「账号登录」中粘贴。')
+ const copyLogin=action('复制登录标识','copyLoginHint',()=>identifier.textContent,()=>copyLogin.textContent==='复制组网域名'?'已复制组网域名。':'已复制，可在新电脑的「加入已有网络」中粘贴。')
  copyLogin.className='primary'
  copyLogin.disabled=true
- const steps=el('p','在新电脑选择「账号登录」，粘贴下方标识，登录同一账号并确认设备。')
+ const steps=el('p','在新电脑选择「加入已有网络」，粘贴下方标识，登录同一账号并确认设备。')
  network.call('loginHint').then(r=>{
    identifier.textContent=r.text||'无法读取登录信息'
    copyLogin.disabled=!r.text
    if(r.text&&!r.hasUser){
      copyLogin.textContent='复制组网域名'
-     steps.textContent='在新电脑选择「账号登录」，输入用户名、@ 和下方组网域名，然后确认设备。'
+     steps.textContent='在新电脑选择「加入已有网络」，输入用户名、@ 和下方组网域名，然后确认设备。'
    }
  })
  const extra=el('details',null,'setup-extra')
  extra.append(el('summary','获取桌面客户端'),controls,guide,line,
-   el('p','下载会访问 GitHub 并校验安装包签名。测试期间请使用同版本安装包。'))
- content.append(pairView.offer(),el('strong','使用账号登录'),steps,identifier,copyLogin,
-   el('p','登录标识只用于查找登录页，不包含密码。'),joined,status,extra)
+   el('p','从 GitHub 下载已发布版本并校验签名。试用版可选择本地安装包。'))
+ const login=el('div',null,'join-login')
+ login.append(el('strong','用同一账号加入'),steps,identifier,copyLogin,el('small','登录标识只用于查找登录页，不包含密码。'))
+ const offer=pairView.offer()
+ content.append(login,offer,joined,status,extra)
 }
 network.onClientProgress(pct=>{
  const status=$('#setupStatus')
@@ -187,7 +202,7 @@ async function showSessions(force=false){
  $('#checkSessions').disabled=false
  list.replaceChildren()
  list.hidden=true
- if(result.error||result.login){
+ if(result.error||result.login||!Array.isArray(result.sessions)){
    sessionUntil=0
    current.textContent=result.error||'没有应用内登录会话。在可信电脑上登录时可选择「记住我」。'
    return

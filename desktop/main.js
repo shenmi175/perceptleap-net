@@ -30,6 +30,8 @@ app.commandLine.appendSwitch('class','perceptleap-net')
 app.commandLine.appendSwitch('disable-background-networking')
 app.commandLine.appendSwitch('disable-component-update')
 let win,tray,quitting=false,lastMenu='',changing=false
+const tools=require('./desktop-tools')
+let trayBase
 const themes=['system','light','dark']
 const preferences={theme:'system',externalBrowser:false,keepTray:true,autoRefresh:true,offline:true}
 const prefFile=path.join(app.getPath('userData'),'preferences.json')
@@ -59,6 +61,7 @@ async function uninstall(){
       await run('/usr/bin/pkexec',['/usr/bin/dpkg',keep?'--remove':'--purge','perceptleap-net'])
       try{if(fs.readFileSync(desktop,'utf8')===launcher)fs.unlinkSync(desktop)}catch{}
     }
+    try{tools.startup(app,false)}catch{}
     if(!keep)for(const file of ['pair-primary','pair-next','pair-claim'])pairing.forget(file)
     require("./backup").clear()
     if(authWindow)await authWindow.clear(management.logout).catch(()=>{})
@@ -155,6 +158,7 @@ function updateTray(s){
   const model=menuModel(s,app.getVersion(),installedUpgrade(),trayAction)
   const signature=JSON.stringify(model)
   if(signature===lastMenu)return
+  tray.setImage(tools.badge(trayBase,nativeImage,s))
   tray.setToolTip(model.tooltip)
   tray.setContextMenu(Menu.buildFromTemplate(model.items))
   lastMenu=signature
@@ -183,7 +187,8 @@ function reviewPair(host,match){
   })
 }
 const updates=require('./updates')
-let updateRequest,release,transfer
+let updateRequest,release,transfer,checkController
+const routes={onRoute:route=>{if(!win.isDestroyed())win.webContents.send('update-route',route)}}
 async function installUpdate(){
   if(!app.isPackaged||!release?.available||transfer||updateRequest)return {error:'请先检查更新，或等待当前操作完成。'}
   const selected=release
@@ -194,7 +199,7 @@ async function installUpdate(){
   try{
     file=await updates.download(selected,app.getPath('temp'),controller.signal,pct=>{
       if(!win.isDestroyed())win.webContents.send('update-progress',pct)
-    })
+    },undefined,process.platform,routes)
     clearTimeout(timeout)
     if(controller.signal.aborted)return {cancel:true}
     if(!await confirm('安装 IsletLink | 屿连 v'+selected.latest+'？','已验证发布签名和安装包。请保存工作，更新会退出桌面程序，网络可能暂时断开。请选择原地更新以保留配置。'))return {cancel:true}
@@ -242,23 +247,35 @@ async function handle(op,value){
     const verified=await verifyLogin()
     return management.handle(value,verified?.enrolled===false)
   }
-  if(op==='cancelUpdate'){transfer?.abort();return {ok:true}}
+  if(op==='cancelUpdate'){checkController?.abort();transfer?.abort();return {ok:true}}
   if(op==='installUpdate')return installUpdate()
   if(op==='checkUpdates'){
     if(transfer)return {error:'正在下载更新。'}
     if(!updateRequest){
       release=null
-      updateRequest=updates.check(app.getVersion())
+      checkController=new AbortController()
+      updateRequest=updates.check(app.getVersion(),process.platform,AbortSignal.any([checkController.signal,AbortSignal.timeout(30000)]),routes)
         .then(r=>{release=r;return r})
-        .catch(()=>({error:'无法获取或验证 GitHub 发布信息，请稍后重试。'}))
-        .finally(()=>{updateRequest=null})
+        .catch(e=>({error:checkController.signal.aborted?'已取消检查。':/signature|manifest|Unexpected|Invalid/i.test(e.message)?'更新清单校验失败，已停止更新。':'无法连接 GitHub，请检查网络和代理后重试。'}))
+        .finally(()=>{updateRequest=null;checkController=null})
     }
     return updateRequest
   }
-  if(op==='settings')return {...preferences,windows:process.platform==='win32',version:app.getVersion(),configured,
+  if(op==='exportReport'){
+    const summary=tools.report(await net.status(),app.getVersion(),watchdog.history())
+    const result=await dialog.showSaveDialog(win,{defaultPath:'IsletLink-diagnostics-'+Date.now()+'.json'})
+    if(result.canceled)return {cancel:true}
+    try{await fs.promises.writeFile(result.filePath,JSON.stringify(summary,null,2),{flag:'wx',mode:0o600});return {ok:true}}
+    catch{return {error:'请另选一个可写的新文件。'}}
+  }
+  if(op==='settings')return {...preferences,startup:tools.startupEnabled(app),windows:process.platform==='win32',version:app.getVersion(),configured,
     fingerprint:site.fingerprint,continuePair:configured&&app.commandLine.hasSwitch('continue-pair'),continueLogin:!!site.fingerprint&&app.commandLine.hasSwitch('continue-login'),
     host:site.server?new URL(site.server).hostname:'未配置服务器',issuer:site.server?new URL(site.issuer).hostname:''}
   if(op==='setting'){
+    if(value.key==='startup'&&typeof value.enabled==='boolean'){
+      try{if(app.isPackaged&&tools.startup(app,value.enabled)===value.enabled)return {ok:true}}catch{}
+      return {error:'无法修改系统启动项，请检查系统权限。'}
+    }
     if(!Object.hasOwn(preferences,value.key)||(value.key==='theme'?!themes.includes(value.enabled):typeof value.enabled!=='boolean'))throw Error('Invalid input')
     const next={...preferences,[value.key]:value.enabled}
     fs.writeFileSync(prefFile,JSON.stringify(next),{mode:0o600})
@@ -274,6 +291,7 @@ async function handle(op,value){
     return {ok:true}
   }
   if(op==='uninstall')return transfer?{error:'请先结束更新。'}:uninstall()
+  if(op==='deviceAccess')return require('./devices/access').access(value,net,confirm,shell,copy)
   if(op==='copyLogin'){
     await verifyLogin()
     const {auth}=await net.status()
@@ -312,16 +330,16 @@ async function handle(op,value){
     return {text,hasUser}
   }
   if(op==='downloadClient'){
-    if(!['linux','win32'].includes(value)||transfer)return {error:'请检查平台或等待当前下载结束。'}
+    if(!['linux','win32'].includes(value)||transfer||updateRequest)return {error:'请检查平台或等待当前下载结束。'}
     const controller=transfer=new AbortController()
     const timeout=setTimeout(()=>controller.abort(),300000)
     let file
     try{
-      const release=await updates.check('0.0.0',value,controller.signal)
+      const release=await updates.check('0.0.0',value,AbortSignal.any([controller.signal,AbortSignal.timeout(30000)]),routes)
       if(updates.compare(release.latest,app.getVersion()))return {error:'公开版本较旧，请使用本地同版本安装包。'}
       file=await updates.download(release,app.getPath('temp'),controller.signal,pct=>{
         if(!win.isDestroyed())win.webContents.send('client-progress',pct)
-      },undefined,value)
+      },undefined,value,routes)
       const target=path.join(app.getPath('downloads'),release.file)
       await fs.promises.copyFile(file,target,fs.constants.COPYFILE_EXCL)
       shell.showItemInFolder(target)
@@ -432,6 +450,7 @@ else app.whenReady().then(async()=>{
     authWindow=auth.identity(win)
     pairs=pairing.pairing(win,net,authWindow,verifyLogin,confirm,reviewPair)
     management=require('./devices/client').management(authWindow.partition,authWindow,net,confirm,pairs.send)
+    trayBase=icon
     tray=new Tray(icon.resize({width:24,height:24}))
     updateTray({state:'NoState'})
     tray.on('click',()=>trayAction('open','show'))

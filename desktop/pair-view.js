@@ -75,7 +75,19 @@ const pairView=(()=>{
    if(r.primary)status()
    manager.sync(true)
  }
+ function stages(box,index){
+   const progress=el('ol',null,'pair-stages')
+   progress.setAttribute('aria-label','配对进度')
+   for(const [i,label] of ['已生成','待确认','已批准','已上线'].entries()){
+     const li=el('li',(i<index?'✓ ':'')+label)
+     if(i===index)li.setAttribute('aria-current','step')
+     progress.append(li)
+   }
+   box.querySelector('.pair-stages')?.remove()
+   box.prepend(progress)
+ }
  function offer(){
+   content.querySelector('.join-login')?.removeAttribute('hidden')
    const box=el('div',null,'pair-block')
    const title=el('strong','设备配对')
    const note=el('small','仅授予组网访问，不传递登录会话。')
@@ -98,7 +110,17 @@ const pairView=(()=>{
        settings.textContent=r.login?'登录账号':'重试'
        settings.onclick=()=>{if(r.login){modal.close();manager.authorize()}else box.replaceWith(offer())}
      }else if(r.assigned&&!r.primary)settings.textContent='查看主设备设置'
-     if(!r.primary)note.textContent=r.error||'在主设备上生成配对码，其他电脑可免登录加入。'
+     const login=content.querySelector('.join-login')
+     if(login){
+       const action=login.querySelector('button')
+       action.classList.toggle('primary',!r.primary)
+       if(r.primary){
+         title.textContent='用这台主设备批准加入'
+         note.textContent='生成链接，在新电脑粘贴后回到这里确认。无需在新电脑登录。'
+         if(box.parentElement===content)content.prepend(box)
+       }
+     }
+     if(!r.primary)note.textContent=r.error||(r.assigned?'也可在已有主设备上生成配对码。':'只有需要批准其他电脑加入时，才需设置主设备。')
    })
    box.append(title,note,issue,settings)
    return box
@@ -126,7 +148,7 @@ const pairView=(()=>{
  function approved(box,id){
    stopWatch?.();onClose=null
    const state=el('strong','已批准，等待设备上线')
-   box.replaceChildren(state)
+   box.replaceChildren(state);stages(box,2);state.setAttribute('role','status')
    if(!id){box.append(el('small','暂未获取节点编号，请在设备列表核对。'));return}
    const owner=data.self?.nodeId,site=data.siteId,deadline=Date.now()+60000
    watch(async()=>{
@@ -136,11 +158,12 @@ const pairView=(()=>{
        state.textContent='已批准，上线待确认。请查看设备列表。';return false
      }
      if(data.state==='Running'&&!data.stale&&data.self?.online&&data.peers?.some(n=>n.nodeId===id&&n.online)){
-       state.textContent='已批准，新设备已上线';return false
+       state.textContent='已批准，新设备已上线';stages(box,3);return false
      }
    })
  }
  function host(box,invitation){
+   content.querySelector('.join-login')?.setAttribute('hidden','')
    onClose=()=>call('cancel',{ref:invitation.invite})
    const note=el('small'),actions=el('div',null,'actions')
    const cancel=button('取消配对',async()=>{
@@ -156,7 +179,7 @@ const pairView=(()=>{
      el('div',invitation.code.slice(0,4)+'-'+invitation.code.slice(4),'pair-digits'),note,actions)
    let requested=false,submitting=false,reconcile=null
    const progress=el('small')
-   box.append(progress)
+   box.append(progress);stages(box,0)
    function remaining(){
      const s=Math.max(0,Math.ceil((invitation.until-Date.now())/1000))
      note.textContent='等待新电脑 · '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+' 后失效'
@@ -168,7 +191,7 @@ const pairView=(()=>{
      if(['failed','rejected'].includes(r.state)){
        onClose=null
        box.replaceChildren(el('strong',({approved:'已批准，等待设备上线',failed:'注册失败，请重新生成配对码。',rejected:'请求已拒绝或核对次数已用完。'})[r.state]))
-       return false
+       box.append(offer());return false
      }
      if(r.state==='ended'){onClose=null;box.replaceChildren(el('p','配对已结束，请重新生成。'),offer());return false}
      if(r.state==='waiting'){remaining();return}
@@ -198,7 +221,7 @@ const pairView=(()=>{
          if(op==='approve'){approved(box,result.nodeId);return}
          onClose=null
          stopWatch()
-         box.replaceChildren(el('strong',op==='approve'?'已批准，等待设备上线':'已拒绝请求'))
+         box.replaceChildren(el('strong','已拒绝请求'),offer())
          await refresh()
        }else if(temporary(result)&&result.code!=='locked'){
          note.textContent='提交结果待确认，正在查询服务端…'
@@ -218,7 +241,7 @@ const pairView=(()=>{
      actions.replaceChildren(reject,approve)
      box.replaceChildren(el('strong',r.name+' · '+(r.os==='win32'?'Windows':'Linux')),
        el('small','只批准自己正在操作的电脑。新设备可按当前策略访问同账号的个人设备。'),input,note,progress,actions)
-     input.focus()
+     stages(box,1);input.focus()
    },message=>{
      onClose=null
      box.replaceChildren(el('p',message),offer())

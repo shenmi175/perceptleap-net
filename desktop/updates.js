@@ -32,7 +32,7 @@ function verify(body,current,platform,key=publicKey){
     asset.size>850*1024*1024||!/^[a-f0-9]{64}$/.test(asset.sha256))throw Error('Invalid manifest')
   return {available:compare(current,version),latest:version,file,size:asset.size,sha256:asset.sha256}
 }
-async function check(current,platform=process.platform,signal=AbortSignal.timeout(30000)){
+async function check(current,platform=process.platform,signal=AbortSignal.timeout(30000),routes){
   return withFallback(base+'latest/download/update.json',signal,trusted,async res=>{
     let body=''
     for await(const chunk of res){
@@ -40,7 +40,7 @@ async function check(current,platform=process.platform,signal=AbortSignal.timeou
       if(body.length>16384)throw Error('Manifest too large')
     }
     return verify(body,current,platform)
-  })
+  },routes)
 }
 async function download(release,dir,signal,progress,get,platform=process.platform,routes){
   const {latest,file,size,sha256}=release

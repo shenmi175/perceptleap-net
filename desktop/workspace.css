@@ -1,0 +1,114 @@
+/* Compact desktop workspace. Detail width depends on the window, row density on its pane. */
+.appbar{height:56px}
+#workspace .network-list{padding-top:16px}
+#workspace .heading{margin-bottom:12px;gap:9px}
+#workspace .heading h1{font-size:20px}
+#workspace #card{padding:11px 16px;border-radius:12px}
+#card #system{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#card .computer{padding:8px}
+#deviceStamp{font-variant-numeric:tabular-nums}
+#workspace .toolbar{margin:0 12px 0 0;gap:7px}
+.filters{margin:18px 0 10px;flex-wrap:wrap}
+#workspace .filters select{height:36px;padding-inline:8px}
+#workspace .filters .search{height:36px}
+#list .peer{grid-template-columns:30px minmax(0,1fr) auto 60px minmax(122px,auto) 32px;gap:8px;padding-left:6px}
+#list .peer:has(.rowname[aria-pressed=true]){background:var(--tint)}
+#list .peer:has(.pin[aria-pressed=true]):not(:has(.rowname[aria-pressed=true],:hover)){background:transparent}
+.pin{font-size:20px;color:var(--muted);padding:0;width:30px;height:34px;background:none;border:0}
+.pin[aria-pressed=true]{color:var(--accent)}
+#list .rowname{padding:8px 4px;gap:10px}
+#list .rowname>div:last-child{min-width:0}
+#list .launch{font-size:13px}
+#list .peer .ip{max-width:164px}
+.access-actions,.pair-stages{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.access-actions button{font-size:13px;min-height:34px;padding:6px 9px}
+#info .long-value{display:grid;gap:4px;justify-content:stretch}
+#info .long-value .ip{justify-content:flex-start;text-align:left;word-break:break-all;padding-left:0;max-width:100%}
+#serviceResult.issue{color:var(--warning)}
+#info .detail{padding-block:8px}
+#inspector .device-heading{margin:14px 0}
+#inspector .line:first-child{gap:8px}
+#collapse .narrow{display:none}
+#reach .link{min-height:32px}
+#quick{max-height:calc(100vh - 16px);overflow:auto}
+#content .join-login{display:grid;gap:10px}
+.pair-stages{list-style:none;font-size:12px;color:var(--muted);padding:0;margin:0;justify-content:space-between}
+.pair-stages li{padding:4px 6px;border-bottom:2px solid var(--line)}
+.pair-stages [aria-current]{color:var(--accent);border-color:currentColor;font-weight:650}
+#attention{display:flex;align-items:center;justify-content:space-between;gap:12px;background:color-mix(in srgb,var(--warning) 9%,var(--panel));border-radius:12px;padding:9px 16px;color:var(--warning);overflow-wrap:anywhere}
+#attention button{flex:none}
+#metrics [data-total]{grid-template-columns:auto 1fr auto auto;gap:6px}
+#metrics [data-total]:after{content:attr(data-total);color:var(--muted)}
+#metrics [data-kind=relay] i{color:var(--blue)}
+.overview-grid.idle #plot{height:38px;margin-bottom:0}
+.overview-grid.idle #series{display:none}
+.overview-grid.idle .rates{margin-block:6px}
+.overview-grid.idle #localFacts{display:grid;gap:4px}
+.overview-grid.idle #localFacts div:first-child{display:none}
+.overview-grid.idle .local{justify-content:space-between}
+.overview-grid.idle section{padding-block:12px}
+.overview-inner{gap:12px;padding-top:16px}
+#settings .categories{overflow:auto}
+#settings .settings-body{padding-top:24px}
+#settings .preferences{margin-bottom:18px}
+#settings .preferences>div,#settings .preferences label{padding-block:14px}
+#settings .preferences>div>span,#settings .preferences label>span{overflow-wrap:anywhere;min-width:0}
+#setup #accessMode{grid-template-columns:1fr 1fr}
+#setup #usePair{padding:2px 0}
+.welcome .appbar,.welcome .categories{display:none}
+.welcome #settings{display:block}
+.welcome .settings-body{display:grid;align-items:center;height:100%;padding:22px}
+.welcome #servers{width:min(100%,540px);margin:auto}
+.welcome #serverHeading{font-size:26px;display:flex;align-items:center;gap:12px}
+.welcome #serverHeading:before{content:"";width:42px;height:42px;background:url(icon.png) center/contain}
+.welcome #serverHint{margin:14px 0 24px}
+.welcome #setup .primary{min-width:124px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@container(max-width:705px){
+ #workspace .filters{gap:6px}
+ #workspace .filters .toolbar{margin:0}
+ #workspace .filters .toolbar h3{font-size:14px}
+ #list .peer{grid-template-columns:30px minmax(0,1fr) 52px auto 30px;gap:5px}
+ #list .launch{display:none}
+}
+@container(max-width:585px){
+ #workspace .filters .toolbar{flex-basis:100%}
+ #workspace .filters .toolbar h3{font-size:16px}
+ #workspace .filters .search{min-width:118px}
+ #list .rowname .glyph{display:none}
+ #workspace #deviceStamp{display:none}
+}
+@media(max-width:849px){
+ #collapse .narrow{display:inline}
+ #collapse .wide,#inspector>div:first-child>h3{display:none}
+ #settings{grid-template-columns:172px minmax(0,1fr)}
+ #settings .categories{padding:14px 9px}
+ .appbar .host{display:none}
+ #profile{margin-left:auto}
+ .appbar{gap:10px}
+ .appbar nav{gap:2px}
+}
+@media(max-width:710px){
+ .appbar .brand span,.appbar nav i,#metrics i,#deviceStamp{display:none}
+ #metrics{grid-template-columns:1fr 1fr}
+ #metrics button,#metrics [data-total]{grid-template-columns:1fr auto}
+ #metrics [data-total]{grid-template-columns:1fr auto auto}
+ .overview-grid{grid-template-columns:1fr}
+ #settings{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
+ #settings .categories{flex-direction:row;padding:5px;overflow:auto}
+ .categories h1,.categories i{display:none}
+ .categories button{flex:none;padding:6px}
+ #settings .settings-body{padding:12px}
+ .paths{overflow-x:auto}
+ #branches{min-width:620px}
+ .brand{font-size:0}
+ .appbar{padding-inline:9px}
+}
+@media(max-width:520px){
+ #profile{max-width:54px}
+ .appbar .brand,.appbar #profile i{display:none}
+ #workspace .filters .search{flex-basis:100%}
+ #workspace .filters select{flex:1}
+ #backupPanel .schedule{flex-wrap:wrap}
+ #settings .preferences>div{flex-wrap:wrap}
+}

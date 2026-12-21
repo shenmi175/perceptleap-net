@@ -95,7 +95,7 @@ app.once('browser-window-created',(_,win)=>{
        assert(relaunch)
        relaunch=false
        const failPair=async()=>wc.executeJavaScript(`(async()=>{
-         document.querySelector('#usePair').click()
+         if(document.querySelector('#pairFields').hidden)document.querySelector('#usePair').click()
          const b=document.querySelector('#setup .primary')
          b.click()
          b.click()
@@ -129,7 +129,7 @@ app.once('browser-window-created',(_,win)=>{
        }
        app.relaunch=({args})=>{relaunch=args.includes('--continue-pair')}
        await wc.executeJavaScript(`(async()=>{
-         document.querySelector('#usePair').click()
+         if(document.querySelector('#pairFields').hidden)document.querySelector('#usePair').click()
          const b=document.querySelector('#setup .primary')
          b.click()
          while(!document.querySelector('#pairReview').open)await new Promise(r=>setTimeout(r,10))

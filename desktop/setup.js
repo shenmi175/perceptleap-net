@@ -45,13 +45,27 @@ function setupServers(prefs){
      field('use'+key[0].toUpperCase()+key.slice(1)).setAttribute('aria-pressed',String(mode===key))
      field(key+'Fields').hidden=mode!==key
    }
+   field('useAccount').setAttribute('aria-pressed',String(mode!=='server'))
+   field('usePair').hidden=mode==='server'||prefs.configured
+   field('usePair').textContent=mode==='pair'?'改用账号登录':'使用主设备编号和配对码'
    enable()
    submit.textContent={server:'验证并登录',account:'继续登录',pair:'请求配对'}[mode]
    status.textContent=''
  }
  target.required=true
  target.oninput=enable
- field('usePair').onclick=()=>{select('pair');target.focus()}
+ field('usePair').onclick=()=>{
+   if(mode==='pair'){select('account');account.focus()}
+   else{select('pair');target.focus()}
+ }
+ account.oninput=e=>{
+   const value=account.value.trim()
+   if(/^isletlink:\/\/pair\//i.test(value)||/^\d{9}@[^@]+\./.test(value)&&e.inputType==='insertFromPaste'){
+     target.value=value;account.value='';code.value=''
+     select('pair');target.focus()
+     feedback('已识别配对信息，请核对后发送请求。')
+   }
+ }
  field('useServer').onclick=()=>{select('server');host.focus()}
  field('useAccount').onclick=()=>{select('account');account.focus()}
  select(prefs.configured?'server':'account')
@@ -67,7 +81,8 @@ function setupServers(prefs){
    pin.value=prefs.fingerprint||'开发环境'
    field('pinHelp').hidden=submit.hidden=true
  }else{
-   hint.textContent='屿连 '+prefs.version+' · '+(prefs.issuer?'请用原站点 '+prefs.host+' 的账号验证，原设备身份将保留。':'已有主设备可免登录配对。首台电脑请先配置服务器。')
+   document.body.classList.add('welcome')
+   hint.textContent=(prefs.issuer?'请用原站点 '+prefs.host+' 的账号验证，原设备身份将保留。':'使用账号或主设备配对加入私网。首次部署请选择初始化服务器。')
    if(prefs.issuer){host.value=prefs.host;host.readOnly=true}
  }
  form.onsubmit=async e=>{

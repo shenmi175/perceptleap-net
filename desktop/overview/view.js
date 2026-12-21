@@ -73,6 +73,7 @@ const overview=(()=>{
    msg.textContent=!connected()?'连接网络后显示流量':last?.down==null?'等待下一次采样':
      points.every(p=>!p.down&&!p.up)?'暂无流量':''
    msg.hidden=!msg.textContent
+   $('.overview-grid').classList.toggle('idle',!!msg.textContent)
    inspect(cursor)
  }
  function inspect(pos){
@@ -109,6 +110,7 @@ const overview=(()=>{
    page('home')
    if(n.nodeId!==data.self?.nodeId){
      $('#find').value=''
+     if($('#order').value==='pins')$('#order').value='online'
      $('#filter').value=$('#scope').value='all'
      devices()
    }
@@ -290,6 +292,21 @@ const overview=(()=>{
      const key=b.dataset.kind
      b.querySelector('strong').textContent=connected()?nodes.filter(n=>matches(n,key)).length:'—'
      b.setAttribute('aria-pressed',String(filter.value===key))
+   }
+   const current=metrics.firstElementChild
+   current.dataset.total=connected()?' / '+nodes.length:''
+   current.setAttribute('aria-label',connected()?'在线 '+nodes.filter(n=>n.online).length+' 台，共 '+nodes.length+' 台':'在线状态未知')
+   const problem=reach.problem(),attention=$('#attention')
+   const issue=nodes.find(n=>n.nodeId===problem?.id&&n.ip===problem.ip)
+   const failed=nodes.find(n=>{const t=tests.get(n.nodeId);return t&&(t.error||!t.received)})
+   const target=issue||failed
+   attention.hidden=connected()&&!data.hasWarnings&&!target
+   if(!attention.hidden){
+     const label=target?target.name+(issue?' · TCP '+problem.port+' 未连接，请检查服务与访问规则':' · 私网未响应，请检查对端网络'):$('#state').textContent+' · 查看连接状态与恢复记录'
+     attention.replaceChildren(el('span',label),button(target?'查看设备':'诊断与帮助',()=>{
+       if(target)openNode(target)
+       else{section('support');page('settings')}
+     },'link'))
    }
    chart();local();quality(nodes);topology(nodes)
  }
