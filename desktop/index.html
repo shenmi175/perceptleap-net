@@ -112,6 +112,23 @@
 <div class="setup-actions"><button class="primary" type="submit">继续登录</button>
 <p role="status" aria-live="polite"></p></div>
 </form>
+<div id="backupPanel" hidden>
+<h3>服务器备份</h3>
+<div class="preferences">
+<div><span>屿连 · 仅保存在服务器<small name="summary">包含设备、策略和站点密钥，不含独立身份服务。</small></span><button name="refresh">查看备份</button></div>
+<section name="plan" hidden>
+<label>自动备份<input name="enabled" type="checkbox"></label>
+<div class="schedule">
+<select aria-label="频率" name="period"><option value="12">每 12 小时</option><option value="24">每天</option><option value="168">每周日</option></select>
+<input type="time" aria-label="执行时间 UTC+8" name="time" required>
+<select aria-label="保留份数" name="keep"><option value="3">保留 3 份</option><option value="2">保留 2 份</option></select></div>
+<div name="passwords"><small>首次备份请设置独立的长随机口令，另存到密码管理器。服务器仅保存加密私钥，口令丢失无法恢复。</small>
+<div class="schedule"><input name="pass" type="password" maxlength="256" placeholder="恢复口令 · 至少 16 字符" autocomplete="new-password"><input name="repeat" type="password" maxlength="256" autocomplete="new-password" placeholder="再次输入"></div></div>
+<div class="schedule"><button name="save" class="primary">保存计划</button><button name="manual">立即备份</button></div>
+<div name="points"></div>
+</section>
+<p role="status">仅服务器备份管理员可用。</p>
+</div></div>
 </div>
 <div id="identity" class="category"><h2>账号与帮助</h2>
 <div class="preferences">
@@ -204,6 +221,7 @@
 </dialog>
 <div id="toast" role="status" hidden></div>
 <script src="setup.js"></script>
+<script src="backup-view.js"></script>
 <script src="lifetime.js"></script>
 <script src="render.js"></script>
 <script src="pair-view.js"></script>

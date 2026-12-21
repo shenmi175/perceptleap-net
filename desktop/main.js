@@ -60,6 +60,7 @@ async function uninstall(){
       try{if(fs.readFileSync(desktop,'utf8')===launcher)fs.unlinkSync(desktop)}catch{}
     }
     if(!keep)for(const file of ['pair-primary','pair-next','pair-claim'])pairing.forget(file)
+    require("./backup").clear()
     if(authWindow)await authWindow.clear(management.logout).catch(()=>{})
     app.quit()
     return {ok:true}
@@ -223,6 +224,10 @@ async function handle(op,value){
     review.finish(value.action==='approve')
     return {ok:true}
   }
+  if(op==="backup"&&configured){
+    await verifyLogin()
+    return require("./backup").handle(value,authWindow,confirm,dialog,win)
+  }
   if(op==='pair'&&configured)return pairs.handle(value)
   if(op==='configure'&&!configured)return configureSite(value)
   if(!configured){
@@ -264,6 +269,7 @@ async function handle(op,value){
   if(op==='clearIdentity'){
     if(!await confirm('清除应用内登录会话？','下次访问账号中心时需重新登录。已注册设备的网络连接不受影响。'))return {cancel:true}
     pairs.clear()
+    require("./backup").clear()
     await authWindow.clear(management.logout)
     return {ok:true}
   }
@@ -458,6 +464,7 @@ else app.whenReady().then(async()=>{
     if(event.senderFrame!==win.webContents.mainFrame)return
     try{return await handle(op,value)}
     catch(e){
+      if(op==="backup"&&e.message!=="Untrusted site")return {error:"状态未知，请检查服务器连接与文件权限后刷新。"}
       if(e.message==='Site offline')return {temporary:true,code:'unreachable',error:'暂时无法连接站点，请检查网络。'}
       if(op==='pair'&&e.message!=='Untrusted site')return {code:Object.hasOwn(pairing.errors,e.message)?e.message:'failed',error:pairing.errors[e.message]||pairing.errors.failed}
       if(e.message==='Untrusted site')return {code:'mismatch',error:'无法验证服务器签名或身份域名，已停止登录。请检查网络并联系管理员。'}

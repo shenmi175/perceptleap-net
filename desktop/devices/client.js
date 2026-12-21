@@ -3,6 +3,7 @@ const https=require('node:https')
 const {server,fingerprint}=require('../site')
 const base=server+'/_islet/devices/'
 const messages={
+  unsupported:'服务器未支持自动备份。',backupAdmin:'仅服务器备份管理员可查看。',backupFailed:'备份服务暂不可用或校验失败，请刷新。',
   primary:'仅已验证的主设备可以执行此操作。',owner:'请用本机所属账号重新登录，并确认本机在线。',match:'核对数字不匹配，请查看新设备上的六位数字。',ended:'配对已结束，请重新生成。',
   proof:'设备签名无效，请校准系统时间或重新设置主设备。',reauth:'需要重新登录并验证身份。',replay:'请求已处理，请刷新。',
   stale:'设备信息已变化，请刷新后重试。',duplicate:'该设备名称已被使用。',online:'设备仍在线，请确认服务端已升级并重新操作。',
@@ -20,7 +21,7 @@ async function request(partition,command){
     }},res=>{
       let body=''
       res.setEncoding('utf8')
-      res.on('data',chunk=>{body+=chunk;if(body.length>1048576)res.destroy(Error('Oversize'))})
+      res.on('data',chunk=>{body+=chunk;if(body.length>(command.action==='backup'&&command.op==='export'?24*1048576:1048576))res.destroy(Error('Oversize'))})
       res.on('error',reject)
       res.on('end',()=>{
         if(res.statusCode===401)return resolve({login:true})

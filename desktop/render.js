@@ -515,6 +515,7 @@ async function initialize(){
    }
  }
  setupServers(prefs)
+ setupBackup(prefs)
  if(prefs.configured===false){
    for(const el of document.querySelectorAll('[data-page=home],[data-page=overview],#profile,[data-section=network],[data-section=identity]'))el.hidden=true
    $('#keepTray').closest('label').hidden=true

@@ -200,3 +200,9 @@ button.ip.copied,.copied i{color:var(--success)}
 .expiry details{border-top:1px solid var(--line)}
 .expiry summary{padding:14px 0;cursor:pointer;color:var(--muted)}
 #peerDeadlines>div{display:flex;justify-content:space-between;gap:14px;align-items:center;padding:12px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+#backupPanel .schedule,#backupPanel [name=points]>div{display:flex;gap:10px;flex-wrap:wrap;padding:10px 0;align-items:center}
+#backupPanel [name=points]>div{border-top:1px solid var(--line)}
+#backupPanel [name=points] span{flex:1;min-width:165px}
+#backupPanel .schedule input{appearance:auto;border-radius:8px;width:auto;height:38px;color:var(--ink);background:var(--fill);padding:6px 10px;cursor:text}
+#backupPanel input[type=password]{flex:1;min-width:160px}
+#backupPanel .schedule input:before{display:none}
