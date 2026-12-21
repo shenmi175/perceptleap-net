@@ -102,6 +102,20 @@ function drawExpiry(){
 }
 setInterval(drawExpiry,60000)
 setInterval(()=>{if(view==='settings'&&!document.hidden&&!$('#identity').hidden)pairView.status()},3600000)
+function diagnostics(){
+ const box=$('#events')
+ const entries=data.events||[]
+ box.replaceChildren(...entries.map(({event,at,elapsed})=>{
+   const row=el('li')
+   row.append(el('time',new Date(at).toLocaleTimeString('zh-CN',{hour12:false})),el('span',event))
+   if(elapsed!=null)row.append(el('small','+'+(elapsed/1000).toFixed(1)+' 秒'))
+   return row
+ }))
+ if(!entries.length)box.append(el('li','暂无记录'))
+ const tray=$('#keepTray').checked?'关闭窗口会保留托盘，桌面继续监测网络。':'关闭窗口会退出桌面，停止辅助恢复。'
+ $('#trayBehavior').textContent=tray+' 主动断开后，切网或唤醒不会自动连接。'
+}
+$('#refreshEvents').onclick=refresh
 function draw(){
  const on=data.state==='Running',self=data.self||{},auth=data.auth
  const state=$('#state'),toggle=$('#toggle')
@@ -110,10 +124,12 @@ function draw(){
  $('#dns').checked=!!data.dnsEnabled
  $('#unattended').checked=!!data.unattended
  for(const key of ['dns','unattended'])$('#'+key).disabled=busy||!on
- $('#backgroundStatus').textContent=windows&&!data.unattended?'当前连接依赖 Windows 用户会话。退出桌面可能断开组网。':'系统服务独立运行。主动断开后，重启服务也不会自动连接。'
+ $('#backgroundStatus').textContent=windows?(data.unattended?'已启用无人值守，退出桌面或注销后仍可组网。':'当前连接依赖 Windows 用户会话。退出桌面或注销可能断开组网。'):'Ubuntu 系统服务独立运行，退出桌面或注销后仍可组网。'
+ diagnostics()
  if(on&&data.hasWarnings)state.textContent='已连接 · 检查网络'
+ if(on&&data.stale)state.textContent='等待控制端同步'
  if(on&&self.online===false)state.textContent='等待网络恢复'
- state.className=auth||on&&(!self.online||data.hasWarnings)?'wait':on?'online':''
+ state.className=auth||on&&(!self.online||data.hasWarnings||data.stale)?'wait':on?'online':''
  $('#device').textContent=manager.merge(self).name||'本机'
  $('#accountName').textContent=data.account||'尚未绑定账号'
  $('#profile span').textContent=data.account||'账号'
@@ -356,6 +372,12 @@ function details(n,passive=false){
    for(const [label,values] of [['系统返回',result.actual],['未返回',result.missing],['非预期',result.unexpected],['与本地网段重叠，请核对路由',result.overlap]]){
      if(values?.length)box.append(el('p',label+'　'+values.join('、')))
    }
+   const label={ok:'匹配',missing:'缺记录',unknown:'查询失败',conflict:'不匹配'}
+   for(const c of result.checks||[]){
+     box.append(el('p','IPv'+c.family+' · 系统'+label[c.system]+' · 引擎'+label[c.engine]))
+     if(c.system==='missing'&&c.engine==='ok')box.append(el('p','请检查系统 DNS 分流、缓存或其他 VPN。'))
+     if(c.engine==='missing')box.append(el('p','请核对组网记录与引擎配置。可先使用设备 IP。'))
+   }
  })
  info.append(test,box)
 }
@@ -489,6 +511,7 @@ async function initialize(){
      if(r.error){input.checked=!input.checked;notify(r.error)}
      else if(key==='autoRefresh'&&input.checked&&prefs.configured)refresh()
      else if(key==='offline')$('#filter').value=input.checked?'all':'online'
+     else if(key==='keepTray')diagnostics()
    }
  }
  setupServers(prefs)
@@ -511,7 +534,7 @@ async function initialize(){
  }
  network.onNetworkChange(()=>{if($('#autoRefresh').checked&&!document.hidden)refresh()})
  network.onResume(recover)
- window.addEventListener('online',recover)
+ window.addEventListener('online',()=>{network.call('linkRestored');recover()})
  window.addEventListener('offline',refresh)
  window.addEventListener('focus',recover)
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)recover()})

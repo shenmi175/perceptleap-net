@@ -8,7 +8,9 @@ async function verifyLogin(){
   try{
     const result=await discovery.discover(site.server,site.fingerprint)
     if(result.issuer===site.issuer)return result
-  }catch{}
+  }catch(e){
+    if(e.name==='TimeoutError'||e.cause?.code||e.message==='service')throw Error('Site offline')
+  }
   throw Error('Untrusted site')
 }
 const pairing=require('./pairing')
@@ -227,6 +229,7 @@ async function handle(op,value){
     if(!['settings','setting','uninstall','checkUpdates','installUpdate','cancelUpdate'].includes(op))
       return {error:'请先选择设备配对、账号登录或服务器配置。'}
   }
+  if(op==='linkRestored'){watchdog.wake('系统网络恢复');return {ok:true}}
   if(op==='closeIdentity'){authWindow.close();return {ok:true}}
   if(op==='identitySessions')return require('./sessions').manage(authWindow.partition,undefined,confirm)
   if(op==='revokeSession'&&typeof value==='string')return require('./sessions').manage(authWindow.partition,value,confirm)
@@ -272,9 +275,13 @@ async function handle(op,value){
     copy(auth,true)
     return {ok:true}
   }
-  if(op==='testService')return net.service(value)
-  if(op==='testConnection')return net.probe(value)
-  if(op==='diagnoseDNS')return net.checkDNS(value)
+  if(['testService','testConnection','diagnoseDNS'].includes(op)){
+    const result=await (op==='testService'?net.service(value):op==='testConnection'?net.probe(value):net.checkDNS(value))
+    if(op==='testService')watchdog.record(result.code==='connected'?'TCP 连接成功':'TCP 未建立连接')
+    if(op==='testConnection')watchdog.record(result.error?'探测未完成':result.received?'收到私网应答':'私网探测无应答')
+    if(op==='diagnoseDNS')watchdog.record(result.code==='ok'?'系统 DNS 匹配':result.code==='partial'?'DNS 只返回部分地址':'DNS 需检查')
+    return result
+  }
   if(op==='dns'||op==='unattended'){
     const result=await change(op,value)
     return result||{ok:true}
@@ -284,7 +291,7 @@ async function handle(op,value){
     if(s.state==='Running')authWindow.complete()
     updateTray(s)
     watchdog.observe(s).catch(()=>{})
-    return {...s,auth:!!s.auth}
+    return {...s,auth:!!s.auth,events:watchdog.history()}
   }
   if(op==='loginHint'||op==='copyLoginHint'){
     const host=new URL(site.server).hostname
@@ -425,6 +432,8 @@ else app.whenReady().then(async()=>{
     app.on('second-instance',()=>trayAction('open','show'))
     win.on('close',e=>{if(!quitting&&app.isPackaged&&preferences.keepTray){e.preventDefault();win.hide()}})
     watchdog=require('./recovery').recovery(net,{
+      interfaces:()=>Object.values(require('node:os').networkInterfaces()).flat()
+        .filter(n=>n&&!n.internal).map(n=>n.address).sort().join(','),
       available:()=>!changing&&!transfer&&require('electron').net.isOnline(),
       changed:s=>{
         if(win.isDestroyed())return
@@ -434,14 +443,14 @@ else app.whenReady().then(async()=>{
     })
     watchdog.start()
     app.once('will-quit',watchdog.stop)
-    function wake(){
-      watchdog.wake()
+    function wake(reason){
+      watchdog.wake(reason)
       if(!win.isDestroyed())win.webContents.send('network-resume')
     }
-    powerMonitor.on('resume',wake)
-    powerMonitor.on('unlock-screen',wake)
-    win.on('show',wake)
-    win.on('restore',wake)
+    powerMonitor.on('resume',()=>wake('系统唤醒'))
+    powerMonitor.on('unlock-screen',()=>wake('桌面解锁'))
+    win.on('show',()=>wake())
+    win.on('restore',()=>wake())
   }else app.on('second-instance',()=>{win.show();win.focus()})
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
   win.webContents.on('will-navigate',e=>e.preventDefault())
@@ -449,8 +458,9 @@ else app.whenReady().then(async()=>{
     if(event.senderFrame!==win.webContents.mainFrame)return
     try{return await handle(op,value)}
     catch(e){
-      if(op==='pair'&&e.message!=='Untrusted site')return {error:pairing.errors[e.message]||pairing.errors.failed}
-      if(e.message==='Untrusted site')return {error:'无法验证服务器签名或身份域名，已停止登录。请检查网络并联系管理员。'}
+      if(e.message==='Site offline')return {temporary:true,code:'unreachable',error:'暂时无法连接站点，请检查网络。'}
+      if(op==='pair'&&e.message!=='Untrusted site')return {code:Object.hasOwn(pairing.errors,e.message)?e.message:'failed',error:pairing.errors[e.message]||pairing.errors.failed}
+      if(e.message==='Untrusted site')return {code:'mismatch',error:'无法验证服务器签名或身份域名，已停止登录。请检查网络并联系管理员。'}
       if(e.message==='Stop not confirmed')return {error:'网络引擎尚未确认断开，请刷新检查。'}
       if(e.message==='Invalid input')return {error:'内容格式不正确，请检查后重试。'}
       if(op==='unattended'||op==='dns')return {error:'设置未生效，请确认已连接并有权修改本机的网络设置。'}

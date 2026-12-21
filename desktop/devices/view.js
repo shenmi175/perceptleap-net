@@ -1,18 +1,18 @@
 // Merge network visibility with independently authorized personal records by node ID.
 const manager=(()=>{
  const hint=$('#manageHint')
- const call=command=>network.call('devices',command).catch(()=>({error:'设备服务暂不可用。'}))
+ const call=command=>network.call('devices',command).catch(()=>({temporary:true,error:'设备服务暂不可用。'}))
  let records=new Map(),scope='',generation=0,saving=false,writable=false,login=false,loading=false
  const identity=()=>['Running','Stopped'].includes(data.state)&&data.self?.nodeId?
    JSON.stringify([data.siteId,data.self.nodeId,data.state]):''
  // Drafts remain in memory for this site's local node and account only.
  const drafts=new Map()
- let owner='',loaded=0
+ let owner='',loaded=0,checked=0,cached=false
  function pending(n){return !!n&&!n.role&&writable&&records.has(n.nodeId)&&drafts.has(n.nodeId)}
  function clear(){
    drafts.clear()
    $('#info .device-form')?.remove()
-   generation++;loaded=0;records.clear();hint.replaceChildren()
+   generation++;loaded=checked=0;cached=false;records.clear();hint.replaceChildren()
    writable=false;login=false;loading=false;scope=''
  }
  function sync(force=false){
@@ -24,13 +24,13 @@ const manager=(()=>{
      scope=key;owner=next
      if(key)load()
    }
-   else if(key&&!loading&&(force||(!login&&Date.now()-loaded>=20000)))load()
+   else if(key&&!loading&&(force||(!login&&Date.now()-checked>=20000)))load()
  }
  function merge(n){
    const r=!n.role&&records.get(n.nodeId)
    if(!r)return n
    // Inventory records can remain after a peer disappears from the live map.
-   const stale=data.stale||Date.now()-loaded>30000||(r.online&&data.state==='Running')
+   const stale=cached||data.stale||Date.now()-loaded>30000||(r.online&&data.state==='Running')
    const online=n.remote?(stale?null:!!r.online):n.online
    return {...n,name:r.name,note:r.note,created:r.created,revision:r.revision,
      expiry:n.expiry||(Date.parse(r.expiry)>0?Date.parse(r.expiry):0),online,seen:n.seen||(Date.parse(r.seen)>0?Date.parse(r.seen):0)}
@@ -55,9 +55,18 @@ const manager=(()=>{
    describe()
    const r=await call({action:'list'})
    if(attempt!==generation||scope!==identity())return
-   loaded=Date.now()
+   checked=Date.now()
    loading=false
    hint.replaceChildren()
+   cached=!!(r.temporary&&loaded&&records.size)
+   if(cached){
+     writable=false
+     hint.append(el('span','设备管理暂时离线 · 显示 '+new Date(loaded).toLocaleTimeString()+' 的只读记录，草稿已保留。'),button('重试',()=>sync(true),'link'))
+     draw()
+     return
+   }
+   if(!r.devices||!r.writable)drafts.clear()
+   loaded=r.devices?checked:0
    records=new Map((r.devices||[]).map(n=>[n.id,n]))
    if(r.devices)for(const id of drafts.keys())if(!records.has(id))drafts.delete(id)
    writable=!!r.writable
@@ -68,7 +77,7 @@ const manager=(()=>{
  }
  function describe(){
    $('#sessionState').textContent=!scope?'本机接入网络后可管理设备':!loaded&&loading?'正在获取设备权限…':
-     login?'登录后可管理个人设备':hint.textContent?'暂时无法核对权限':writable?'已登录，可管理个人设备':'当前仅可查看'
+     cached?'同步中断，暂时只读':login?'登录后可管理个人设备':hint.textContent?'暂时无法核对权限':writable?'已登录，可管理个人设备':'当前仅可查看'
    $('#signIn').hidden=!scope||!login
  }
  function options(n){
@@ -86,7 +95,10 @@ const manager=(()=>{
      else if(login)info.append(button('登录屿连以管理设备',authorize,'link'))
      return
    }
-   if(!writable)return
+   if(!writable){
+     if(cached&&drafts.has(n.nodeId))info.append(el('small','未保存草稿已保留，权限恢复后可继续编辑。','draft-mark'))
+     return
+   }
    const choices=options(n)
    const group=el('div',null,'device-actions')
    for(const [name,fn] of choices.slice(0,2))group.append(button(name,fn,'link'))
@@ -137,7 +149,7 @@ const manager=(()=>{
    if(focus){input.focus();input.select()}
  }
  async function save(n,action,value){
-   if(saving)return
+   if(saving||!writable||cached||!records.has(n.id))return
    const atOwner=owner,submitted=drafts.get(n.id),form=$('#info .device-form')
    saving=true
    const controls=[...document.querySelectorAll('#content button:not(:disabled),#info button:not(:disabled)')]
@@ -162,5 +174,5 @@ const manager=(()=>{
    const r=await call({action:'authorize'})
    if(r.error)notify(r.error)
  }
- return {sync,clear,pending,describe,authorize,options,list,merge,current,actions,status:()=>[writable,login,loading&&!loaded,!!hint.textContent]}
+ return {sync,clear,pending,describe,authorize,options,list,merge,current,actions,status:()=>[writable,login,cached,loading&&!loaded,!!hint.textContent]}
 })()

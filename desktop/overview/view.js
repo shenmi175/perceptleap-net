@@ -241,7 +241,7 @@ const overview=(()=>{
    $('#prevPath').disabled=!pageIndex
    $('#nextPath').disabled=pageIndex+1>=pages
    if(!rows.length){
-     box.append(el('p',!connected()?'连接后查看设备路径':nodes.length?'没有符合筛选条件的设备':'暂无可见对端','no-path'))
+     box.append(el('p',data.stale?'等待引擎同步，暂不判断对端离线':!connected()?'连接后查看设备路径':nodes.length?'没有符合筛选条件的设备':'暂无可见对端','no-path'))
      return
    }
    const origin=el('div',null,'origin')

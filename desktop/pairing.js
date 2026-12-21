@@ -14,7 +14,7 @@ const errors={primary:'本机授权已被撤销或转移，请核对主设备。
   dns:'找不到组网域名，请检查 DNS 和网络连接。',timeout:'连接组网服务器超时，请检查网络或代理设置。',unreachable:'无法连接组网服务器，请检查 HTTPS 连接和代理设置。',
   mismatch:'站点签名或指纹不匹配，已停止配对。',proof:'配对签名验证失败，请同步系统时间后重新生成配对码。',
   pairFormat:'请粘贴完整配对链接，或输入 9 位编号@组网域名 和 8 位配对码。',secure:'请解锁系统密钥环后重试。',site:'站点不匹配，请核对组网域名。',
-  offline:'请先连接本机并确认设备在线。',locked:'请在已解锁的主设备上确认。',busy:'正在验证身份，请稍候。',failed:'配对服务暂时不可用，请刷新重试。'}
+  offline:'请先连接本机并确认设备在线。',locked:'请解锁主设备并将屿连窗口切回前台，再次确认。',busy:'正在验证身份，请稍候。',failed:'配对服务暂时不可用，请刷新重试。'}
 function save(name,value){
  if(!safeStorage.isEncryptionAvailable()||(process.platform==='linux'&&safeStorage.getSelectedStorageBackend?.()==='basic_text'))throw Error('secure')
  const tmp=store(name)+'.'+randomBytes(8).toString('hex')
@@ -106,7 +106,7 @@ function pairing(win,net,auth,verifyLogin,confirm,reviewPair){
      if(!await reviewPair(null,match))return {cancel:true}
      unlocked()
    }
-   const command={action:op,proof:proof(key,site.server,{scope:'pair-v1',op,id,ref,match})}
+   const command={action:op,proof:proof(key,site.server,{scope:'pair-v1',op,id,ref,match,invite:op==='pending'?input.invite:undefined})}
    let result
    try{
      result=op==='unsetPrimary'?await call(command):await post(site.server,command,'primary')

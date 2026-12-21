@@ -29,8 +29,19 @@ const assert=require('node:assert/strict')
        if(op==='pair'){
          if(c.op==='setPrimary')globalThis.primary=true
          if(c.op==='issue')return {ok:true,invite:'session',target:'123456789@net.test',code:'ABCD6789',until:Date.now()+300000}
+         if(c.op==='attach')return {ok:true,match:'112233',until:Date.now()+30000}
+         if(c.op==='withdraw')globalThis.withdrawn=true
+         if(c.op==='poll'){
+           if(!globalThis.retried){globalThis.retried=true;return {code:'timeout',error:'暂时超时'}}
+           return {ok:true,state:'approved'}
+         }
+         if(c.op==='pending'&&globalThis.approved)return {ok:true,state:'approved',nodeId:'2'}
          if(c.op==='pending')return {ok:true,state:'requested',ref:'guest',name:'Laptop',os:'win32'}
-         if(c.op==='approve')globalThis.approved=c.match==='012345'&&c.ref==='guest'
+         if(c.op==='approve'){
+           globalThis.approved=c.match==='012345'&&c.ref==='guest'
+           globalThis.attempts=(globalThis.attempts||0)+1
+           return {error:'超时',code:'timeout'}
+         }
          if(c.op==='cancel')globalThis.cancelled=c.ref==='session'
          return {ok:true,primary:!!globalThis.primary,number:'123456789'}
        }
@@ -72,7 +83,14 @@ const assert=require('node:assert/strict')
    await p.getByLabel('核对数字').fill('012345')
    await approve.click()
    await p.waitForSelector('text=已批准，等待设备上线')
-   assert(await app.evaluate(()=>globalThis.approved))
+   await p.waitForSelector('text=已批准，新设备已上线')
+   assert.equal(await app.evaluate(()=>globalThis.attempts),1)
+   await p.click('#close')
+   await p.waitForTimeout(200)
+   await p.evaluate(()=>pairView.attach())
+   await p.waitForSelector('text=重新查询')
+   await p.waitForFunction(()=>!document.querySelector('dialog').open)
+   assert(await app.evaluate(()=>globalThis.retried&&!globalThis.withdrawn))
    console.log('Primary selection, cancellation and approval UI OK')
  }finally{await app.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})

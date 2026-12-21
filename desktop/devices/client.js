@@ -27,7 +27,7 @@ async function request(partition,command){
         let result
         try{result=JSON.parse(body)}catch{}
         if(res.statusCode===200&&(result?.ok||Array.isArray(result?.devices)))return resolve(result)
-        resolve({error:messages[result?.error]||'设备管理服务暂不可用，请稍后刷新。'})
+        resolve({temporary:res.statusCode>=500||res.statusCode===429,error:messages[result?.error]||'设备管理服务暂不可用，请稍后刷新。'})
       })
     })
     req.on('error',reject)
@@ -76,7 +76,7 @@ function management(partition,identity,net,confirm,send=request){
       }
       if(response.ok)net.invalidate()
       return response
-    }catch{return {error:'无法完成设备操作，请检查连接并刷新状态。'}}
+    }catch{return {temporary:true,error:'无法完成设备操作，请检查连接并刷新状态。'}}
     finally{if(write)writing=false}
   }
   return {handle,logout:()=>send(partition,{action:'logout'}).catch(()=>{})}

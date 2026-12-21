@@ -3,7 +3,7 @@ const separator=()=>({type:'separator'})
 const label=value=>String(value).replace(/[\r\n\t]/g,' ').replaceAll('&','&&')
 function menuModel(s,version,installed,run){
   const on=s.state==='Running'
-  const status=on?(s.self?.online===false?'等待网络恢复':s.hasWarnings?'连接异常':'已连接'):
+  const status=on?(s.self?.online===false?'等待网络恢复':s.stale?'等待控制端同步':s.hasWarnings?'连接异常':'已连接'):
     s.auth?'等待确认':({Stopped:'已断开',NeedsLogin:'未登录',Starting:'正在连接',NoState:'正在启动',Foreign:'其他网络',NeedsMachineAuth:'等待批准'})[s.state]||'服务不可用'
   const item=(label,action,value)=>({label,click:()=>run(action,value)})
   const open=(text,page)=>item(text,'open',page)

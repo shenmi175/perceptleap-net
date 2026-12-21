@@ -45,6 +45,10 @@ section{border:1px solid var(--line);background:var(--panel);border-radius:16px}
 .computer :is(i,svg){width:27px;height:27px}
 #system,p,.empty,select,.titles{color:var(--muted);font-size:13px}
 .status{margin-left:auto;gap:14px;flex-shrink:0}
+#events{padding:0;margin:0 0 12px;list-style:none;max-height:216px;overflow:auto;font-size:13px}
+#events li{display:flex;gap:12px;padding:9px 0;border-top:1px solid var(--line)}
+#events time,#events small{color:var(--muted);font-variant-numeric:tabular-nums;margin:0}
+#events small{margin-left:auto}
 #state,.badge{display:inline-flex;align-items:center;gap:7px;color:var(--muted);font-size:13px}
 #state:before,.badge:before{content:"";width:7px;height:7px;background:currentColor;border-radius:50%}
 .online{color:var(--success)!important}

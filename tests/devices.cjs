@@ -27,6 +27,7 @@ const assert=require('node:assert/strict')
        if(op!=='devices')throw Error(op)
        if(c.action==='authorize'){authorized=true;e.sender.send('identity-closed');return {ok:true}}
        if(!authorized)return {login:true}
+       if(c.action==='list'&&globalThis.unavailable)return {temporary:true,error:'timeout'}
        if(c.action==='list'){globalThis.lists=(globalThis.lists||0)+1;return {devices:nodes,writable:true}}
        const n=nodes.find(n=>n.id===c.id)
        if(c.action==='note')n.note=c.value
@@ -78,6 +79,15 @@ const assert=require('node:assert/strict')
    assert(await p.locator('.danger-zone .danger').isEnabled())
    await p.locator('#info').getByText('编辑备注',{exact:true}).click()
    await p.fill('.device-form input','尚未保存')
+   await app.evaluate(()=>{globalThis.unavailable=true})
+   await p.evaluate(()=>manager.sync(true))
+   await p.waitForSelector('#manageHint span:text("只读记录")')
+   assert.equal(await p.locator('.device-form').count(),0)
+   await p.waitForSelector('#info .draft-mark:text("草稿已保留")')
+   await app.evaluate(()=>{globalThis.unavailable=false})
+   await p.click('#manageHint button')
+   await p.waitForSelector('.device-form input')
+   assert.equal(await p.inputValue('.device-form input'),'尚未保存')
    await p.fill('#find','NAS')
    assert(await p.locator('#inspector').isHidden())
    assert.equal(await p.locator('.device-form').count(),0)

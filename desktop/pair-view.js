@@ -1,7 +1,8 @@
 const pairView=(()=>{
- const call=(op,fields={})=>network.call('pair',{op,...fields}).catch(()=>({error:'暂时无法连接配对服务。'}))
+ const call=(op,fields={})=>network.call('pair',{op,...fields}).catch(()=>({code:'unreachable',error:'暂时无法连接配对服务。'}))
  const primary=$('#setPrimary'),hint=$('#primaryState')
  let current=false,changing=false,stopWatch,onClose,recovery,serial=0
+ const temporary=r=>['dns','timeout','unreachable','failed','offline','locked','limit','busy'].includes(r.code)
  function watch(fn){
    stopWatch?.()
    let stopped=false,timer
@@ -9,7 +10,7 @@ const pairView=(()=>{
    async function tick(){
      if(stopped||!modal.open)return
      const result=await fn()
-     if(!stopped&&result!==false)timer=setTimeout(tick,2500)
+     if(!stopped&&result!==false)timer=setTimeout(tick,Number.isFinite(result)?result:2500)
    }
    timer=setTimeout(tick,1000)
  }
@@ -102,6 +103,43 @@ const pairView=(()=>{
    box.append(title,note,issue,settings)
    return box
  }
+ function poll(op,until,progress,receive,finish,fields={}){
+   let failures=0,last=Date.now()
+   const end=Number.isFinite(until)?until:last+300000
+   watch(async()=>{
+     if(!progress.isConnected)return false
+     if(Date.now()>=end){finish('配对已过期，请重新生成配对码。');return false}
+     const r=await call(op,fields)
+     if(!progress.isConnected||!modal.open)return false
+     const stamp=()=>new Date(last).toTimeString().slice(0,8)
+     if(!r.ok){
+       if(!temporary(r)){finish(r.error||'配对已结束。');return false}
+       const delay=Math.min(10000,1000*2**Math.min(++failures,4),Math.max(0,end-Date.now()))
+       progress.textContent=r.error+' '+Math.ceil(delay/1000)+' 秒后重新查询 · 上次同步 '+stamp()
+       return delay
+     }
+     failures=0;last=Date.now()
+     progress.textContent='上次同步 '+stamp()+' · 剩余 '+Math.max(0,Math.ceil((end-last)/1000))+' 秒'
+     return receive(r)
+   })
+ }
+ function approved(box,id){
+   stopWatch?.();onClose=null
+   const state=el('strong','已批准，等待设备上线')
+   box.replaceChildren(state)
+   if(!id){box.append(el('small','暂未获取节点编号，请在设备列表核对。'));return}
+   const owner=data.self?.nodeId,site=data.siteId,deadline=Date.now()+60000
+   watch(async()=>{
+     await refresh()
+     if(!state.isConnected)return false
+     if(site!==data.siteId||owner!==data.self?.nodeId||Date.now()>deadline){
+       state.textContent='已批准，上线待确认。请查看设备列表。';return false
+     }
+     if(data.state==='Running'&&!data.stale&&data.self?.online&&data.peers?.some(n=>n.nodeId===id&&n.online)){
+       state.textContent='已批准，新设备已上线';return false
+     }
+   })
+ }
  function host(box,invitation){
    onClose=()=>call('cancel',{ref:invitation.invite})
    const note=el('small'),actions=el('div',null,'actions')
@@ -116,23 +154,25 @@ const pairView=(()=>{
    actions.append(copy,cancel)
    box.replaceChildren(el('strong','主设备编号'),el('code',invitation.target),
      el('div',invitation.code.slice(0,4)+'-'+invitation.code.slice(4),'pair-digits'),note,actions)
-   let requested=false
+   let requested=false,submitting=false,reconcile=null
+   const progress=el('small')
+   box.append(progress)
    function remaining(){
      const s=Math.max(0,Math.ceil((invitation.until-Date.now())/1000))
      note.textContent='等待新电脑 · '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+' 后失效'
    }
    remaining()
-   watch(async()=>{
-     const r=await call('pending')
-     if(!box.isConnected||!modal.open)return false
-     if(!r.ok){note.textContent=r.error||'请求状态暂不可用，正在重试…';return}
-     if(['approved','failed','rejected'].includes(r.state)){
+   poll('pending',invitation.until,progress,r=>{
+     if(submitting)return
+     if(r.state==='approved'){approved(box,r.nodeId);return false}
+     if(['failed','rejected'].includes(r.state)){
        onClose=null
        box.replaceChildren(el('strong',({approved:'已批准，等待设备上线',failed:'注册失败，请重新生成配对码。',rejected:'请求已拒绝或核对次数已用完。'})[r.state]))
        return false
      }
      if(r.state==='ended'){onClose=null;box.replaceChildren(el('p','配对已结束，请重新生成。'),offer());return false}
      if(r.state==='waiting'){remaining();return}
+     if(r.state==='requested'&&reconcile){reconcile();reconcile=null}
      if(r.state!=='requested'||requested)return
      requested=true
      const input=el('input')
@@ -146,16 +186,26 @@ const pairView=(()=>{
        note.textContent=''
      }
      async function decide(op){
-       if(reject.disabled)return
+       if(reject.disabled||submitting)return
+       submitting=true
        input.disabled=approve.disabled=reject.disabled=true
        note.textContent=op==='approve'?'正在核对授权并提交请求…':'正在拒绝请求…'
        approve.textContent=op==='approve'?'正在批准…':'允许加入'
        const result=await call(op,{ref:r.ref,match:input.value})
+       submitting=false
+       if(!input.isConnected)return
        if(result.ok){
+         if(op==='approve'){approved(box,result.nodeId);return}
          onClose=null
          stopWatch()
          box.replaceChildren(el('strong',op==='approve'?'已批准，等待设备上线':'已拒绝请求'))
          await refresh()
+       }else if(temporary(result)&&result.code!=='locked'){
+         note.textContent='提交结果待确认，正在查询服务端…'
+         reconcile=()=>{
+           input.disabled=reject.disabled=false;approve.disabled=!/^\d{6}$/.test(input.value)
+           approve.textContent='允许加入';note.textContent='请求仍待处理，请再次核对后确认。'
+         }
        }else{
          input.disabled=reject.disabled=false
          approve.textContent='允许加入'
@@ -167,9 +217,12 @@ const pairView=(()=>{
      note.setAttribute('role','status')
      actions.replaceChildren(reject,approve)
      box.replaceChildren(el('strong',r.name+' · '+(r.os==='win32'?'Windows':'Linux')),
-       el('small','只批准自己正在操作的电脑。新设备可按当前策略访问同账号的个人设备。'),input,note,actions)
+       el('small','只批准自己正在操作的电脑。新设备可按当前策略访问同账号的个人设备。'),input,note,progress,actions)
      input.focus()
-   })
+   },message=>{
+     onClose=null
+     box.replaceChildren(el('p',message),offer())
+   },{invite:invitation.invite})
  }
  function retry(){
    panel('设备配对')
@@ -205,16 +258,19 @@ const pairView=(()=>{
      modal.close()
    })
    content.replaceChildren(el('p','请在主设备上输入下方数字并批准。不要将数字发给他人。'),el('div',r.match,'pair-digits'),cancel)
-   watch(async()=>{
-     const next=await call('poll')
-     if(!modal.open)return false
+   const progress=el('small')
+   content.append(progress)
+   function finish(message){
+     onClose=null
+     content.replaceChildren(el('p',message),button('重新配对',retry))
+   }
+   poll('poll',r.until,progress,async next=>{
      if(next.state==='approved'){onClose=null;modal.close();notify('配对成功，正在连接网络。');await refresh();return false}
      if(!next.ok||['failed','rejected'].includes(next.state)){
-       onClose?.();onClose=null
-       content.replaceChildren(el('p',next.error||(next.state==='rejected'?'主设备已拒绝':'注册失败，请重新配对。')),button('重新配对',retry))
+       finish(next.state==='rejected'?'主设备已拒绝':'注册失败，请重新配对。')
        return false
      }
-   })
+   },finish)
  }
  return {offer,retry,attach,status,invalidate}
 })()

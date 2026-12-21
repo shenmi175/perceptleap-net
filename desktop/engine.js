@@ -65,10 +65,10 @@ function engine(socket,execute=exec){
     const snapshot=await status()
     const target=network.resolveDevice(snapshot,ref)
     if(!target)return {code:'unavailable'}
-    const result=await network.diagnose(snapshot,ref)
+    const result=await network.compareDNS(snapshot,ref,await network.diagnose(snapshot,ref))
     const after=await status()
     const device=network.resolveDevice(after,ref)
-    if(!device || JSON.stringify(device.addresses)!==JSON.stringify(target.addresses)
+    if(!device || after.self?.nodeId!==snapshot.self?.nodeId || after.stale || JSON.stringify(device.addresses)!==JSON.stringify(target.addresses)
       || device.dns!==target.dns || after.dnsEnabled!==snapshot.dnsEnabled
       || after.suffix!==snapshot.suffix || after.magicDNS!==snapshot.magicDNS)return {code:'unavailable'}
     return result

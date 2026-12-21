@@ -94,6 +94,28 @@ function overlaps(snapshot,target,interfaces){
   }
   return [...results]
 }
+// Only query the tunnel's local DNS handler for a verified node name.
+async function compareDNS(snapshot,ref,result,resolver){
+  if(!['ok','partial','unresolved','timeout','conflict'].includes(result.code)||snapshot.stale||!snapshot.self?.online)return result
+  const n=resolveDevice(snapshot,ref)
+  if(!n?.dns||!snapshot.magicDNS||!snapshot.dnsEnabled||!snapshot.suffix||!n.dns.endsWith('.'+snapshot.suffix))return result
+  if(!resolver){
+    resolver=new (require('node:dns').promises.Resolver)({timeout:1800,tries:1})
+    resolver.setServers(['100.100.100.100'])
+  }
+  const families=[4,6].filter(f=>n.addresses.some(a=>isIP(a)===f))
+  const checks=await Promise.all(families.map(async family=>{
+    const expected=n.addresses.filter(a=>isIP(a)===family)
+    const known=values=>values.some(a=>isIP(a)===family&&!expected.includes(a))?'conflict':
+      expected.every(a=>values.includes(a))?'ok':'missing'
+    const system=known(result.actual||[])
+    let engine
+    try{engine=known((await resolver['resolve'+family](n.dns+'.')).map(normalize))}
+    catch(e){engine=['ENOTFOUND','ENODATA'].includes(e.code)?'missing':'unknown'}
+    return {family,system,engine}
+  }))
+  return {...result,checks}
+}
 async function diagnose(snapshot,ref,{query=lookup,interfaces=networkInterfaces(),timeout=4000}={}){
   const n=resolveDevice(snapshot,ref)
   if(!n)return {code:'unavailable'}
@@ -138,4 +160,4 @@ function reader(read){
   }
   return {status,invalidate(){generation++;pending=null}}
 }
-module.exports={project,listDevices,resolveDevice,diagnose,reader}
+module.exports={project,listDevices,resolveDevice,diagnose,compareDNS,reader}

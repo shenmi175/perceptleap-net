@@ -113,3 +113,16 @@ test('stopped engine retains local ID for management without exposing peer data'
  assert.deepEqual(s.peers,[])
  assert.deepEqual(s.shared,[])
 })
+test('compare system and MagicDNS by assigned family without querying absent AAAA',async()=>{
+ const {compareDNS}=require('../desktop/network')
+ let count=0
+ const resolver={resolve4:async name=>{assert.equal(name,'host.mesh.test.');count++;return [ip]},resolve6:async()=>[ipv6]}
+ const r=await compareDNS(snapshot,ref,{code:'partial',actual:[ip]},resolver)
+ assert.deepEqual(r.checks,[{family:4,system:'ok',engine:'ok'},{family:6,system:'missing',engine:'ok'}])
+ resolver.resolve6=async()=>{throw Object.assign(Error(),{code:'ENODATA'})}
+ assert.equal((await compareDNS(snapshot,ref,{code:'partial',actual:[ip]},resolver)).checks[1].engine,'missing')
+ const single=project({...raw,Self:{...node,TailscaleIPs:[ip]}},prefs)
+ assert.equal((await compareDNS(single,ref,{code:'ok',actual:[ip]},resolver)).checks.length,1)
+ assert.equal((await compareDNS({...single,stale:true},ref,{code:'ok'},resolver)).checks,undefined)
+ assert.equal(count,3)
+})

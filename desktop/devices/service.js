@@ -10,7 +10,8 @@ function handshake(options){
    function finish(code){socket.destroy();resolve(code)}
    socket.once('connect',()=>finish('connected'))
    socket.once('error',e=>finish(({ECONNREFUSED:'refused',ETIMEDOUT:'timeout',ENETUNREACH:'unreachable',EHOSTUNREACH:'unreachable'})[e.code]||'failed'))
-   socket.setTimeout(3000,()=>finish('timeout'))
+   // Allow the original handshake to survive route convergence after wake or join.
+   socket.setTimeout(8500,()=>finish('timeout'))
  })
 }
 function serviceCheck(status,dial=handshake){

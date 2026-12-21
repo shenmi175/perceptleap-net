@@ -48,3 +48,37 @@ test('recovery waits, backs off, rechecks identity and never overrides manual st
  assert.equal(binds,1)
  monitor.stop()
 })
+test('recovery diagnostics track interface changes, exclude peer identifiers and respect stop',async()=>{
+ let t=5000,links='eth0'
+ const m=recovery({invalidate(){},rebind(){assert.fail()}},{clock:()=>t,interfaces:()=>links})
+ const state={state:'Running',siteId:'PRIVATE',self:{nodeId:'PRIVATE',online:true},peers:[{nodeId:'PEER',online:true}],wantRunning:true}
+ await m.observe(state)
+ links='wlan0';t+=200
+ await m.observe(state)
+ t+=700;state.peers[0].online=false
+ await m.observe(state)
+ assert.equal(m.history()[0].elapsed,700)
+ assert(m.history().some(e=>e.event==='网络接口变化'))
+ assert(!/PRIVATE|PEER|eth0|wlan0/.test(JSON.stringify(m.history())))
+ for(let i=0;i<40;i++)m.record('收到私网应答')
+ assert.equal(m.history().length,32)
+ m.wake('系统唤醒')
+ t+=9000
+ await m.observe({...state,wantRunning:false,state:'Stopped'})
+ assert.equal(m.history()[0].event,'已停止连接')
+ m.stop()
+})
+test('expired identity and account change both suppress pending rebind',async()=>{
+ let time=100,binds=0
+ const lost={siteId:'one',account:'first',state:'Running',self:{nodeId:'1',online:false,expiry:1000},wantRunning:true}
+ const monitor=recovery({invalidate(){},status:async()=>({...lost,account:'another'}),rebind:async()=>binds++},{clock:()=>time})
+ await monitor.observe(lost)
+ time+=9000
+ await monitor.observe(lost)
+ lost.self.expiry=0
+ await monitor.observe(lost)
+ time+=9000
+ await monitor.observe(lost)
+ assert.equal(binds,0)
+ monitor.stop()
+})

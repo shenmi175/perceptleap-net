@@ -139,6 +139,12 @@
 <label><span>使用私网 DNS<small>允许系统解析私网设备域名。关闭后仍可用 IP 连接，修改时需要已连接。</small></span><input type="checkbox" role="switch" id="dns" disabled></label>
 <label id="unattendedRow" hidden><span>无人值守连接<small>开启后退出客户端、注销或重启仍可组网。仅建议在个人电脑上使用。</small></span><input type="checkbox" role="switch" id="unattended" disabled></label>
 <p id="backgroundStatus"></p>
+<p id="trayBehavior"></p>
+</div>
+<h3>连接诊断</h3>
+<div class="preferences">
+<div><span>本机恢复记录<small>仅在内存中保留最近 32 条。时间差从最近一次切网、唤醒或中断开始计算。</small></span><button id="refreshEvents">刷新</button></div>
+<ol id="events"></ol>
 </div>
 </div><div id="general" class="category" hidden><h2>客户端偏好</h2>
 <div class="preferences">
