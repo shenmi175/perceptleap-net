@@ -42,7 +42,7 @@ const assert=require('node:assert/strict')
    require(src+'/main')
  `)
  for(const restart of [false,true]){
-   const app=await _electron.launch({executablePath:process.env.ELECTRON,args:['--ozone-platform=x11','--no-sandbox','--user-data-dir='+profile,profile]})
+   const app=await _electron.launch({executablePath:process.env.ELECTRON,env:{...process.env,PLNET_TEST_SOCKET:path.join(profile,'unused.sock')},args:['--ozone-platform=x11','--no-sandbox','--user-data-dir='+profile,profile]})
    try{
      const p=await app.firstWindow({timeout:10000})
      p.setDefaultTimeout(8000)
@@ -63,8 +63,12 @@ const assert=require('node:assert/strict')
      await p.waitForSelector('text=尚未批准')
      assert.equal(await app.evaluate(()=>global.approvals),0)
      await approve.click()
+     await p.waitForSelector('#pairReview[open]')
      await p.click('#pairAccept')
-     await p.waitForSelector('text=已批准，等待设备上线')
+     await p.waitForFunction(()=>document.body.innerText.includes('已批准，等待设备上线')||
+       document.querySelector('.pair-block input')?.disabled===false,null,{timeout:8000})
+     const feedback=await p.locator('.pair-block').innerText()
+     assert.match(feedback,/已批准，等待设备上线/,'Approval feedback: '+feedback.replace(/[0-9A-Z]{4,}/g,'…'))
      assert.equal(await app.evaluate(()=>global.approvals),1)
    }finally{await app.close()}
  }
