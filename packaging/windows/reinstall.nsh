@@ -74,6 +74,7 @@ Function .onInit
     ${AndIf} $OldVersion != "0.14.0"
     ${AndIf} $OldVersion != "0.15.0"
     ${AndIf} $OldVersion != "0.16.0"
+    ${AndIf} $OldVersion != "0.17.0"
     ${AndIf} $OldVersion != "${VERSION}"
       Goto conflict
     ${EndIf}

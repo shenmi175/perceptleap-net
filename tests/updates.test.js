@@ -52,3 +52,45 @@ test('another computer can receive a verified installer without running it',asyn
  assert.equal(path.basename(output),files[platform])
  assert.deepEqual(fs.readFileSync(output),content)
 })
+
+const {withFallback}=require('../desktop/update-route')
+const url='https://github.com/shenmi175/perceptleap-net/releases/latest/download/update.json'
+const ok=()=>Object.assign(Readable.from([content]),{headers:{},statusCode:200})
+const reset=()=>Object.assign(Error('network reset'),{code:'ECONNRESET'})
+test('only resolve proxy on network failure, once, even after direct timeout',async()=>{
+ let calls=0
+ const proxy=async()=>{calls++;return ok}
+ const run=direct=>withFallback(url,new AbortController().signal,trusted,async r=>r.statusCode,{direct,proxy,timeout:20})
+ assert.equal(await run(ok),200)
+ assert.equal(calls,0)
+ assert.equal(await run((_,signal)=>new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason)))),200)
+ assert.equal(calls,1)
+ await assert.rejects(withFallback(url,new AbortController().signal,trusted,()=>{},{
+   direct:()=>{throw reset()},proxy:()=>{calls++;return ()=>{throw reset()}}
+ }))
+ assert.equal(calls,2)
+})
+test('never retry a certificate, signature, redirect or cancellation failure',async()=>{
+ let calls=0
+ const proxy=()=>{calls++;return ok}
+ const controller=new AbortController()
+ const run=(direct,consume=()=>{})=>withFallback(url,controller.signal,trusted,consume,{direct,proxy})
+ await assert.rejects(run(()=>{throw Object.assign(Error('tls'),{code:'CERT_HAS_EXPIRED'})}))
+ await assert.rejects(run(ok,()=>verify(JSON.stringify(signed),'0.4.6',process.platform)),/signature/)
+ await assert.rejects(run(()=>Object.assign(ok(),{statusCode:302,headers:{location:'https://untrusted.test/'}})),/Unexpected/)
+ await assert.rejects(run(()=>{controller.abort();throw reset()}))
+ assert.equal(calls,0)
+})
+test('interrupted download retries with a fresh file, never retries corrupt bytes',async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'route-'))
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+ let calls=0
+ const proxy=async()=>{calls++;assert.deepEqual(fs.readdirSync(dir),[]);return ok}
+ const run=direct=>download(release,dir,new AbortController().signal,()=>{},undefined,process.platform,{direct,proxy})
+ await assert.rejects(run(()=>Object.assign(Readable.from(['!'.repeat(content.length)]),{headers:{},statusCode:200})),/Invalid download/)
+ assert.equal(calls,0)
+ const output=await run(()=>Object.assign(Readable.from((async function*(){yield content.subarray(0,2);throw reset()})()),{headers:{},statusCode:200}))
+ assert.equal(calls,1)
+ assert.deepEqual(fs.readFileSync(output),content)
+ assert.equal(fs.readdirSync(dir).length,1)
+})

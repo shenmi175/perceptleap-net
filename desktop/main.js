@@ -317,7 +317,7 @@ async function handle(op,value){
     const timeout=setTimeout(()=>controller.abort(),300000)
     let file
     try{
-      const release=await updates.check('0.0.0',value)
+      const release=await updates.check('0.0.0',value,controller.signal)
       if(updates.compare(release.latest,app.getVersion()))return {error:'公开版本较旧，请使用本地同版本安装包。'}
       file=await updates.download(release,app.getPath('temp'),controller.signal,pct=>{
         if(!win.isDestroyed())win.webContents.send('client-progress',pct)
