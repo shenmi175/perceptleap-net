@@ -71,15 +71,17 @@ test('signed OIDC callback requires nonce/state, allowed group and single-use fl
  cfg[oidc.customFetch]=async u=>{
    if(String(u).endsWith('/keys'))return Response.json({keys:[{...publicKey.export({format:'jwk'}),alg:'RS256',kid:'1'}]})
    const now=Math.floor(Date.now()/1000)
-   const input=b64({alg:'RS256',kid:'1'})+'.'+b64({iss:issuer,sub:'me',aud:'test',groups:[group],iat:now,exp:now+300,nonce})
+   const input=b64({alg:'RS256',kid:'1'})+'.'+b64({iss:issuer,sub:'me',aud:'test',groups:[group],auth_time:now-age,iat:now,exp:now+300,nonce})
    return Response.json({access_token:'test',token_type:'Bearer',id_token:input+'.'+sign('RSA-SHA256',Buffer.from(input),privateKey).toString('base64url')})
  }
  const auth=sessions({origin,issuer,group:'net-users'},async()=>cfg)
  const res={writeHead(status,headers){this.headers=headers},end(){}}
- async function flow(silent=false){
-   await auth.login({},res,silent)
+ let age=0
+ async function flow(silent=false,step=false){
+   await auth.login({},res,silent,step)
    const params=new URL(res.headers.location).searchParams
-   assert.equal(params.get('prompt'),silent?'none':null)
+   assert.equal(params.get('max_age'),step?'0':null)
+   assert.equal(params.get('prompt'),step?'login':silent?'none':null)
    nonce=params.get('nonce')
    const url=new URL(origin+prefix+'callback?code=test&state='+params.get('state'))
    const req={headers:{cookie:res.headers['set-cookie'].split(';')[0]}}
@@ -91,6 +93,14 @@ test('signed OIDC callback requires nonce/state, allowed group and single-use fl
  const req={headers:{cookie:res.headers['set-cookie'][0].split(';')[0]}}
  assert.equal(auth.subject(req),subject)
  await assert.rejects(done(),/login/)
+ assert.throws(()=>auth.consumeStep(req),/reauth/)
+ age=100
+ await assert.rejects((await flow(false,true))(),/reauth/)
+ age=0
+ await (await flow(false,true))()
+ const fresh={headers:{cookie:res.headers['set-cookie'][0].split(';')[0]}}
+ auth.consumeStep(fresh)
+ assert.throws(()=>auth.consumeStep(fresh),/reauth/)
  auth.clear(req);assert.throws(()=>auth.subject(req))
  group='other'
  await assert.rejects((await flow())(),/forbidden/)
@@ -115,4 +125,33 @@ test('silent login requires matching state even for non-interactive failures',as
    assert.throws(()=>auth.subject(req))
    await assert.rejects(auth.callback(req,res,url),/login/)
  }
+})
+
+test('first device requires a session and matching online node before domain login',async t=>{
+ const {discovery}=await import('../discovery.mjs')
+ const {mkdtempSync,rmSync}=await import('node:fs')
+ const {tmpdir}=await import('node:os')
+ const {join}=await import('node:path')
+ const dir=mkdtempSync(join(tmpdir(),'islet-sign-'))
+ t.after(()=>rmSync(dir,{recursive:true,force:true}))
+ const site=discovery(origin,issuer,dir)
+ let valid=false
+ const auth={subject(){
+   if(!valid)throw Error('no session')
+   return subject
+ }}
+ const server=api(origin,auth,async who=>({devices:who===subject?[{id:'4',online:true}]:[]}),site)
+ await new Promise(r=>server.listen(0,'127.0.0.1',r))
+ t.after(()=>server.close())
+ const base='http://127.0.0.1:'+server.address().port+prefix
+ const active=async()=>JSON.parse((await (await fetch(base+'discovery?nonce='+'a'.repeat(64))).json()).payload).enrolled
+ const enroll=id=>fetch(base+'v1',{method:'POST',headers:{'x-islet-client':'desktop','content-type':'application/json'},
+   body:JSON.stringify({action:'enroll',id,fingerprint:site.fingerprint})})
+ assert.equal(await active(),false)
+ assert.equal((await enroll('4')).ok,false)
+ valid=true
+ assert.equal((await enroll('3')).status,403)
+ assert.equal(await active(),false)
+ assert.equal((await enroll('4')).status,200)
+ assert.equal(await active(),true)
 })

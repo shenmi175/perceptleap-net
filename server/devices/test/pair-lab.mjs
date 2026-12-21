@@ -1,0 +1,36 @@
+// Only the OIDC mapping is simulated. Actual Headscale owns both engine nodes.
+import {readFileSync} from 'node:fs'
+import assert from 'node:assert/strict'
+import {headscale} from '../inventory.mjs'
+import {pairing} from '../pairing.mjs'
+import keys from '/lab-keys.cjs'
+const origin=process.env.LAB_URL
+const request=headscale(origin,readFileSync('/lab-token','utf8').trim())
+const subject='https://id.test/u'
+const api=async(...args)=>{
+ const r=await request(...args)
+ if(r.node&&r.node.user.name==='owner'){
+   r.node.user.provider='oidc'
+   r.node.user.providerId=subject
+ }
+ return r
+}
+const service=pairing(api,':memory:',origin)
+const primary=keys.generate(),guest=keys.generate()
+const id=String((await request('node')).nodes[0].id)
+const action=(op,fields={})=>{
+ const body={action:op,proof:keys.proof(primary,origin,{scope:'pair-v1',op,id,...fields})}
+ return op==='setPrimary'?service.handle(subject,body,()=>{}):service.device(body)
+}
+await action('setPrimary')
+const {number,code}=await action('issue')
+const {ticket}=service.guest({number,code,action:'reserve',proof:keys.proof(guest,origin,{op:'reserve',number})})
+const authId=JSON.parse(readFileSync('/status')).AuthURL.split('/').pop()
+const {match}=service.guest({action:'attach',number,ticket,proof:keys.proof(guest,origin,{op:'attach',ticket,authId,os:'linux',name:'lab-new'})})
+const {ref}=await action('pending')
+assert((await action('approve',{ref,match})).ok)
+const nodes=(await request('node')).nodes
+assert.equal(nodes.length,2)
+assert.equal(nodes[1].user.id,nodes[0].user.id)
+await assert.rejects(action('approve',{ref,match}))
+console.log('Headscale targeted registration OK')

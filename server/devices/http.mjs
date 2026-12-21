@@ -2,7 +2,7 @@ import {createServer} from 'node:http'
 import {Failure,ensure} from './inventory.mjs'
 import {prefix} from './session.mjs'
 
-export function api(origin,auth,manage){
+export function api(origin,auth,manage,site,pairs,rotation=()=>null){
   return createServer({requestTimeout:15000},async(req,res)=>{
     res.setHeader('cache-control','no-store')
     res.setHeader('referrer-policy','no-referrer')
@@ -14,7 +14,9 @@ export function api(origin,auth,manage){
       ensure(url.origin===origin&&url.pathname.startsWith(prefix),404,'missing')
       const route=url.pathname.slice(prefix.length)
       if(req.method==='GET'){
+        if(site&&route==='discovery')return res.end(JSON.stringify(site.describe(url.searchParams.get('nonce'))))
         if(route==='health')return res.end('{"ok":true}')
+        if(pairs&&route==='reauth')return await auth.login(req,res,false,true)
         if(route==='login'||route==='renew')return await auth.login(req,res,route==='renew')
         if(route==='required')return res.end('{"login":true}')
         if(route==='callback')return await auth.callback(req,res,url)
@@ -24,17 +26,34 @@ export function api(origin,auth,manage){
           return res.end('设备管理已授权，可以关闭此窗口。')
         }
       }
-      ensure(route==='v1'&&req.method==='POST',404,'missing')
+      ensure((route==='v1'||(pairs&&['pair','primary'].includes(route)))&&req.method==='POST',404,'missing')
       ensure(!req.headers.origin&&req.headers['x-islet-client']==='desktop'&&req.headers['content-type']==='application/json',403,'forbidden')
-      const subject=auth.subject(req)
+      const subject=route==='v1'?auth.subject(req):null
       const chunks=[]
       let size=0
       for await(const chunk of req){size+=chunk.length;ensure(size<=4096,413,'invalid');chunks.push(chunk)}
       let command
       try{command=JSON.parse(Buffer.concat(chunks))}catch{}
       ensure(command&&typeof command==='object')
+      if(route==='primary'){
+        const result=await pairs.device(command)
+        if(command.action==='primaryStatus')result.rotation=rotation()
+        return res.end(JSON.stringify(result))
+      }
+      if(route==='pair')return res.end(JSON.stringify(pairs.guest(command,req.headers['x-real-ip']||req.socket.remoteAddress)))
+      if(pairs&&['primaryStatus','setPrimary','unsetPrimary','issue','pending','cancel','approve','reject'].includes(command.action)){
+        return res.end(JSON.stringify(await pairs.handle(subject,command,()=>auth.consumeStep(req))))
+      }
+      if(pairs&&['rename','note','expire','delete'].includes(command.action))
+        ensure(await pairs.canWrite(subject,command),403,'primary')
+      if(site&&command.action==='enroll'){
+        const {devices}=await manage(subject,{action:'list'})
+        return res.end(JSON.stringify(site.enroll(command.fingerprint,command.id,devices)))
+      }
       if(command.action==='logout'){auth.clear(req,res);return res.end('{"ok":true}')}
-      res.end(JSON.stringify(await manage(subject,command)))
+      const result=await manage(subject,command)
+      if(pairs&&command.action==='list')result.primaryId=pairs.primaryId(subject)
+      res.end(JSON.stringify(result))
     }catch(e){
       const known=e instanceof Failure
       res.statusCode=known?e.status:502

@@ -2,11 +2,15 @@
 
 本模块单独运行一个容器，共用既有 Authentik OAuth2 应用。桌面不持有管理员 API 密钥。服务在内网使用 Headscale 管理密钥，该密钥本身有全局管理权限，需按管理员凭据保护。只在专用主机目录部署，禁止把 secrets、data 或渲染后的配置提交到 Git。
 
-## 首次部署
+## 推荐部署
+
+从仓库根目录按照[云端部署指南](../README.md)完成首次部署。已有站点执行 `./deploy.sh devices` 和 `./deploy.sh check`。以下手动流程仅供排查或特殊环境使用，自动部署完成后无需重复执行。
+
+## 手动部署
 
 1. 完成主项目站点配置和 Headscale 部署。确认 Headscale 0.29.8 已初始化数据库策略，服务名为 headscale，Docker 网络为 perceptleap-net_default。已有 Authentik 应用应使用 RS256 并通过 profile 提供 groups，允许 net-users。OIDC 主体标识须与 Headscale 一致。
 2. 仓库根目录执行 python3 configure.py。使用 Node 22.17 或兼容版本在 server/devices 运行 npm ci --omit=dev --ignore-scripts 和 npm test。在隔离的 Docker 环境从仓库根目录运行 bash tests/devices-lab.sh，所需引擎和控制端缓存见测试脚本。实验使用临时账号和模拟的 OIDC 归属，真实调用控制端。
-3. 以 root 创建权限 0700 的 /opt/isletlink-devices。复制 .local/server/devices 下的 compose.yaml、callback.py、location.conf 至此。创建 app 子目录，复制 server/devices 下的四个 .mjs 文件和 node_modules 到 app，确保容器用户可读。无需复制测试文件。
+3. 以 root 创建权限 0700 的 /opt/isletlink-devices。复制 .local/server/devices 下的 compose.yaml、callback.py、location.conf 至此。创建 app 子目录，复制 server/devices 下的所有顶层 .mjs 文件（包括 discovery.mjs）和 node_modules 到 app，确保容器用户可读。无需复制测试文件。
 4. 在身份服务 Compose 目录执行以下命令。脚本只追加准确匹配的回调地址，保留原有注册回调。重新配置身份应用后核对两个回调是否仍存在。
 
 ```sh
@@ -56,3 +60,38 @@ docker compose exec -T server ak shell -c 'import sys;MODE="apply";exec(sys.stdi
 仅屿连提供方改用专属流程。登录流程复制默认绑定并复用密码、MFA 等阶段。后续增加默认阶段或更改绑定时应同步审核专属流程，重新运行检查可发现差异。恢复原提供方配置时将 apply 换成 rollback，保留专属流程供审查。重新配置提供方后复查回调和流程。
 
 仅设备管理的严格回调可跳过重复同意，注册设备仍需确认。可信设备可选记住身份 30 天，未选择时退出整个客户端即结束本地会话。设备服务使用最长 30 分钟的独立会话，过期时通过 renew 发起 prompt=none 重新校验组权限。应用内退出会清除本地身份分区，并尝试撤销当前身份和管理会话。离线或撤销失败时远端会话可能仍有效，可从身份服务的会话管理中撤销。退出不注销组网节点，也不清除外部浏览器。
+
+## 站点信任
+
+更新设备服务的全部顶层 .mjs 文件并重启 devices 容器。已有 /_islet/devices/ 代理和 Authentik 回调可复用。确保 /data 可持久写入。首次启动生成独立的 Ed25519 站点私钥，管理员在服务器的 Compose 目录通过已验证的 SSH 连接读取公钥指纹。
+
+```sh
+docker compose logs --no-log-prefix devices | grep 'IsletLink SHA256' | tail -1
+```
+
+将 64 位十六进制指纹与组网域名通过可信渠道交给首台设备。应用用随机挑战验证签名，校验网络和身份域名。成功登录后，设备服务核对 OIDC 会话和该账号的在线节点，再将初始化标记写入 /data/site-enrolled。未完成时，确认本机在线，用应用内账号登录并刷新设备列表。指纹是公开信息，不能代替账号认证。已有站点的任一获准用户持有在线个人节点时均可完成首次启用。
+
+新电脑的账号入口通过 HTTPS 获取签名和首次公钥，信任填写的域名及系统 CA。此方式无法防止输入仿冒域名，或在新电脑第一次连接前真实站点被完全控制。可在每台设备上独立核验指纹。客户端将指纹保存至系统配置，后续登录前复核。签名只约束站点发现信息，不替代 TLS、OIDC 或设备密钥。
+
+单独加密备份 data/site-key.pem 和 data/site-enrolled。勿将私钥放到客户端或公开仓库。密钥丢失、域名变化或指纹不匹配时应停止接入并恢复原配置。此版本不提供自动轮换，受控迁移前须另行规划重新建立信任。
+
+## 主设备与配对
+
+部署同期 pairing.mjs 和代理模板，沿用已有 OIDC 回调。身份提供方必须支持 prompt=login、max_age=0，并在签名 ID Token 中提供本次登录的 auth_time。重验成功后仅允许在 60 秒内设置一次主设备。请保持服务器时钟同步。新客户端未登录时只能通过 pair 路由提交占用、绑定待注册请求、查询和撤回操作，0.12.3 主设备可通过 primary 路由凭已登记的设备签名配对。该路由只允许查询主设备状态、发码、轮询、取消、批准和拒绝。服务端验证签名、所属账号、节点身份和在线状态，桌面端检查锁屏状态。账号管理与设置主设备仍需身份会话。升级前备份 data 目录。服务重启会清除内存会话与临时配对，已有网络节点保留。参阅[配对操作与复验](../../docs/pairing.md)。
+
+## 管理密钥自动轮换
+
+先执行 `./deploy.sh devices`，再执行 `./deploy.sh rotation`。后者单独部署主机定时器，要求 Linux、systemd、Python 3.9+ 与 Docker Compose。不会给设备容器添加 Docker socket。更新轮换脚本也用同一命令。定时器每天按服务器时区 03:20 加 0 至 15 分钟随机延迟执行，安装时立即检查一次。
+
+任务与部署共用 .deploy.lock。它只操作 secrets/headscale 对应的唯一密钥。剩余超过 14 天时只验证凭据，临期时创建 90 天密钥，通过回环 API 验证、原子替换、容器内复验后再停用旧凭据。设备服务按请求读取文件，不必每日重启。切换失败时恢复原文件并停用候选密钥。任务中断时保留 .rotation-pending 中的两个 ID，后续检查会核对当前实际使用的密钥再清理。匹配冲突会停止执行，不能自动猜测哪把密钥属于本服务。
+
+主机检查命令如下。失败时先排查 Headscale、Docker 与密钥文件权限，不要在日志里粘贴密钥或删除轮换记录。
+
+```sh
+systemctl list-timers isletlink-rotation.timer
+systemctl show isletlink-rotation.service -p Result
+journalctl -u isletlink-rotation.service -n 20
+cat /opt/isletlink-devices/secrets/rotation.json
+```
+
+如需暂停，执行 `systemctl disable --now isletlink-rotation.timer`。不要中途停止正在换发的 service。站点签名密钥、身份提供方凭据、用户设备授权均不纳入自动换发。

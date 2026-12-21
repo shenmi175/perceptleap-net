@@ -1,3 +1,5 @@
+import {pairing} from './pairing.mjs'
+import {discovery} from './discovery.mjs'
 import {readFileSync} from 'node:fs'
 import {headscale,inventory} from './inventory.mjs'
 import {sessions} from './session.mjs'
@@ -8,5 +10,16 @@ const secret=name=>readFileSync('/run/secrets/'+name,'utf8').trim()
 const {ORIGIN:origin,ISSUER:issuer}=process.env
 if(!origin?.startsWith('https://')||new URL(origin).origin!==origin||!issuer?.startsWith('https://'))throw Error('Invalid site')
 const auth=sessions({origin,issuer,secret:secret('oidc'),clientId:'perceptleap-net',group:'net-users'})
-const manage=inventory(headscale('http://headscale:8080',secret('headscale')),'/data/devices.db')
-api(origin,auth,manage).listen(8080,'0.0.0.0')
+// Rotation replaces the file atomically within the mounted directory.
+const controller=(...args)=>headscale('http://headscale:8080',secret('headscale'))(...args)
+function rotation(){
+  try{
+    const {state,checkedAt,expiresAt}=JSON.parse(secret('rotation.json'))
+    return {state,checkedAt,expiresAt}
+  }catch{return null}
+}
+const pairs=pairing(controller,'/data/pairing.db',origin)
+const manage=inventory(controller,'/data/devices.db')
+const site=discovery(origin,issuer,'/data')
+console.info('IsletLink SHA256 '+site.fingerprint)
+api(origin,auth,manage,site,pairs,rotation).listen(8080,'0.0.0.0')

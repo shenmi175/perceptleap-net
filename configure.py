@@ -4,7 +4,6 @@ import ipaddress
 import json
 import re
 import shutil
-import subprocess
 
 root = Path(__file__).resolve().parent
 template = json.loads((root / "config.example.json").read_text())
@@ -12,6 +11,13 @@ local = root / "local.json"
 if not local.is_file():
     raise SystemExit("Copy config.example.json to local.json and set your own values.")
 cfg = json.loads(local.read_text())
+if not isinstance(cfg, dict):
+    raise SystemExit("Expected a JSON object")
+region = cfg.pop("derp_region", "priv")
+label = cfg.pop("derp_name", "Private Relay")
+if (not isinstance(region, str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,15}", region)
+        or not isinstance(label, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9 -]{0,62}", label)):
+    raise SystemExit("Invalid DERP region or name")
 if cfg.keys() != template.keys() or not all(isinstance(v, str) for v in cfg.values()):
     raise SystemExit("Expected exactly the string fields in config.example.json.")
 domains = [cfg[k] for k in ("network", "identity", "magic_dns")]
@@ -37,20 +43,23 @@ marker.unlink(missing_ok=True)
 mapping = {v:cfg[k] for k,v in template.items()}
 mapping[r"net\.example\.com"] = cfg["network"].replace(".",r"\.")
 pattern = re.compile("|".join(map(re.escape, mapping)))
-files = subprocess.check_output(["git","ls-files","-z","--","server",
-    "deploy.sh","admin.sh","hs"], cwd=root).decode().split("\0")
-if "deploy.sh" not in files:
-    raise SystemExit("Run this script from a Git clone.")
-for name in filter(None, files):
+# Only deployment inputs, even when running from an exported source archive.
+files = [
+    "deploy.sh", "admin.sh", "hs",
+    *("server/" + f for f in ("compose.yaml", "config.yaml", "http.conf", "https.conf",
+        "bootstrap.sh", "install.sh", "policy.json", "identity/register.py")),
+    *("server/devices/" + f for f in ("callback.py", "sso.py", "rotation.py", "rotation.sh", "compose.yaml", "location.conf",
+        "install.sh", "package.json", "package-lock.json")),
+    *("server/devices/" + f + ".mjs" for f in ("discovery", "http", "inventory", "main", "pairing", "session")),
+]
+for name in files:
     source, target = root/name, out/name
     target.parent.mkdir(parents=True, exist_ok=True)
-    if source.suffix in {".png",".ico"}:
-        shutil.copyfile(source,target)
-    else:
-        target.write_text(pattern.sub(lambda m:mapping[m[0]], source.read_text()))
+    text = pattern.sub(lambda m:mapping[m[0]], source.read_text())
+    if name == "server/config.yaml":
+        text = text.replace("region_code: priv", "region_code: " + region)
+        text = text.replace("region_name: Private Relay", "region_name: " + label)
+    target.write_text(text)
     shutil.copymode(source,target)
-site = out / "site.json"
-site.write_text(json.dumps({k: cfg[k] for k in ("network", "identity")}) + "\n")
-site.chmod(0o600)
 marker.touch()
-print("Server files ready in .local/. Distribute only .local/site.json to clients.")
+print("Deployment templates ready in .local/. Keep this directory private.")

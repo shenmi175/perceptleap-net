@@ -26,14 +26,14 @@ export function sessions({origin,issuer,clientId,secret,group},discover=oidc.dis
     return cfg
   }
   return {
-    async login(req,res,silent=false){
+    async login(req,res,silent=false,step=false){
       prune(pending)
       const cfg=await config()
       const state=oidc.randomState(),nonce=oidc.randomNonce(),verifier=oidc.randomPKCECodeVerifier()
-      const location=oidc.buildAuthorizationUrl(cfg,{...(silent?{prompt:'none'}:{}),scope:'openid profile',redirect_uri:callback,state,nonce,
+      const location=oidc.buildAuthorizationUrl(cfg,{...(step?{prompt:'login',max_age:'0'}:silent?{prompt:'none'}:{}),scope:'openid profile',redirect_uri:callback,state,nonce,
         code_challenge_method:'S256',code_challenge:await oidc.calculatePKCECodeChallenge(verifier)})
       const id=token()
-      pending.set(id,{silent,state,nonce,verifier,until:Date.now()+300000})
+      pending.set(id,{step,started:Math.floor(Date.now()/1000),silent,state,nonce,verifier,until:Date.now()+300000})
       res.writeHead(302,{location:String(location),'set-cookie':cookie('flow',id,300)})
       res.end()
     },
@@ -54,13 +54,19 @@ export function sessions({origin,issuer,clientId,secret,group},discover=oidc.dis
       const claims=result.claims()
       ensure(claims?.iss===issuer&&typeof claims.sub==='string'&&/^[^\s/]+$/.test(claims.sub)&&
         Array.isArray(claims.groups)&&claims.groups.includes(group),403,'forbidden')
+      if(auth.step)ensure(Number.isInteger(claims.auth_time)&&claims.auth_time>=auth.started&&claims.auth_time<=Math.floor(Date.now()/1000)+5,403,'reauth')
       prune(active)
       const sid=token(),ttl=Math.min(1800,claims.exp-Math.ceil(Date.now()/1000))
       ensure(ttl>0,401,'login')
       active.delete(read(req,'session'))
-      active.set(sid,{subject:issuer.replace(/\/$/,'')+'/'+claims.sub,until:Date.now()+ttl*1000})
+      active.set(sid,{stepUntil:auth.step?Date.now()+60000:0,subject:issuer.replace(/\/$/,'')+'/'+claims.sub,until:Date.now()+ttl*1000})
       res.writeHead(303,{location:prefix+'complete','set-cookie':[cookie('session',sid),cookie('flow','',0)]})
       res.end()
+    },
+    consumeStep(req){
+      const entry=active.get(read(req,'session'))
+      ensure(entry&&entry.until>Date.now()&&entry.stepUntil>Date.now(),403,'reauth')
+      entry.stepUntil=0
     },
     subject(req){
       const entry=active.get(read(req,'session'))
