@@ -28,9 +28,12 @@ const {ticket}=service.guest({number,code,action:'reserve',proof:keys.proof(gues
 const authId=JSON.parse(readFileSync('/status')).AuthURL.split('/').pop()
 const {match}=service.guest({action:'attach',number,ticket,proof:keys.proof(guest,origin,{op:'attach',ticket,authId,os:'linux',name:'lab-new'})})
 const {ref}=await action('pending')
-assert((await action('approve',{ref,match})).ok)
+const approval=await action('approve',{ref,match})
+assert(approval.ok)
 const nodes=(await request('node')).nodes
 assert.equal(nodes.length,2)
+assert.equal(approval.nodeId,String(nodes[1].id))
+assert.equal((await action('pending')).nodeId,approval.nodeId)
 assert.equal(nodes[1].user.id,nodes[0].user.id)
 await assert.rejects(action('approve',{ref,match}))
 console.log('Headscale targeted registration OK')

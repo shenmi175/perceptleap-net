@@ -134,8 +134,9 @@ export function pairing(request,file,origin,now=Date.now){
     const item=invites.get(m.number)
     if(cmd.op==='pending'){
       if(!item)return {ok:true,state:'ended'}
-      const {ref,name,os,until,result}=item
-      return {ok:true,state:result||(ref?'requested':'waiting'),ref,name,os,until}
+      ensure(!cmd.invite||cmd.invite===item.invite,410,'ended')
+      const {ref,name,os,until,result,nodeId}=item
+      return {ok:true,state:result||(ref?'requested':'waiting'),ref,name,os,until,nodeId}
     }
     if(cmd.op==='cancel'){
       ensure(item&&cmd.ref===item.invite&&!item.result,410,'ended')
@@ -171,9 +172,10 @@ export function pairing(request,file,origin,now=Date.now){
     try{
       const {node}=await request('auth/register','POST',{user:n.user.name,authId:item.authId})
       ensure(personal(node,sub)&&String(node.user.id)===String(n.user.id),502,'owner')
+      item.nodeId=String(node.id)
       item.result='approved'
-      audit(sub,'approved',String(node.id))
-      return {ok:true}
+      audit(sub,'approved',item.nodeId)
+      return {ok:true,nodeId:item.nodeId}
     }catch(e){item.result='failed';audit(sub,'failed',m.id);throw e}
   }
   let queue=Promise.resolve()
