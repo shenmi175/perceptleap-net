@@ -54,5 +54,10 @@ const shortcuts=(()=>{
    if(m>=43200)return "最后在线 "+new Date(n.seen).toLocaleDateString()
    return "最后在线 "+(m<1?'刚刚':m<60?m+' 分钟前':m<1440?Math.floor(m/60)+' 小时前':Math.floor(m/1440)+' 天前')
  }
- return {sync,sort,touch,pinned,star,rank,activity}
+ function forget(id){
+   list.pins=list.pins.filter(v=>v!==id)
+   list.recent=list.recent.filter(v=>v!==id)
+   save()
+ }
+ return {pins:()=>list.pins,forget,sync,sort,touch,pinned,star,rank,activity}
 })()

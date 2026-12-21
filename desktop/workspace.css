@@ -109,3 +109,9 @@
  #backupPanel .schedule{flex-wrap:wrap}
  #settings .preferences>div{flex-wrap:wrap}
 }
+#settings label[hidden],#qualityHistory[hidden]{display:none}
+#qualityHistory,#resourceState{display:block;margin:10px 0;color:var(--muted);font-size:12px;line-height:1.6}
+#automation select,#installHour{max-width:48%}
+#settings .categories{overflow:auto}
+#settings .preferences label>span{min-width:0;overflow-wrap:anywhere}
+#settings .preferences input[role=switch]{flex-shrink:0}

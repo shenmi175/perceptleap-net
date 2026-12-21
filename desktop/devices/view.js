@@ -15,7 +15,7 @@ const manager=(()=>{
    generation++;loaded=checked=0;cached=false;records.clear();hint.replaceChildren()
    writable=false;login=false;loading=false;scope=''
  }
- function sync(force=false){
+ function sync(force=false,updated=false){
    const key=identity()
    const next=JSON.stringify([data.siteId,data.self?.nodeId,data.account])
    if(key!==scope||owner!==next){
@@ -24,7 +24,7 @@ const manager=(()=>{
      scope=key;owner=next
      if(key)load()
    }
-   else if(key&&!loading&&(force||(!login&&Date.now()-checked>=20000)))load()
+   else if(key&&!loading&&(force||updated))load(force)
  }
  function merge(n){
    const r=!n.role&&records.get(n.nodeId)
@@ -48,12 +48,12 @@ const manager=(()=>{
    if(id===data.self?.nodeId)return merge(data.self)
    return list().find(n=>n.nodeId===id)
  }
- async function load(){
+ async function load(force=false){
    if(!scope)return
    const attempt=++generation
    loading=true
    describe()
-   const r=await call({action:'list'})
+   const r=await call({action:'list',force})
    if(attempt!==generation||scope!==identity())return
    checked=Date.now()
    loading=false
@@ -71,8 +71,8 @@ const manager=(()=>{
    if(r.devices)for(const id of drafts.keys())if(!records.has(id))drafts.delete(id)
    writable=!!r.writable
    login=!!r.login
-   if(r.error)hint.append(el('span',r.error),button('重试',()=>load(),'link'))
-   else if(r.enrolled===false)hint.append(el('span','待确认首台设备。请保持本机在线并使用同一账号登录。'),button('重新验证',()=>load(),'link'))
+   if(r.error)hint.append(el('span',r.error),button('重试',()=>load(true),'link'))
+   else if(r.enrolled===false)hint.append(el('span','待确认首台设备。请保持本机在线并使用同一账号登录。'),button('重新验证',()=>load(true),'link'))
    draw()
  }
  function describe(){
@@ -158,6 +158,7 @@ const manager=(()=>{
    saving=false
    controls.forEach(b=>b.disabled=false)
    if(result.cancel||atOwner!==owner)return
+   if(result.ok&&action==='delete')shortcuts.forget(n.id)
    if(result.ok&&(action==='delete'||submitted===drafts.get(n.id)&&['note','rename'].includes(action))){
      drafts.delete(n.id)
      if(form?.dataset.id===n.id)form.remove()

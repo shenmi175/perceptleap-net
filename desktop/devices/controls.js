@@ -15,6 +15,7 @@ function copied(b,text){
 function hideDetails(focus=true){
  const id=detailRef?.nodeId
  detailRef=null
+ queueMicrotask(automation.context)
  $('#inspector').hidden=true
  $('#info').replaceChildren()
  const rows=[...document.querySelectorAll('.peer')]
@@ -202,7 +203,7 @@ async function showSessions(force=false){
  list.replaceChildren()
  list.hidden=true
  if(result.error||result.login||!Array.isArray(result.sessions)){
-   sessionUntil=0
+   sessionUntil=Date.now()+60000
    current.textContent=result.error||'没有应用内登录会话。在可信电脑上登录时可选择「记住我」。'
    return
  }

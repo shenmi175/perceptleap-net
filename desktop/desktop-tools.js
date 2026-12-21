@@ -4,18 +4,22 @@ function startup(app,enabled){
  if(!app.isPackaged)return false
  if(process.platform==='win32'){
    const opts={path:process.execPath,name:'IsletLink'}
+   if(enabled===undefined&&app.getLoginItemSettings(opts).openAtLogin)return true
+   opts.args=['--autostart']
    if(enabled!==undefined)app.setLoginItemSettings({...opts,openAtLogin:enabled})
    return app.getLoginItemSettings(opts).openAtLogin
  }
  const dir=path.join(process.env.XDG_CONFIG_HOME||path.join(app.getPath('home'),'.config'),'autostart')
  const file=path.join(dir,'isletlink-desktop.desktop')
  const text='[Desktop Entry]\nName=IsletLink\nType=Application\nTryExec=/opt/perceptleap-net/launch\nExec=/opt/perceptleap-net/launch\n'
+ const launch=text.trimEnd()+' --autostart\n'
  const present=fs.existsSync(file)
- const owned=present&&fs.lstatSync(file).isFile()&&fs.readFileSync(file,'utf8')===text
+ const owned=present&&fs.lstatSync(file).isFile()&&[text,launch].includes(fs.readFileSync(file,'utf8'))
  if(enabled===undefined)return owned
- if(enabled&&!present){
+ if(enabled&&owned&&fs.readFileSync(file,'utf8')===text)fs.writeFileSync(file,launch)
+ else if(enabled&&!present){
    fs.mkdirSync(dir,{recursive:true,mode:0o700})
-   fs.writeFileSync(file,text,{mode:0o600,flag:'wx'})
+   fs.writeFileSync(file,launch,{mode:0o600,flag:'wx'})
  }else if(!enabled&&owned)fs.unlinkSync(file)
  else if(present&&!owned)throw Error('Different startup entry')
  return enabled

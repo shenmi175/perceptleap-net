@@ -103,7 +103,13 @@ function drawExpiry(){
  }))
 }
 setInterval(drawExpiry,60000)
-setInterval(()=>{if(view==='settings'&&!document.hidden&&!$('#identity').hidden)pairView.status()},3600000)
+let backupSync
+function syncSettings(){
+ if(view!=='settings'||document.hidden)return
+ if(!$('#identity').hidden){pairView.status();showSessions()}
+ if(!$('#servers').hidden)backupSync?.()
+}
+setInterval(syncSettings,60000)
 function diagnostics(){
  const box=$('#events')
  const entries=data.events||[]
@@ -117,7 +123,7 @@ function diagnostics(){
  const tray=$('#keepTray').checked?'关闭窗口会保留托盘，桌面继续监测网络。':'关闭窗口会退出桌面，停止辅助恢复。'
  $('#trayBehavior').textContent=tray+' 主动断开后，切网或唤醒不会自动连接。'
 }
-$('#refreshEvents').onclick=refresh
+
 $('#diagnose').onclick=()=>page('overview')
 $('#exportReport').onclick=async()=>{
  const r=await network.call('exportReport')
@@ -180,6 +186,7 @@ function devices(){
  const focused=document.activeElement.closest('.peer')?.dataset.id
  const focusKind=['ip','more','pin'].find(k=>document.activeElement.classList.contains(k))
  shortcuts.sync()
+ queueMicrotask(automation.context)
  const query=$('#find').value.trim().toLowerCase(),filter=$('#filter').value
  const all=manager.list()
  $('#scope').hidden=!data.shared?.length
@@ -225,27 +232,31 @@ function devices(){
  list.append(box)
 }
 let continueLogin=false,continuePair=false
-async function refresh(){
+async function refresh(snapshot){
  if(busy){queued=true;return}
  if(refreshing){queued=true;return}
  refreshing=true
  const id=++serial
- const {traffic,...next}=await network.call('status').catch(()=>({error:'无法读取网络状态'}))
+ const {traffic,automation:meta,...next}=snapshot&&snapshot.snapshot||await network.call('status').catch(()=>({error:'无法读取网络状态'}))
  refreshing=false
  if(queued){queued=false;queueMicrotask(refresh)}
  if(id!==serial||busy)return
- overview.sample(next,traffic)
+ const updated=automation.sample(meta)
+ overview.sample(next,traffic,meta)
+ queueMicrotask(automation.context)
  $('#deviceStamp').textContent=next.error?'读取失败':(next.stale?'等待网络恢复 · ':$('#autoRefresh').checked?'':'手动刷新 · ')+new Date().toLocaleTimeString()
  if(JSON.stringify(next)!==JSON.stringify(data)){
-   const changedOwner=['siteId','account','state'].some(k=>data[k]!==next[k])||data.self?.nodeId!==next.self?.nodeId
+   const changedIdentity=['siteId','account'].some(k=>data[k]!==next[k])||data.self?.nodeId!==next.self?.nodeId
+   const changedOwner=changedIdentity||data.state!==next.state
    data=next
+   if(changedIdentity){backupSync?.clear();if(view==='settings'&&!$('#servers').hidden)backupSync?.()}
    if(changedOwner){
      pairView.invalidate();showSessions(true)
      if(view==='settings'&&!$('#identity').hidden)pairView.status()
    }
-   manager.sync()
+   manager.sync(false,updated)
    draw()
- }else{manager.sync();if(view==='overview')overview.draw()}
+ }else{manager.sync(false,updated);reach.repaint();if(view==='overview')overview.draw()}
  if(continuePair&&['NeedsLogin','Stopped','Running'].includes(data.state)){
    continuePair=false
    if(data.state!=='Running')pairView.attach()
@@ -262,7 +273,8 @@ function section(key){
    $('#'+b.dataset.section).hidden=!selected
  }
  $('.settings-body').scrollTop=0
- if(key==='identity'){drawExpiry();showSessions();pairView.status()}
+ if(key==='identity')drawExpiry()
+ syncSettings()
 }
 document.querySelectorAll('[data-section]').forEach(b=>b.onclick=()=>section(b.dataset.section))
 function page(key){
@@ -275,7 +287,8 @@ function page(key){
  document.querySelectorAll('[data-page]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.page===key)))
  if(key==='home'){devices();if(data.state)refresh()}
  else if(key==='overview'){overview.draw();refresh()}
- else if(!$('#profile').hidden){showSessions();if(!$("#identity").hidden){drawExpiry();pairView.status()}}
+ else if(!$('#profile').hidden){drawExpiry();syncSettings()}
+ queueMicrotask(automation.context)
 }
 async function perform(op,value){
  if(busy)return
@@ -292,7 +305,7 @@ async function perform(op,value){
  if(r.cancel){if(queued)await refresh();return}
  if(op==='uninstall'&&!r.error)return
  if(r.error){notify(r.error);await refresh();draw();return}
- if(op==='clearIdentity'){manager.clear();manager.sync();draw();showSessions(true);pairView.invalidate();pairView.status()}
+ if(op==='clearIdentity'){backupSync?.clear();manager.clear();manager.sync();draw();showSessions(true);pairView.invalidate();pairView.status()}
  if(op==='copyLogin'){notify('已复制登录链接，请在本机浏览器打开，勿转发。');return}
  modal.close()
  if(!['connect','disconnect'].includes(op))notify(({clearIdentity:'已清除应用内登录会话',login:'请核对设备信息并确认登录',connect:'已发起连接',disconnect:'已断开'})[op])
@@ -321,7 +334,7 @@ function openPanel(key){
    setupComputer()
  }
 }
-const roleLabels={shared:'共享设备',app:'共享应用 · TCP 443',storage:'共享存储 · TCP 445'}
+const roleLabels={shared:'共享设备',app:'共享应用',storage:'共享存储'}
 const dnsResult={
  ok:'解析正常，返回的地址与设备一致。',
  partial:'部分地址未返回，其他地址可用。',
@@ -332,7 +345,7 @@ const dnsResult={
 }
 function details(n,passive=false){
  n=manager.merge(n)
- if(!passive)shortcuts.touch(n)
+ if(!passive){shortcuts.touch(n);queueMicrotask(automation.context)}
  $('#inspector').hidden=false
  if(!passive&&matchMedia('(max-width:849px)').matches)$('#collapse').focus()
 
@@ -435,6 +448,7 @@ $('#checkUpdates').onclick=async()=>{
  button.textContent='正在检查…';$('#stopCheck').hidden=false;result.textContent='正在直连 GitHub…'
  try{
    const r=await network.call('checkUpdates')
+   $('#installUpdate').textContent='下载并安装'
    $('#updateActions').hidden=!r.available
    result.textContent=r.error||(r.available?
      '发现新版 v'+r.latest+'（'+Math.ceil(r.size/1048576)+' MB）。原地更新将保留配置。':
@@ -498,7 +512,7 @@ network.onIdentityClosed(reason=>{
  const account=$('#identityTitle').textContent==='账号中心'
  identityPanel.close()
  if(reason==='replace'||reason==='clear')return
- if(reason==='success'||!reason||account){manager.sync(true);showSessions(true);pairView.invalidate();if(view==='settings'&&!$('#identity').hidden)pairView.status()}
+ if(reason==='success'||!reason||account){if(account)backupSync?.clear();manager.sync(true);showSessions(true);pairView.invalidate();if(view==='settings'&&!$('#identity').hidden)pairView.status()}
  refresh()
 })
 network.onIdentityError(()=>notify('无法加载身份服务，请检查网络或在设置中切换到系统浏览器。'))
@@ -543,12 +557,14 @@ async function initialize(){
      else if(key==='autoRefresh'&&input.checked&&prefs.configured)refresh()
      else if(key==='offline')$('#filter').value=input.checked?'all':'online'
      else if(key==='keepTray')diagnostics()
+     automation.dependencies()
    }
  }
  setupServers(prefs)
- setupBackup(prefs)
+ backupSync=setupBackup(prefs)
+ automation.setup(prefs)
  if(prefs.configured===false){
-   for(const el of document.querySelectorAll('[data-page=home],[data-page=overview],#profile,[data-section=support],[data-section=network],[data-section=identity]'))el.hidden=true
+   for(const el of document.querySelectorAll('[data-page=home],[data-page=overview],#profile,[data-section=support],[data-section=automation],[data-section=network],[data-section=identity]'))el.hidden=true
    $('#keepTray').closest('label').hidden=true
    section('servers')
    page('settings')
@@ -558,11 +574,15 @@ async function initialize(){
  section('identity')
  $('#filter').value=prefs.offline?'all':'online'
  page('home')
+ let lastSnapshot=0
+ network.onSnapshot(snapshot=>{
+   lastSnapshot=Date.now()
+   if(!document.hidden)refresh({snapshot})
+ })
  let retry
  const recover=()=>{
    clearTimeout(retry)
-   refresh()
-   retry=setTimeout(refresh,1800)
+   retry=setTimeout(()=>{if(Date.now()-lastSnapshot>350)refresh()},200)
  }
  network.onNetworkChange(()=>{if($('#autoRefresh').checked&&!document.hidden)refresh()})
  network.onResume(recover)
@@ -573,10 +593,11 @@ async function initialize(){
  continuePair=prefs.continuePair
  continueLogin=prefs.continueLogin&&!continuePair
  refresh()
- // Keep refreshing transitions even when routine device polling is disabled.
+ // Even in manual mode, resolve transient states if a main-process notification is missed.
  setInterval(()=>{
-   if($('#autoRefresh').checked||$('#joined')||data.auth||data.error||['Starting','NoState','NeedsMachineAuth'].includes(data.state)||
-      (data.state==='Running'&&data.self?.online===false))refresh()
+   if(!document.hidden&&Date.now()-lastSnapshot>=4000&&
+     (data.auth||data.error||$('#joined')||['NoState','Starting','NeedsMachineAuth'].includes(data.state)||
+     (data.state==='Running'&&data.self?.online===false)))refresh()
  },4000)
 }
 window.addEventListener('DOMContentLoaded',initialize,{once:true})

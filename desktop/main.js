@@ -33,11 +33,14 @@ let win,tray,quitting=false,lastMenu='',changing=false
 const tools=require('./desktop-tools')
 let trayBase
 const themes=['system','light','dark']
-const preferences={theme:'system',externalBrowser:false,keepTray:true,autoRefresh:true,offline:true}
+const policy=require('./background/policy')
+let background,automatic,autoMessage,screenLocked=false,sleeping=false
+const visible=()=>!win.isDestroyed()&&win.isVisible()&&!win.isMinimized()
+const preferences={...policy.defaults,theme:'system',externalBrowser:false,keepTray:true,autoRefresh:true,offline:true}
 const prefFile=path.join(app.getPath('userData'),'preferences.json')
 try{
   const saved=JSON.parse(fs.readFileSync(prefFile,'utf8'))
-  for(const key of Object.keys(preferences))if(key==='theme'?themes.includes(saved[key]):typeof saved[key]==='boolean')preferences[key]=saved[key]
+  for(const key of Object.keys(preferences))if(key==='theme'?themes.includes(saved[key]):policy.valid(key,saved[key]))preferences[key]=saved[key]
 }catch{}
 async function uninstall(){
   if(!app.isPackaged)return {error:'开发模式不能卸载已安装的客户端。'}
@@ -197,7 +200,7 @@ async function installUpdate(){
   const timeout=setTimeout(()=>controller.abort(),30*60*1000)
   let file
   try{
-    file=await updates.download(selected,app.getPath('temp'),controller.signal,pct=>{
+    file=await automatic?.take(selected)||await updates.download(selected,app.getPath('temp'),controller.signal,pct=>{
       if(!win.isDestroyed())win.webContents.send('update-progress',pct)
     },undefined,process.platform,routes)
     clearTimeout(timeout)
@@ -223,6 +226,54 @@ async function installUpdate(){
     transfer=null
   }
 }
+function snapshot(s,automation){
+  return {...s,auth:!!s.auth,events:watchdog.history(),automation}
+}
+function startBackground(){
+  const profile=app.getPath('userData')
+  let previousState,owner
+  automatic=require('./background/updates').automatic({
+    p:preferences,profile,
+    available:()=>app.isPackaged&&!transfer&&!updateRequest&&!changing&&!quitting&&!sleeping&&!screenLocked&&require('electron').net.isOnline(),
+    check:()=>handle('checkUpdates'),
+    cancel:()=>checkController?.abort(),
+    async download(r,controller){
+      transfer=controller
+      try{
+        return await updates.download(r,app.getPath('temp'),AbortSignal.any([controller.signal,AbortSignal.timeout(1800000)]),
+          pct=>{if(!win.isDestroyed())win.webContents.send('update-progress',pct)},undefined,process.platform,routes)
+      }finally{transfer=null}
+    },
+    install:async r=>{
+      if(!win.isFocused()||!visible()||!preferences.scheduledInstall)return {cancel:true}
+      release=r
+      return installUpdate()
+    },
+    notify:msg=>{autoMessage=msg;if(!win.isDestroyed())win.webContents.send('automatic',msg)}
+  })
+  background=require('./background/runtime').runtime({
+    net,p:preferences,file:path.join(profile,'network-history.json'),
+    battery:()=>powerMonitor.isOnBatteryPower(),
+    updates:(slow,cost,shown)=>automatic.tick(slow,cost,shown&&win.isFocused()),
+    async readDevices(){
+      const verified=await verifyLogin()
+      return management.handle({action:'list'},verified?.enrolled===false)
+    },
+    primary:()=>pairs.handle({op:'primaryStatus'}),
+    renew:async()=>{await verifyLogin();return authWindow.renew()},
+    emit:(s,meta)=>{
+      if(s.state==='Running')authWindow.complete()
+      const state=JSON.stringify([s.state,s.account,s.siteId,s.self?.nodeId,s.self?.online,!!s.auth])
+      const current=JSON.stringify([s.siteId,s.self?.nodeId,s.account])
+      if(owner&&owner!==current)require('./backup').clear()
+      owner=current
+      const changed=state!==previousState
+      previousState=state
+      if(changed||preferences.smart||preferences.autoRefresh||s.auth||['NoState','Starting','NeedsMachineAuth'].includes(s.state)||s.self?.online===false)
+        win.webContents.send('snapshot',snapshot(s,meta))
+    }
+  })
+}
 async function handle(op,value){
   if(op==='pairDecision'){
     if(!review||value?.id!==review.id||!['approve','cancel'].includes(value.action))throw Error('Invalid input')
@@ -233,19 +284,29 @@ async function handle(op,value){
     await verifyLogin()
     return require("./backup").handle(value,authWindow,confirm,dialog,win)
   }
-  if(op==='pair'&&configured)return pairs.handle(value)
+  if(op==='context'&&configured){background.context(value);return {ok:true}}
+  if(op==='pair'&&configured){
+    if(value.op==='primaryStatus')return !screenLocked&&!sleeping&&await background.master()||{error:'暂时无法确认主设备。'}
+    if(!['setPrimary','unsetPrimary'].includes(value.op))return pairs.handle(value)
+    try{return await pairs.handle(value)}finally{background.forget('primary');background.forget('devices')}
+  }
   if(op==='configure'&&!configured)return configureSite(value)
   if(!configured){
     if(!['settings','setting','uninstall','checkUpdates','installUpdate','cancelUpdate'].includes(op))
       return {error:'请先选择设备配对、账号登录或服务器配置。'}
   }
-  if(op==='linkRestored'){watchdog.wake('系统网络恢复');return {ok:true}}
+  if(op==='linkRestored'){automatic.pause();background.wake();watchdog.wake('系统网络恢复');return {ok:true}}
   if(op==='closeIdentity'){authWindow.close();return {ok:true}}
   if(op==='identitySessions')return require('./sessions').manage(authWindow.partition,undefined,confirm)
   if(op==='revokeSession'&&typeof value==='string')return require('./sessions').manage(authWindow.partition,value,confirm)
   if(op==='devices'){
-    const verified=await verifyLogin()
-    return management.handle(value,verified?.enrolled===false)
+    if(value.action==='list'){
+      if(screenLocked||sleeping)return {temporary:true,error:'请解锁后查看管理信息。'}
+      const r=await background.devices(value.force===true)
+      return r||{temporary:true,error:'设备管理连接暂不可用。'}
+    }
+    await verifyLogin()
+    try{return await management.handle(value)}finally{background.forget('devices')}
   }
   if(op==='cancelUpdate'){checkController?.abort();transfer?.abort();return {ok:true}}
   if(op==='installUpdate')return installUpdate()
@@ -268,7 +329,7 @@ async function handle(op,value){
     try{await fs.promises.writeFile(result.filePath,JSON.stringify(summary,null,2),{flag:'wx',mode:0o600});return {ok:true}}
     catch{return {error:'请另选一个可写的新文件。'}}
   }
-  if(op==='settings')return {...preferences,startup:tools.startupEnabled(app),windows:process.platform==='win32',version:app.getVersion(),configured,
+  if(op==='settings')return {...preferences,autoMessage,startup:tools.startupEnabled(app),windows:process.platform==='win32',version:app.getVersion(),configured,
     fingerprint:site.fingerprint,continuePair:configured&&app.commandLine.hasSwitch('continue-pair'),continueLogin:!!site.fingerprint&&app.commandLine.hasSwitch('continue-login'),
     host:site.server?new URL(site.server).hostname:'未配置服务器',issuer:site.server?new URL(site.issuer).hostname:''}
   if(op==='setting'){
@@ -276,18 +337,27 @@ async function handle(op,value){
       try{if(app.isPackaged&&tools.startup(app,value.enabled)===value.enabled)return {ok:true}}catch{}
       return {error:'无法修改系统启动项，请检查系统权限。'}
     }
-    if(!Object.hasOwn(preferences,value.key)||(value.key==='theme'?!themes.includes(value.enabled):typeof value.enabled!=='boolean'))throw Error('Invalid input')
+    if(!Object.hasOwn(preferences,value.key)||(value.key==='theme'?!themes.includes(value.enabled):!policy.valid(value.key,value.enabled)))throw Error('Invalid input')
     const next={...preferences,[value.key]:value.enabled}
+    if(!next.autoCheck)next.autoDownload=false
+    if(!next.autoDownload)next.scheduledInstall=false
     fs.writeFileSync(prefFile,JSON.stringify(next),{mode:0o600})
     Object.assign(preferences,next)
+    if(Object.hasOwn(policy.defaults,value.key)||value.key==='autoRefresh'){
+      if(['autoCheck','autoDownload'].includes(value.key))automatic?.configure()
+      background?.configure(value.key)
+      watchdog?.wake()
+    }
     if(value.key==='theme')nativeTheme.themeSource=next.theme
     return {ok:true}
   }
   if(op==='clearIdentity'){
     if(!await confirm('清除应用内登录会话？','下次访问账号中心时需重新登录。已注册设备的网络连接不受影响。'))return {cancel:true}
+    background.invalidate()
     pairs.clear()
     require("./backup").clear()
     await authWindow.clear(management.logout)
+    background.invalidate()
     return {ok:true}
   }
   if(op==='uninstall')return transfer?{error:'请先结束更新。'}:uninstall()
@@ -299,7 +369,7 @@ async function handle(op,value){
     return {ok:true}
   }
   if(['testService','testConnection','diagnoseDNS'].includes(op)){
-    const result=await (op==='testService'?net.service(value):op==='testConnection'?net.probe(value):net.checkDNS(value))
+    const result=await (op==='testService'?net.service(value):op==='testConnection'?background.test(value):net.checkDNS(value))
     if(op==='testService')watchdog.record(result.code==='connected'?'TCP 连接成功':'TCP 未建立连接')
     if(op==='testConnection')watchdog.record(result.error?'探测未完成':result.received?'收到私网应答':'私网探测无应答')
     if(op==='diagnoseDNS')watchdog.record(result.code==='ok'?'系统 DNS 匹配':result.code==='partial'?'DNS 只返回部分地址':'DNS 需检查')
@@ -314,7 +384,8 @@ async function handle(op,value){
     if(s.state==='Running')authWindow.complete()
     updateTray(s)
     watchdog.observe(s).catch(()=>{})
-    return {...s,auth:!!s.auth,events:watchdog.history()}
+    background.accept(s,visible(),false)
+    return snapshot(s,background.view(s))
   }
   if(op==='loginHint'||op==='copyLoginHint'){
     const host=new URL(site.server).hostname
@@ -430,9 +501,17 @@ else app.whenReady().then(async()=>{
   session.defaultSession.setPermissionRequestHandler((wc,p,done)=>done(false))
   session.defaultSession.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*']},(_,done)=>done({cancel:true}))
   const icon=nativeImage.createFromPath(path.join(__dirname,'icon.png'))
-  win=new BrowserWindow({width:1040,height:728,minWidth:800,minHeight:580,icon,autoHideMenuBar:true,
+  const autostart=app.commandLine.hasSwitch('autostart')
+  if(configured&&app.isPackaged&&!autostart){
+    const first=!fs.existsSync(prefFile)&&!fs.existsSync(path.join(app.getPath('userData'),'startup-initialized'))
+    try{
+      if(tools.startupEnabled(app)||first&&(app.commandLine.hasSwitch('continue-login')||app.commandLine.hasSwitch('continue-pair')))tools.startup(app,true)
+      fs.writeFileSync(path.join(app.getPath('userData'),'startup-initialized'),'1')
+    }catch{}
+  }
+  win=new BrowserWindow({show:!(autostart&&configured&&preferences.silentStart),width:1040,height:728,minWidth:800,minHeight:580,icon,autoHideMenuBar:true,
     backgroundColor:nativeTheme.shouldUseDarkColors?'#111315':'#f6f7f9',webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,preload:path.join(__dirname,'preload.js')}})
-  app.on('before-quit',()=>{quitting=true;transfer?.abort()})
+  app.on('before-quit',()=>{quitting=true;transfer?.abort();automatic?.close();background?.pause(true)})
   if(configured){
     const {engine,binary,watchSession}=require('./engine')
     const auth=require('./auth')
@@ -441,14 +520,14 @@ else app.whenReady().then(async()=>{
     app.once('will-quit',net.close)
     if(app.isPackaged||!process.env.PLNET_TEST_SOCKET){
       const stop=watchSession(binary(process.platform),undefined,3000,()=>{
-        if(!win.isDestroyed()&&preferences.autoRefresh&&win.isVisible()&&!win.isMinimized())
-          win.webContents.send('network-changed')
+        if(!sleeping&&preferences.autoRefresh)watchdog?.wake()
       })
       app.once('will-quit',stop)
     }
     authWindow=auth.identity(win)
     pairs=pairing.pairing(win,net,authWindow,verifyLogin,confirm,reviewPair)
     management=require('./devices/client').management(authWindow.partition,authWindow,net,confirm,pairs.send)
+    startBackground()
     trayBase=icon
     tray=new Tray(icon.resize({width:24,height:24}))
     updateTray({state:'NoState'})
@@ -458,21 +537,27 @@ else app.whenReady().then(async()=>{
     watchdog=require('./recovery').recovery(net,{
       interfaces:()=>Object.values(require('node:os').networkInterfaces()).flat()
         .filter(n=>n&&!n.internal).map(n=>n.address).sort().join(','),
-      available:()=>!changing&&!transfer&&require('electron').net.isOnline(),
+      networkChanged:()=>{automatic.pause();background.networkChanged()},
+      delay:()=>sleeping?60000:visible()?4000:8000,
+      available:()=>preferences.autoRecover&&!sleeping&&!changing&&!transfer&&require('electron').net.isOnline(),
       changed:s=>{
         if(win.isDestroyed())return
         updateTray(s||{})
-        if(preferences.autoRefresh&&win.isVisible())win.webContents.send('network-resume')
+        if(s)background.accept(s,visible())
+        else if(visible()&&(app.isPackaged||!process.env.PLNET_TEST_SOCKET))win.webContents.send('snapshot',{error:'无法读取网络引擎'})
       }
     })
     watchdog.start()
     app.once('will-quit',watchdog.stop)
     function wake(reason){
+      if(reason)background.wake()
       watchdog.wake(reason)
-      if(!win.isDestroyed())win.webContents.send('network-resume')
+      if(visible()&&(!preferences.autoRefresh||reason))win.webContents.send('network-resume')
     }
-    powerMonitor.on('resume',()=>wake('系统唤醒'))
-    powerMonitor.on('unlock-screen',()=>wake('桌面解锁'))
+    powerMonitor.on('suspend',()=>{sleeping=true;automatic.pause();background.pause(true)})
+    powerMonitor.on('resume',()=>{sleeping=false;background.pause(false);wake('系统唤醒')})
+    powerMonitor.on('lock-screen',()=>{screenLocked=true;automatic.pause();background.lock(true)})
+    powerMonitor.on('unlock-screen',()=>{screenLocked=false;background.lock(false);wake('桌面解锁')})
     win.on('show',()=>wake())
     win.on('restore',()=>wake())
   }else app.on('second-instance',()=>{win.show();win.focus()})

@@ -4,11 +4,12 @@ function setupBackup(prefs){
  root.hidden=false
  const el=name=>root.querySelector('[name="'+name+'"]')
  const message=root.querySelector('p'),points=el('points'),plan=el('plan')
- let state,login=false,busy=false
+ let generation=0,state,login=false,busy=false,dirty=false,next=0
+ plan.addEventListener('input',()=>{dirty=true})
  const when=t=>t?new Date(t*1000).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}):'—'
  const size=n=>n<1048576?Math.ceil(n/1024)+' KiB':(n/1048576).toFixed(2)+' MiB'
  function render(s){
-   state=s
+   state=s;dirty=false
    plan.hidden=false
    el('enabled').checked=s.enabled
    for(const key of ['keep','period','time'])el(key).value=s[key]
@@ -33,10 +34,12 @@ function setupBackup(prefs){
    }
    message.textContent=s.failure?'上次未完成 · '+s.failure:s.points.length?'最近成功 '+when(s.points[0].at)+' · 建议导出到其他设备。':'暂无恢复点。首次开启会立即备份。'
  }
- async function run(op,id){
-   if(busy)return
+ async function run(op,id,passive=false){
+   if(busy||passive&&(dirty||login||Date.now()<next))return
+   next=Date.now()+300000
+   const current=generation
    const enabled=el('enabled').checked,keep=Number(el('keep').value)
-   const input={op,id,login,revision:state?.revision}
+   const input={op,id,login:!passive&&login,revision:state?.revision}
    if(op==='save')Object.assign(input,{enabled,keep,period:Number(el('period').value),time:el('time').value})
    if(op==='manual'||op==='save'){
      const add=op==='manual'||(enabled&&!state.enabled)
@@ -51,11 +54,13 @@ function setupBackup(prefs){
      if(retired.length)input.warning='将淘汰 '+retired.map(p=>when(p.at)).join('、')+'。'
    }
    busy=true
-   root.inert=true
-   el('pass').value=el('repeat').value=''
+   root.inert=!passive
+   if(!passive)el('pass').value=el('repeat').value=''
    message.textContent='正在处理…'
    try{
      const r=await network.call('backup',input)
+     if(generation!==current)return
+     if(passive&&dirty){message.textContent='已保留未提交的修改。';return}
      if(r.cancel){message.textContent='操作已取消。';return}
      if(!r.ok){
        login=!!r.login
@@ -72,4 +77,14 @@ function setupBackup(prefs){
    }finally{busy=false;root.inert=false}
  }
  for(const [name,op] of [['refresh','status'],['save','save'],['manual','manual']])el(name).onclick=()=>run(op)
+ const sync=()=>run('status',undefined,true)
+ sync.clear=()=>{
+   generation++;state=null;login=false;dirty=false;next=0
+   el('pass').value=el('repeat').value=''
+   plan.hidden=true;points.replaceChildren()
+   el('summary').textContent='仅备份屿连站点，独立身份服务另行管理。'
+   el('refresh').textContent='查看备份'
+   message.textContent='仅服务器备份管理员可用。'
+ }
+ return sync
 }

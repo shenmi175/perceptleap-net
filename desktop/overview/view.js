@@ -27,7 +27,7 @@ const overview=(()=>{
    b.append(icon(glyph),el('span',label),el('strong','—'))
    metrics.append(b)
  }
- function sample(s,counters){
+ function sample(s,counters,meta){
    const id=s.state==='Running'&&s.self?.nodeId&&s.self.online!==false?JSON.stringify([s.siteId,s.self?.nodeId,s.account]):null
    if(id!==scope){reach.reset();leave();scope=id;tests.clear();cursor=null;testing=null;pageIndex=0;filter.value='all'}
    reach.sample(s)
@@ -36,6 +36,14 @@ const overview=(()=>{
    for(const [nodeId,t] of tests)if(!valid({nodeId,ip:t.ip}))tests.delete(nodeId)
    stamp=Date.now()
    history.sample(id?s:{},counters,stamp)
+   if(id&&meta?.traffic?.length)history.points.splice(0,history.points.length,...meta.traffic)
+   automatic.clear()
+   for(const {id,points} of meta?.samples||[]){
+     const t=points.at(-1)
+     if(!t||!valid({nodeId:id,ip:t.ip}))continue
+     automatic.set(id,points)
+     if(stamp-t.time<60000&&(!tests.has(id)||tests.get(id).time<t.time))tests.set(id,t)
+   }
  }
  function chart(){
    const windowMs=minutes*60000
@@ -135,10 +143,13 @@ const overview=(()=>{
    action.onclick=()=>connected()?openNode(self):page('home')
  }
  const select=$('#qualityTarget'),toggle=$('#monitor')
+ const automatic=new Map()
+ select.onchange=()=>{draw();automation.context()}
  let monitor=null,optionsKey='',timer
  function leave(){
    clearTimeout(timer)
    monitor=null
+   queueMicrotask(automation.context)
  }
  document.addEventListener('visibilitychange',()=>{
    if(document.hidden)leave()
@@ -160,13 +171,18 @@ const overview=(()=>{
    select.disabled=!n||!!monitor
    toggle.disabled=!monitor&&(!n||!!testing)
    toggle.textContent=monitor?'停止监测':'开始监测'
-   $('#qualityStats').hidden=!monitor
+   automation.summary(n)
+   queueMicrotask(automation.context)
    const note=$('#qualityNote')
-   if(!monitor){
-     note.textContent='每 10 秒向所选设备发送 3 次私网探测，离开页面即停止。'
+   const window=monitor?.window||qualityWindow()
+   if(!monitor&&n)for(const p of automatic.get(n.nodeId)||[])window.add(p,p.time,p.route)
+   const {points,read}=window
+   read(Date.now())
+   $('#qualityStats').hidden=!monitor&&!points.length
+   if(!monitor&&!points.length){
+     note.textContent=automation.smart()?'暂无近期样本。智能监测按设置范围轮询，手动监测仅在此页运行。':'每 10 秒向所选设备发送 3 次私网探测，离开页面即停止。'
      return
    }
-   const {points,read}=monitor.window
    const stats=read(Date.now())
    $('#qualityLatency').textContent=latencyText(stats.ms)
    $('#qualityLoss').textContent=stats.loss==null?'—':stats.loss+'%'
@@ -318,5 +334,5 @@ const overview=(()=>{
    b.disabled=true
    try{await refresh()}finally{b.disabled=false}
  }
- return {sample,draw,leave,probe,result:resultFor,probing:id=>id?testing?.nodeId===id:!!testing}
+ return {monitoring:()=>!!monitor,sample,draw,leave,probe,result:resultFor,probing:id=>id?testing?.nodeId===id:!!testing}
 })()

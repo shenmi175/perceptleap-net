@@ -1,6 +1,6 @@
 // The service owns connection intent. Never invoke up, login or down here.
 // Wake/rebind only a still-running engine with a matching identity.
-function recovery(net,{changed=()=>{},available=()=>true,clock=Date.now,interfaces}={}){
+function recovery(net,{changed=()=>{},available=()=>true,clock=Date.now,interfaces,networkChanged=()=>{},delay=()=>4000}={}){
  const events=[]
  let identity,lastState,lastPeers,links,started,remaining=0
  function record(event){
@@ -19,7 +19,7 @@ function recovery(net,{changed=()=>{},available=()=>true,clock=Date.now,interfac
    if(interfaces){
      let next
      try{next=interfaces()}catch{return}
-     if(links!==undefined&&links!==next)transition('网络接口变化')
+     if(links!==undefined&&links!==next){transition('网络接口变化');networkChanged()}
      links=next
    }
    const state=s.state==='Stopped'||s.wantRunning===false?'已停止连接':
@@ -69,17 +69,17 @@ function recovery(net,{changed=()=>{},available=()=>true,clock=Date.now,interfac
    running=true
    const current=epoch
    try{
-     if(remaining||!lastRead||clock()-lastRead>=5500){
+     if(remaining||!lastRead||clock()-lastRead>=delay()-200){
        const s=await net.status()
        if(current!==epoch||stopped)return
-       changed(s)
        await observe(s)
+       changed(s)
      }
    }catch{
      if(current===epoch&&!stopped){failures++;if(failures===1)record('暂时无法读取引擎');changed(null)}
    }finally{
      running=false
-     if(current===epoch)schedule(failures?Math.min(30000,1000*2**(failures-1)):remaining?1200:4000)
+     if(current===epoch)schedule(failures?Math.min(30000,1000*2**(failures-1)):remaining?1200:delay())
    }
  }
  function wake(reason){
