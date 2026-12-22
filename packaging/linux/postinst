@@ -3,4 +3,5 @@ set -e
 if [ "$1" = configure ]; then
     systemctl daemon-reload
     systemctl enable --now perceptleap-net.service
+    /opt/perceptleap-net/agent-control start
 fi

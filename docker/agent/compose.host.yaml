@@ -2,7 +2,7 @@
 name: isletlink-storage
 services:
   storage:
-    image: isletlink/agent:0.1.0
+    image: isletlink/agent:0.2.0
     pull_policy: never
     restart: unless-stopped
     read_only: true
@@ -11,6 +11,8 @@ services:
     tmpfs: [/tmp]
     network_mode: host
     environment:
+      ISLET_MONITOR: ${ISLET_MONITOR:-0}
+      ISLET_HISTORY: ${ISLET_HISTORY:-0}
       CONTROL_URL: ${CONTROL_URL:?Set the private HTTPS control URL}
       NODE_NAME: ${STORAGE_NAME:-nas-storage}
       ROLE: storage

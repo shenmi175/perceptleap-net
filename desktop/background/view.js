@@ -61,7 +61,16 @@ const automation=(()=>{
  }
  function sample(meta){
    current=meta||{}
-   input('resourceState').textContent=current.failed?'历史记录无法写入，请检查本机磁盘和权限。':
+   input('agentState').textContent=current.unavailable?'后台服务不可用 · 自动监测已暂停，正在重试':current.agent?'后台服务 v'+current.agent+' · 退出桌面后仍可运行':'等待服务状态'
+   input('historyStats').hidden=!current.stats
+   const volume=v=>(v/1048576).toFixed(2)+' MiB'
+   input('statsRows').replaceChildren(...(current.stats||[]).map(r=>{
+     const row=document.createElement('p')
+     row.textContent='近 '+r.days+' 天 · 接收 '+volume(r.down)+' · 发送 '+volume(r.up)+
+       (r.sent?' · 平均 '+(r.received?Math.round(r.average)+' ms':'—')+' · 丢包 '+Math.round(100*(1-r.received/r.sent))+'%':' · 暂无探测')
+     return row
+   }))
+   input('resourceState').textContent=current.migrationError?'旧历史未能迁移，原文件已保留。':current.failed?'历史记录无法写入，请检查本机磁盘和权限。':
      (current.slow?'已降低后台频率':'正常频率')+' · '+({free:'非计费网络',metered:'按流量计费',unknown:'网络费用未知'}[current.cost]||'等待网络信息')
    const dns=current.dns
    input('dnsCheckState').textContent=dns?'最近检查 '+new Date(dns.time).toLocaleTimeString()+' · '+(dns.code==='ok'?'匹配':'请在本机详情核对 DNS'):'连接或引擎报告异常时核对本机私网域名。系统 DNS 配置异常时，查询可能离开私网。'
@@ -78,5 +87,5 @@ const automation=(()=>{
    label.textContent='本地历史 · 近 '+current.retention+' 小时 · '+(past.count?
      past.count+' 轮 · 平均 '+avg+' · 丢包 '+Math.round(100*(1-past.received/(3*past.count)))+'% · 最近 '+new Date(past.time).toLocaleString():'暂无测量')
  }
- return {setup,dependencies,sample,context,summary,smart:()=>current.smart}
+ return {saved:()=>current,setup,dependencies,sample,context,summary,smart:id=>current.agent&&current.smart&&(input("targets").value==="all"||shortcuts.pins().includes(id))}
 })()

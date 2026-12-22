@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+owner=/var/lib/perceptleap-net-owner
+[ -f "$owner" ] || exit 0
+uid=$(cat "$owner")
+case "$uid" in ''|0|*[!0-9]*) exit 1;; esac
+unit="isletlink-agent@$uid.service"
+case "$1" in
+  start) systemctl enable --now "$unit" ;;
+  stop) systemctl stop "$unit" ;;
+  disable) systemctl disable --now "$unit" ;;
+  *) exit 1 ;;
+esac

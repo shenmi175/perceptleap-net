@@ -170,7 +170,7 @@ const overview=(()=>{
    if(monitor&&(!n||monitor.id!==n.nodeId||monitor.ip!==n.ip))leave()
    select.disabled=!n||!!monitor
    toggle.disabled=!monitor&&(!n||!!testing)
-   toggle.textContent=monitor?'停止监测':'开始监测'
+   toggle.textContent=monitor?'停止连续监测':'连续监测'
    automation.summary(n)
    queueMicrotask(automation.context)
    const note=$('#qualityNote')
@@ -180,7 +180,7 @@ const overview=(()=>{
    read(Date.now())
    $('#qualityStats').hidden=!monitor&&!points.length
    if(!monitor&&!points.length){
-     note.textContent=automation.smart()?'暂无近期样本。智能监测按设置范围轮询，手动监测仅在此页运行。':'每 10 秒向所选设备发送 3 次私网探测，离开页面即停止。'
+     note.textContent=automation.smart(n?.nodeId)&&n?'后台监测已开启 · 等待采样。连续监测仅在此页运行。':'每 10 秒向所选设备发送 3 次私网探测，离开页面即停止。'
      return
    }
    const stats=read(Date.now())
@@ -195,7 +195,7 @@ const overview=(()=>{
      bar.title=clock(p.time)+' · '+p.route+' · '+(p.error?'探测失败':latencyText(p.ms)+' · 收到 '+p.received+'/'+p.sent)
      return bar
    }))
-   note.textContent=points.length?'近 5 分钟 · 收到 '+stats.received+'/'+stats.sent+' 次应答 · '+clock(points.at(-1).time)+' 更新'+
+   note.textContent=points.length?(!monitor&&automation.smart(n?.nodeId)?'后台监测中 · ':'')+'近 5 分钟 · 收到 '+stats.received+'/'+stats.sent+' 次应答 · '+clock(points.at(-1).time)+' 更新'+
      (stats.errors?' · '+stats.errors+' 轮异常未计入丢包':''):'正在测量首次往返延迟…'
  }
  toggle.onclick=()=>{

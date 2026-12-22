@@ -21,6 +21,16 @@ SetCompress force
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "SimpChinese"
 !include "reinstall.nsh"
+!macro AgentAction ACTION
+  StrCpy $0 1
+  ${DisableX64FSRedirection}
+  ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${ENGINE_DIR}\agent.ps1" -Action ${ACTION}' $0
+  ${EnableX64FSRedirection}
+  ${If} $0 != 0
+    MessageBox MB_ICONSTOP "后台服务操作失败，请检查服务归属及系统权限。"
+    Abort
+  ${EndIf}
+!macroend
 !macro RemoveEngineFiles
   Delete /REBOOTOK "${ENGINE_DIR}\tailscale.exe"
   Delete /REBOOTOK "${ENGINE_DIR}\tailscaled.exe"
@@ -41,6 +51,9 @@ Section
     MessageBox MB_ICONSTOP "目录仍有其他文件，已保留这些文件。请重新运行安装包并选择新目录。" /SD IDOK
     Abort
   clientFiles:
+  Delete "$INSTDIR\resources\app\recovery.js"
+  Delete "$INSTDIR\resources\app\background\history.js"
+  Delete "$INSTDIR\resources\app\background\updates.js"
   Delete "$INSTDIR\resources\app\setup.html"
   Delete "$INSTDIR\resources\app\devices\access.js"
   SetOutPath "$INSTDIR"
@@ -77,6 +90,12 @@ Section
     Abort
   ${EndIf}
   registration:
+  SetOutPath "${ENGINE_DIR}"
+  File "agent.ps1"
+  !insertmacro AgentAction Stop
+  File /oname=agent-NOTICES.txt "${NOTICES}"
+  File "${AGENT}"
+  !insertmacro AgentAction Start
   ; Only install recovery for the registered, product-owned engine.
   ReadRegStr $0 HKLM "SYSTEM\CurrentControlSet\Services\Tailscale" "ImagePath"
   ${If} $0 == '"${ENGINE_DIR}\tailscaled.exe"'
@@ -134,6 +153,12 @@ Section "Uninstall"
   Delete "$DESKTOP\PerceptLeap Net.lnk"
   Delete "$SMPROGRAMS\IsletLink 屿连.lnk"
   Delete "$DESKTOP\IsletLink 屿连.lnk"
+  ${If} ${FileExists} "${ENGINE_DIR}\agent.ps1"
+    !insertmacro AgentAction Remove
+  ${EndIf}
+  Delete "${ENGINE_DIR}\agent-NOTICES.txt"
+  Delete /REBOOTOK "${ENGINE_DIR}\isletlink-agent.exe"
+  Delete "${ENGINE_DIR}\agent.ps1"
   DeleteRegKey HKLM "${REGKEY}"
   ${If} $KeepArg == ""
     !insertmacro RemoveEngineFiles

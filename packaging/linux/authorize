@@ -9,4 +9,8 @@ for i in $(seq 1 25); do
     sleep 0.2
 done
 /opt/perceptleap-net/engine/tailscale --socket=/run/perceptleap-net/engine.sock set --operator="$user" --update-check=false
+if [ -s /var/lib/perceptleap-net-owner ] && [ "$(cat /var/lib/perceptleap-net-owner)" != "$PKEXEC_UID" ]; then
+    /opt/perceptleap-net/agent-control disable
+fi
 printf '%s\n' "$PKEXEC_UID" >/var/lib/perceptleap-net-owner
+/opt/perceptleap-net/agent-control start

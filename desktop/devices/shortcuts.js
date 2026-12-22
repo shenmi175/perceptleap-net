@@ -9,6 +9,10 @@ const shortcuts=(()=>{
    try{
      const saved=key&&JSON.parse(localStorage.getItem(key))
      if(Array.isArray(saved?.pins)&&Array.isArray(saved?.recent))list=saved
+     else {
+       const state=automation.saved()
+       if(key&&state.owner===data.self.nodeId&&state.site===data.siteId&&Array.isArray(state.pins))list.pins=state.pins.slice()
+     }
    }catch{}
    $('#order').value=list.order==='recent'?'recent':'online'
  }

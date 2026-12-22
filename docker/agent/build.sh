@@ -15,9 +15,10 @@ if [[ ! -f .cache/linux-engine/LICENSE ]]; then
 fi
 grep '  .cache/linux-engine/' packaging/hashes | sha256sum -c -
 mkdir "$tmp/context"
-cp .cache/linux-engine/{tailscale,tailscaled,LICENSE} docker/agent/{Dockerfile,agent.py} "$tmp/context/"
+agent/build.sh linux
+cp agent/NOTICES.txt .cache/agent/isletlink-agent .cache/linux-engine/{tailscale,tailscaled,LICENSE} docker/agent/{Dockerfile,agent.py} "$tmp/context/"
 base=python:3.10-slim-bookworm
 expected=${ISLETLINK_BASE_ID:-sha256:de7990e3002468a1cd805612769761ef4b9df28476a6c6f40c9bddf0bdf9ff21}
 actual=$(docker image inspect "$base" --format "{{.Id}}")
 [[ "$actual" == "$expected" ]] || { echo "Review the base image and specify its approved ISLETLINK_BASE_ID" >&2; exit 1; }
-docker build --network=none --platform linux/amd64 -t isletlink/agent:0.1.0 "$tmp/context"
+docker build --network=none --platform linux/amd64 -t isletlink/agent:0.2.0 "$tmp/context"

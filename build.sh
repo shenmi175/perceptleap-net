@@ -6,6 +6,7 @@ if [[ -e .configured ]]; then echo "Build only from the repository root" >&2; ex
 version=$(node -p "require('./desktop/package.json').version")
 mkdir -p dist .cache
 sha256sum -c packaging/hashes
+case "${PLATFORM:-}" in win32) agent/build.sh windows;;linux) agent/build.sh linux;;*) agent/build.sh linux windows;;esac
 while read -r hash file; do
     file=${file#\*}
     if [[ -n "${PLATFORM:-}" && "$file" != *"-$PLATFORM-x64.zip" ]]; then continue; fi
@@ -20,10 +21,10 @@ while read -r hash file; do
     mkdir -p "$dest/resources/app/devices"
     mkdir -p "$dest/resources/app/overview"
     mkdir -p "$dest/resources/app/background"
-    cp desktop/background/{policy,scheduler,history,runtime,updates,view}.js "$dest/resources/app/background/"
+    cp desktop/background/{policy,scheduler,agent,runtime,view}.js "$dest/resources/app/background/"
     cp desktop/overview/{traffic.js,quality.js,probe.js,view.js,style.css} "$dest/resources/app/overview/"
     cp desktop/devices/{shortcuts.js,client.js,view.js,controls.js,service.js,reach.js,style.css} "$dest/resources/app/devices/"
-    cp desktop/{backup.js,backup-view.js,recovery.js,lifetime.js,auth.js,sessions.js,discovery.js,pair-keys.js,pairing.js,pair-view.js,setup.js,engine.js,index.html,main.js,network.js,package.json,preload.js,render.js,site.js,style.css,tray.js,workspace.css,desktop-tools.js,update-route.js,updates.js,icon.png,update-public.pem} "$dest/resources/app/"
+    cp desktop/{backup.js,backup-view.js,lifetime.js,auth.js,sessions.js,discovery.js,pair-keys.js,pairing.js,pair-view.js,setup.js,engine.js,index.html,main.js,network.js,package.json,preload.js,render.js,site.js,style.css,tray.js,workspace.css,desktop-tools.js,update-route.js,updates.js,icon.png,update-public.pem} "$dest/resources/app/"
     if [[ "$file" == *win32* ]]; then
         mv "$dest/electron.exe" "$dest/PerceptLeap Net.exe"
         cp tests/windows.ps1 "$dest/Verify.ps1"
@@ -40,7 +41,7 @@ while read -r hash file; do
          find . -type f -printf '%P\n' | tr / '\\' | while IFS= read -r f; do printf 'Delete /REBOOTOK "$INSTDIR\\%s"\n' "$f"; done
          find . -depth -mindepth 1 -type d -printf '%P\n' | tr / '\\' | while IFS= read -r d; do printf 'RMDir /REBOOTOK "$INSTDIR\\%s"\n' "$d"; done) > "$work/remove.nsh"
         export NSISDIR="$PWD/.cache/nsis/usr/share/nsis"
-        .cache/nsis/usr/bin/makensis -V2 "-DVERSION=$version" "-DPAYLOAD=$dest" "-DENGINE=$work/engine" "-DREMOVE=$work/remove.nsh" "-DOUT=$PWD/dist/PerceptLeap-Net-Setup-x64.exe" packaging/windows/setup.nsi
+        .cache/nsis/usr/bin/makensis -V2 "-DVERSION=$version" "-DPAYLOAD=$dest" "-DENGINE=$work/engine" "-DNOTICES=$PWD/agent/NOTICES.txt" "-DAGENT=$PWD/.cache/agent/isletlink-agent.exe" "-DREMOVE=$work/remove.nsh" "-DOUT=$PWD/dist/PerceptLeap-Net-Setup-x64.exe" packaging/windows/setup.nsi
     else
         mv "$dest/electron" "$dest/perceptleap-net"
         chmod 4755 "$dest/chrome-sandbox"
@@ -48,7 +49,10 @@ while read -r hash file; do
         install -d "$dest/engine"
         install -m755 .cache/linux-engine/{tailscale,tailscaled} "$dest/engine/"
         install -m644 .cache/linux-engine/LICENSE "$dest/engine/"
-        install -m755 packaging/linux/{authorize,launch,configure,import-site} "$dest/"
+        install -m644 agent/NOTICES.txt "$dest/engine/agent-NOTICES.txt"
+        install -m755 .cache/agent/isletlink-agent "$dest/engine/"
+        install -Dm644 packaging/linux/isletlink-agent@.service "$work/lib/systemd/system/isletlink-agent@.service"
+        install -m755 packaging/linux/{agent-control,authorize,launch,configure,import-site} "$dest/"
         install -m755 packaging/linux/{preinst,postinst,prerm,postrm} "$work/DEBIAN/"
         install -Dm644 packaging/linux/perceptleap-net.service "$work/lib/systemd/system/perceptleap-net.service"
         install -Dm644 desktop/icon.png "$work/usr/share/icons/hicolor/256x256/apps/perceptleap-net.png"

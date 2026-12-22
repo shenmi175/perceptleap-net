@@ -54,6 +54,7 @@
     <div id="qualityBars" aria-label="最近五分钟探测记录"></div>
    </div>
    <small id="qualityNote"></small><small id="qualityHistory" hidden></small>
+   <details id="historyStats" hidden><summary>网络历史统计</summary><div id="statsRows"></div></details>
   </section>
   <section class="paths">
    <div class="line"><h3>连接拓扑</h3><small id="pathCount"></small>
@@ -171,10 +172,10 @@
 </div>
 <h3>连接诊断</h3>
 <div class="preferences">
-<div><span>本机恢复记录<small>仅在内存中保留最近 32 条。时间差从最近一次切网、唤醒或中断开始计算。</small></span></div>
+<div><span>网络事件<small>开启本地历史后记录节点状态、路径变化和恢复事件，最多保留 14 天。</small></span></div>
 <ol id="events"></ol>
 </div>
-</div><div id="automation" class="category" hidden><h2>自动化与后台运行</h2><h3>启动与运行</h3><div class="preferences"><label><span>登录系统后启动屿连<small>只启动桌面程序，不改变组网连接开关。</small></span><input type="checkbox" role="switch" id="startup"></label>
+</div><div id="automation" class="category" hidden><h2>自动化与后台运行</h2><p id="agentState" role="status">正在连接本机后台服务…</p><h3>启动与运行</h3><div class="preferences"><label><span>登录系统后启动屿连<small>只启动桌面程序，不改变组网连接开关。</small></span><input type="checkbox" role="switch" id="startup"></label>
 <label><span>启动时最小化到托盘<small>仅在登录系统时生效，手动打开仍显示窗口。</small></span><input type="checkbox" role="switch" id="silentStart"></label>
 
 <label><span>关闭窗口时保留托盘<small>关闭窗口时继续在托盘中运行桌面客户端。</small></span><input type="checkbox" role="switch" id="keepTray"></label>
@@ -184,7 +185,7 @@
 </div><h3>网络监测</h3><div class="preferences"><label><span>智能监测<small><span id="smartHint"></span></small></span><input type="checkbox" role="switch" id="smart"></label>
 <label><span>监测设备</span><select id="targets"><option value="pins">仅收藏设备</option><option value="all">全部在线设备</option></select></label>
 <label><span>后台检测间隔</span><select id="interval"><option value="auto">自动</option><option value="60">1 分钟</option><option value="300">5 分钟</option><option value="900">15 分钟</option></select></label>
-<label><span>保存本地网络质量历史<small>最多 4096 轮，文件上限 1 MiB。关闭即清除已保存的历史。</small></span><input type="checkbox" role="switch" id="history"></label>
+<label><span>保存本地网络质量历史<small>保留 4096 轮原始样本和最长 30 天汇总，数据库与回滚日志预算 32 MiB。关闭即清除历史。</small></span><input type="checkbox" role="switch" id="history"></label>
 <label><span>最长保留时间</span><select id="retention"><option value="6">6 小时</option><option value="24">24 小时</option><option value="72">72 小时</option></select></label>
 </div><h3>资源管理</h3><div class="preferences"><label><span>使用电池时降低监测频率</span><input type="checkbox" role="switch" id="batterySaver"></label>
 <label><span>计费或未知网络减少后台请求</span><input type="checkbox" role="switch" id="meteredSaver"></label>
@@ -200,7 +201,7 @@
 <p id="updateResult" role="status">检查 GitHub Releases，安装前验证签名和哈希。访问会暴露来源 IP，不发送账号或设备信息。</p>
 <div id="updateActions" hidden><progress max="100" value="0" hidden></progress><button id="installUpdate" class="primary">下载并安装</button><button id="cancelUpdate" hidden>取消下载</button></div>
 </div><h3>自动更新</h3><div class="preferences"><label><span>每天自动检查更新<small>通过 GitHub Releases 查询，GitHub 将收到来源 IP。</small></span><input type="checkbox" role="switch" id="autoCheck"></label>
-<label><span>自动下载并校验<small>仅在非计费网络下载。安装包保留到本次退出。</small></span><input type="checkbox" role="switch" id="autoDownload"></label>
+<label><span>自动下载并校验<small>仅在非计费网络下载。后台只保留一份已校验的安装包。</small></span><input type="checkbox" role="switch" id="autoDownload"></label>
 <label><span>在维护时段安装<small>仅当客户端在前台时请求确认，仍需系统授权。</small></span><input type="checkbox" role="switch" id="scheduledInstall"></label>
 <label><span>维护时段开始 · 本地时间</span><select id="installHour"></select></label>
 </div><h3>移除客户端</h3><div class="preferences"><div><span>移除本机客户端</span><button class="danger" id="uninstall">卸载应用</button></div>

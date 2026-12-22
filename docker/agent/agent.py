@@ -91,9 +91,12 @@ def run(cfg):
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     try:
+        monitor = subprocess.Popen(["/usr/local/bin/isletlink-agent", "container"])
         attempted = False
         previous = None
         while proc.poll() is None:
+            if monitor.poll() is not None:
+                raise ValueError("Monitoring service stopped")
             try:
                 snap = status()
             except (subprocess.SubprocessError, json.JSONDecodeError):
@@ -126,6 +129,13 @@ def run(cfg):
             time.sleep(5)
         raise ValueError("Network engine stopped")
     finally:
+        if "monitor" in locals() and monitor.poll() is None:
+            monitor.terminate()
+            try:
+                monitor.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                monitor.kill()
+                monitor.wait()
         if proc.poll() is None:
             proc.terminate()
             try:
@@ -139,6 +149,7 @@ if __name__ == "__main__":
     try:
         config = settings(os.environ)
         if sys.argv[1:] == ["health"]:
+            subprocess.run(["/usr/local/bin/isletlink-agent", "container-status"], check=True, timeout=4, stdout=subprocess.DEVNULL)
             snap = status()
             sys.exit(0 if READY.exists() and verify(config, snap) and snap["Self"].get("Online") and serving(config) else 1)
         run(config)

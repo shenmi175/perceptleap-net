@@ -54,7 +54,7 @@ else:
     raise AssertionError("Stale plan accepted")
 manage(cmd,"rollback",folder)
 PY
-image=isletlink/agent:0.1.0
+image=isletlink/agent:0.2.0
 common+=(-v "$work/ca.crt:/lab.crt:ro" -e SSL_CERT_FILE=/lab.crt -e TS_NO_LOGS_NO_SUPPORT=true)
 client(){
   local node=$1 id=$2
@@ -69,7 +69,7 @@ agent(){
   local node=$1
   docker run -d "${common[@]}" --name "$name-$node" -v "$PWD/tests/agent-tcp.py:/probe.py:ro" --cap-drop ALL --read-only --security-opt=no-new-privileges:true \
     --tmpfs /tmp -v "$name-$node-state:/state" -v "$work/$node-creds:/credentials:ro" \
-    -e NODE_NAME="lab-$node" -e CONTROL_URL="$url" -e ROLE="$node" -e APP_TARGET=target:8443 "$image" >/dev/null
+    -e ISLET_HISTORY=1 -e ISLET_MONITOR=1 -e NODE_NAME="lab-$node" -e CONTROL_URL="$url" -e ROLE="$node" -e APP_TARGET=target:8443 "$image" >/dev/null
   for i in {1..45}; do
     if docker exec "$name-$node" python /opt/islet/agent.py health 2>/dev/null; then return; fi
     if [[ $(docker inspect -f '{{.State.Running}}' "$name-$node") != true ]]; then break; fi
@@ -87,6 +87,16 @@ for role in app storage; do
   chmod 444 "$work/$role-creds/auth.key"
   agent "$role"
   docker logs "$name-$role"
+  for i in {1..10};do
+    summary=$(docker exec "$name-$role" isletlink-agent container-status)
+    if python3 -c 'import sys,json; s=json.load(sys.stdin);sys.exit(not(s["live"] and s["smart"] and s["history"] and not s["storageError"]))' <<<"$summary"; then break;fi
+    sleep 1
+  done
+  echo "$summary"
+  grep -q '"live":true' <<<"$summary"
+  grep -q '"smart":true' <<<"$summary"
+  grep -q '"history":true' <<<"$summary"
+  grep -q '"storageError":false' <<<"$summary"
 done
 docker run -d "${common[@]}" --name "$name-target" --network-alias target \
   -v "$work/key:/server.key:ro" -v "$PWD/tests/agent-tcp.py:/probe.py:ro" "$base" \

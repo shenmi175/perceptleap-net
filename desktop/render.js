@@ -120,7 +120,7 @@ function diagnostics(){
    return row
  }))
  if(!entries.length)box.append(el('li','暂无记录'))
- const tray=$('#keepTray').checked?'关闭窗口会保留托盘，桌面继续监测网络。':'关闭窗口会退出桌面，停止辅助恢复。'
+ const tray=$('#keepTray').checked?'关闭窗口会保留托盘。':'关闭窗口会退出桌面，后台服务继续运行。'
  $('#trayBehavior').textContent=tray+' 主动断开后，切网或唤醒不会自动连接。'
 }
 

@@ -232,29 +232,21 @@ function snapshot(s,automation){
 function startBackground(){
   const profile=app.getPath('userData')
   let previousState,owner
-  automatic=require('./background/updates').automatic({
-    p:preferences,profile,
-    available:()=>app.isPackaged&&!transfer&&!updateRequest&&!changing&&!quitting&&!sleeping&&!screenLocked&&require('electron').net.isOnline(),
-    check:()=>handle('checkUpdates'),
-    cancel:()=>checkController?.abort(),
-    async download(r,controller){
-      transfer=controller
-      try{
-        return await updates.download(r,app.getPath('temp'),AbortSignal.any([controller.signal,AbortSignal.timeout(1800000)]),
-          pct=>{if(!win.isDestroyed())win.webContents.send('update-progress',pct)},undefined,process.platform,routes)
-      }finally{transfer=null}
-    },
-    install:async r=>{
-      if(!win.isFocused()||!visible()||!preferences.scheduledInstall)return {cancel:true}
-      release=r
-      return installUpdate()
-    },
-    notify:msg=>{autoMessage=msg;if(!win.isDestroyed())win.webContents.send('automatic',msg)}
+  const {client,request}=require('./background/agent')
+  automatic=client({
+    p:preferences,file:path.join(profile,'network-history.json'),version:app.getVersion(),
+    call:app.isPackaged?request:body=>request(body,path.join(profile,'test-agent.sock')),
+    focused:()=>app.isPackaged&&visible()&&win.isFocused()&&!sleeping&&!screenLocked&&!transfer&&!changing&&!quitting,
+    install:async r=>{release=r;return installUpdate()},
+    notify:(msg,r)=>{
+      if(updateRequest||transfer)return
+      if(r)release=r
+      autoMessage=msg
+      if(!win.isDestroyed())win.webContents.send('automatic',msg)
+    }
   })
   background=require('./background/runtime').runtime({
-    net,p:preferences,file:path.join(profile,'network-history.json'),
-    battery:()=>powerMonitor.isOnBatteryPower(),
-    updates:(slow,cost,shown)=>automatic.tick(slow,cost,shown&&win.isFocused()),
+    agent:automatic,net,p:preferences,visible,
     async readDevices(){
       const verified=await verifyLogin()
       return management.handle({action:'list'},verified?.enrolled===false)
@@ -262,6 +254,9 @@ function startBackground(){
     primary:()=>pairs.handle({op:'primaryStatus'}),
     renew:async()=>{await verifyLogin();return authWindow.renew()},
     emit:(s,meta)=>{
+      if(win.isDestroyed())return
+      updateTray(s)
+      if(!visible()||s.error&&!app.isPackaged&&process.env.PLNET_TEST_SOCKET)return
       if(s.state==='Running')authWindow.complete()
       const state=JSON.stringify([s.state,s.account,s.siteId,s.self?.nodeId,s.self?.online,!!s.auth])
       const current=JSON.stringify([s.siteId,s.self?.nodeId,s.account])
@@ -295,7 +290,7 @@ async function handle(op,value){
     if(!['settings','setting','uninstall','checkUpdates','installUpdate','cancelUpdate'].includes(op))
       return {error:'请先选择设备配对、账号登录或服务器配置。'}
   }
-  if(op==='linkRestored'){automatic.pause();background.wake();watchdog.wake('系统网络恢复');return {ok:true}}
+  if(op==='linkRestored'){background.wake();return {ok:true}}
   if(op==='closeIdentity'){authWindow.close();return {ok:true}}
   if(op==='identitySessions')return require('./sessions').manage(authWindow.partition,undefined,confirm)
   if(op==='revokeSession'&&typeof value==='string')return require('./sessions').manage(authWindow.partition,value,confirm)
@@ -308,7 +303,7 @@ async function handle(op,value){
     await verifyLogin()
     try{return await management.handle(value)}finally{background.forget('devices')}
   }
-  if(op==='cancelUpdate'){checkController?.abort();transfer?.abort();return {ok:true}}
+  if(op==='cancelUpdate'){automatic?.cancel();checkController?.abort();transfer?.abort();return {ok:true}}
   if(op==='installUpdate')return installUpdate()
   if(op==='checkUpdates'){
     if(transfer)return {error:'正在下载更新。'}
@@ -344,8 +339,7 @@ async function handle(op,value){
     fs.writeFileSync(prefFile,JSON.stringify(next),{mode:0o600})
     Object.assign(preferences,next)
     if(Object.hasOwn(policy.defaults,value.key)||value.key==='autoRefresh'){
-      if(['autoCheck','autoDownload'].includes(value.key))automatic?.configure()
-      background?.configure(value.key)
+      await background?.configure(value.key)
       watchdog?.wake()
     }
     if(value.key==='theme')nativeTheme.themeSource=next.theme
@@ -383,8 +377,8 @@ async function handle(op,value){
     const s=await net.status().catch(error=>{updateTray({});throw error})
     if(s.state==='Running')authWindow.complete()
     updateTray(s)
-    watchdog.observe(s).catch(()=>{})
-    background.accept(s,visible(),false)
+    await automatic.read(visible())
+    background.accept(s)
     return snapshot(s,background.view(s))
   }
   if(op==='loginHint'||op==='copyLoginHint'){
@@ -511,14 +505,14 @@ else app.whenReady().then(async()=>{
   }
   win=new BrowserWindow({show:!(autostart&&configured&&preferences.silentStart),width:1040,height:728,minWidth:800,minHeight:580,icon,autoHideMenuBar:true,
     backgroundColor:nativeTheme.shouldUseDarkColors?'#111315':'#f6f7f9',webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,preload:path.join(__dirname,'preload.js')}})
-  app.on('before-quit',()=>{quitting=true;transfer?.abort();automatic?.close();background?.pause(true)})
+  app.on('before-quit',()=>{quitting=true;transfer?.abort();background?.stop()})
   if(configured){
     const {engine,binary,watchSession}=require('./engine')
     const auth=require('./auth')
     accountURL=auth.accountURL
     net=engine(!app.isPackaged && process.env.PLNET_TEST_SOCKET)
     app.once('will-quit',net.close)
-    if(app.isPackaged||!process.env.PLNET_TEST_SOCKET){
+    if(process.platform==='win32'&&(app.isPackaged||!process.env.PLNET_TEST_SOCKET)){
       const stop=watchSession(binary(process.platform),undefined,3000,()=>{
         if(!sleeping&&preferences.autoRefresh)watchdog?.wake()
       })
@@ -534,29 +528,15 @@ else app.whenReady().then(async()=>{
     tray.on('click',()=>trayAction('open','show'))
     app.on('second-instance',()=>trayAction('open','show'))
     win.on('close',e=>{if(!quitting&&app.isPackaged&&preferences.keepTray){e.preventDefault();win.hide()}})
-    watchdog=require('./recovery').recovery(net,{
-      interfaces:()=>Object.values(require('node:os').networkInterfaces()).flat()
-        .filter(n=>n&&!n.internal).map(n=>n.address).sort().join(','),
-      networkChanged:()=>{automatic.pause();background.networkChanged()},
-      delay:()=>sleeping?60000:visible()?4000:8000,
-      available:()=>preferences.autoRecover&&!sleeping&&!changing&&!transfer&&require('electron').net.isOnline(),
-      changed:s=>{
-        if(win.isDestroyed())return
-        updateTray(s||{})
-        if(s)background.accept(s,visible())
-        else if(visible()&&(app.isPackaged||!process.env.PLNET_TEST_SOCKET))win.webContents.send('snapshot',{error:'无法读取网络引擎'})
-      }
-    })
+    watchdog=background
     watchdog.start()
-    app.once('will-quit',watchdog.stop)
     function wake(reason){
-      if(reason)background.wake()
-      watchdog.wake(reason)
+      watchdog.wake()
       if(visible()&&(!preferences.autoRefresh||reason))win.webContents.send('network-resume')
     }
-    powerMonitor.on('suspend',()=>{sleeping=true;automatic.pause();background.pause(true)})
-    powerMonitor.on('resume',()=>{sleeping=false;background.pause(false);wake('系统唤醒')})
-    powerMonitor.on('lock-screen',()=>{screenLocked=true;automatic.pause();background.lock(true)})
+    powerMonitor.on('suspend',()=>{sleeping=true})
+    powerMonitor.on('resume',()=>{sleeping=false;wake('系统唤醒')})
+    powerMonitor.on('lock-screen',()=>{screenLocked=true;background.lock(true)})
     powerMonitor.on('unlock-screen',()=>{screenLocked=false;background.lock(false);wake('桌面解锁')})
     win.on('show',()=>wake())
     win.on('restore',()=>wake())

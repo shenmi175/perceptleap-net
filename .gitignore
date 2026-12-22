@@ -32,3 +32,4 @@ server/devices/secrets/
 server/devices/data/
 
 *.ilb
+!agent/update-public.pem

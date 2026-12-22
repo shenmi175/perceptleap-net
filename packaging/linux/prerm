@@ -1,6 +1,6 @@
 #!/bin/sh
 set -e
 case "$1" in
-  remove|deconfigure) systemctl disable --now perceptleap-net.service ;;
-  upgrade) systemctl stop perceptleap-net.service ;;
+  remove|deconfigure) /opt/perceptleap-net/agent-control disable; systemctl disable --now perceptleap-net.service ;;
+  upgrade) /opt/perceptleap-net/agent-control stop; systemctl stop perceptleap-net.service ;;
 esac

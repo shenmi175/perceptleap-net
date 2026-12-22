@@ -1,5 +1,6 @@
 FROM python:3.10-slim-bookworm
-COPY tailscaled tailscale /usr/local/bin/
+COPY isletlink-agent tailscaled tailscale /usr/local/bin/
+COPY NOTICES.txt /usr/share/doc/isletlink-agent/NOTICES.txt
 COPY LICENSE /usr/share/doc/tailscale/LICENSE
 COPY agent.py /opt/islet/agent.py
 RUN mkdir /state && chown 65532:65532 /state && chmod 700 /state

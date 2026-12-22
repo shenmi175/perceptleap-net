@@ -5,6 +5,8 @@ case "$1" in
 esac
 # A normal removal keeps the node key, operator and site for reinstall.
 if [ "$1" = purge ]; then
+    uid=$(cat /var/lib/perceptleap-net-owner 2>/dev/null || true)
+    case "$uid" in ''|0|*[!0-9]*) ;; *) rm -rf -- "/var/lib/isletlink-agent-$uid";; esac
     rm -rf -- /var/lib/perceptleap-net /var/lib/perceptleap-net-owner
     rm -f -- /etc/perceptleap-net/site.json
 fi

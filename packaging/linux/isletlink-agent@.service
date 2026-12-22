@@ -1,0 +1,28 @@
+[Unit]
+Description=IsletLink network monitoring (%i)
+After=perceptleap-net.service
+Wants=perceptleap-net.service
+ConditionPathExists=/var/lib/perceptleap-net-owner
+[Service]
+User=%i
+Environment=TS_NO_LOGS_NO_SUPPORT=true
+StateDirectory=isletlink-agent-%i
+StateDirectoryMode=0700
+RuntimeDirectory=isletlink-agent-%i
+RuntimeDirectoryMode=0700
+UMask=0077
+ExecStart=/opt/perceptleap-net/engine/isletlink-agent
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+CapabilityBoundingSet=
+[Install]
+WantedBy=multi-user.target

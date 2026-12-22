@@ -1,4 +1,4 @@
-# IsletLink Agent 0.1.0 · DXP2800 / Linux amd64
+# IsletLink Agent 0.2.0 · DXP2800 / Linux amd64
 
 选择需要的角色，独立部署。只提供私网 TCP 入口，无桌面、文件队列或 SDK 依赖。使用非 root 用户 65532、只读根文件系统、用户态组网引擎。无需 TUN、特权模式、NET_ADMIN、Docker socket 或应用数据目录。
 
@@ -73,4 +73,12 @@ docker compose -f compose.host.yaml exec storage tailscale --socket=/tmp/engine.
 
 ## 源码构建
 
-在仓库根目录执行 docker/agent/build.sh 和 docker/agent/package.sh。构建机需安装 Docker、curl、dpkg-deb。脚本检查固定版本 Linux 引擎及许可哈希、基础镜像的本地内容 ID。预先准备 python:3.10-slim-bookworm 的 amd64 镜像。如有变更，独立核验来源及摘要后通过 ISLETLINK_BASE_ID 显式指定批准的 sha256 内容 ID。构建上下文只包含引擎、许可、Dockerfile 和入口脚本。离线包目录为 dist/agent-0.1.0。
+在仓库根目录执行 docker/agent/build.sh 和 docker/agent/package.sh。构建机需安装 Go 1.24 或更高版本、Docker、curl、dpkg-deb。脚本检查固定版本 Linux 引擎及许可哈希、基础镜像的本地内容 ID。预先准备 python:3.10-slim-bookworm 的 amd64 镜像。如有变更，独立核验来源及摘要后通过 ISLETLINK_BASE_ID 显式指定批准的 sha256 内容 ID。构建上下文只包含 Go Agent、引擎、许可、Dockerfile 和入口脚本。离线包目录为 dist/agent-0.2.0。
+
+## 后台监测
+
+镜像内的 Go 服务与桌面版共用调度、引擎适配、恢复和 SQLite 模块。每个容器使用自己的 /state/isletlink 目录。在 .env 设置 ISLET_MONITOR=1 可轮询网络策略允许的在线节点，ISLET_HISTORY=1 可保存 24 小时原始记录及最长 30 天汇总。两项默认关闭，关闭历史会清空监测记录。容器不检查桌面更新。重建容器使配置生效。通过以下命令读取本地健康摘要，不会输出密钥或地址。
+
+```bash
+docker compose exec -T $(docker compose config --services | head -1) isletlink-agent container-status
+```
