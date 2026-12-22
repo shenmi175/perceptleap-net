@@ -260,16 +260,35 @@ function startBackground(){
       if(s.state==='Running')authWindow.complete()
       const state=JSON.stringify([s.state,s.account,s.siteId,s.self?.nodeId,s.self?.online,!!s.auth])
       const current=JSON.stringify([s.siteId,s.self?.nodeId,s.account])
-      if(owner&&owner!==current)require('./backup').clear()
+      if(owner&&owner!==current){require('./backup').clear();background.forget('backup')}
       owner=current
       const changed=state!==previousState
       previousState=state
-      if(changed||preferences.smart||preferences.autoRefresh||s.auth||['NoState','Starting','NeedsMachineAuth'].includes(s.state)||s.self?.online===false)
+      if(changed||meta.manual||dashboard||preferences.smart||preferences.autoRefresh||s.auth||['NoState','Starting','NeedsMachineAuth'].includes(s.state)||s.self?.online===false)
         win.webContents.send('snapshot',snapshot(s,meta))
     }
   })
 }
+let dashboard=false
+const pairMonitor=require('./background/pair-watch').pairWatch({
+  read:input=>pairs.handle(input),
+  paused:()=>screenLocked||sleeping||quitting||win.isDestroyed(),
+  emit:event=>{if(!win.isDestroyed())win.webContents.send('pair-state',event)}
+})
+let pairTimer
+function stopPolling(){
+ pairMonitor.stop()
+ if(pairTimer){clearTimeout(pairTimer.id);pairTimer.resolve(false);pairTimer=null}
+}
 async function handle(op,value){
+  if(op==='stopPolling'){stopPolling();return true}
+  if(op==='watchPair'&&configured)return pairMonitor.start(value)
+  if(op==='pairDelay'&&configured){
+    stopPolling()
+    return new Promise(resolve=>{
+      pairTimer={resolve,id:setTimeout(()=>{pairTimer=null;resolve(!quitting)},Math.max(800,Math.min(Number(value)||2500,10000)))}
+    })
+  }
   if(op==='pairDecision'){
     if(!review||value?.id!==review.id||!['approve','cancel'].includes(value.action))throw Error('Invalid input')
     review.finish(value.action==='approve')
@@ -277,11 +296,14 @@ async function handle(op,value){
   }
   if(op==="backup"&&configured){
     await verifyLogin()
-    return require("./backup").handle(value,authWindow,confirm,dialog,win)
+    const run=()=>require("./backup").handle(value,authWindow,confirm,dialog,win)
+    if(value.op==='status'&&!value.login)return background.session('backup',300000,run,!value.passive)
+    try{return await run()}finally{background.forget('backup')}
   }
-  if(op==='context'&&configured){background.context(value);return {ok:true}}
+  if(op==='context'&&configured){dashboard=!!value.dashboard;background.context(value);return {ok:true}}
   if(op==='pair'&&configured){
     if(value.op==='primaryStatus')return !screenLocked&&!sleeping&&await background.master()||{error:'暂时无法确认主设备。'}
+    if(['pending','poll'].includes(value.op))return {error:'使用配对状态订阅'}
     if(!['setPrimary','unsetPrimary'].includes(value.op))return pairs.handle(value)
     try{return await pairs.handle(value)}finally{background.forget('primary');background.forget('devices')}
   }
@@ -348,6 +370,7 @@ async function handle(op,value){
   if(op==='clearIdentity'){
     if(!await confirm('清除应用内登录会话？','下次访问账号中心时需重新登录。已注册设备的网络连接不受影响。'))return {cancel:true}
     background.invalidate()
+    stopPolling()
     pairs.clear()
     require("./backup").clear()
     await authWindow.clear(management.logout)
@@ -505,7 +528,7 @@ else app.whenReady().then(async()=>{
   }
   win=new BrowserWindow({show:!(autostart&&configured&&preferences.silentStart),width:1040,height:728,minWidth:800,minHeight:580,icon,autoHideMenuBar:true,
     backgroundColor:nativeTheme.shouldUseDarkColors?'#111315':'#f6f7f9',webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,preload:path.join(__dirname,'preload.js')}})
-  app.on('before-quit',()=>{quitting=true;transfer?.abort();background?.stop()})
+  app.on('before-quit',()=>{stopPolling();quitting=true;transfer?.abort();background?.stop()})
   if(configured){
     const {engine,binary,watchSession}=require('./engine')
     const auth=require('./auth')
@@ -530,6 +553,10 @@ else app.whenReady().then(async()=>{
     win.on('close',e=>{if(!quitting&&app.isPackaged&&preferences.keepTray){e.preventDefault();win.hide()}})
     watchdog=background
     watchdog.start()
+    const sessionClock=setInterval(()=>{
+      if(visible()&&!screenLocked&&!sleeping)win.webContents.send('sync-settings')
+    },60000)
+    sessionClock.unref()
     function wake(reason){
       watchdog.wake()
       if(visible()&&(!preferences.autoRefresh||reason))win.webContents.send('network-resume')

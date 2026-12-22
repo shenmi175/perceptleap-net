@@ -1,0 +1,85 @@
+.appbar .host{display:none}
+.appbar #profile{margin-left:auto}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+#filterButton{height:36px;anchor-name:--filters}
+#filterMenu{position-anchor:--filters;position-area:bottom span-left;justify-self:end;position-try-fallbacks:flip-block;margin:6px 0;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 30px #0003;padding:16px;width:min(235px,90vw)}
+#filterMenu:popover-open{display:grid;gap:10px}
+#filterMenu select{width:100%;background:var(--fill)}
+#resetFilter{font-size:13px}
+#reachTime:empty,#updateResult:empty{display:none}
+#networkChecks{margin-top:12px}
+#networkChecks label{display:block;font-size:13px;color:var(--muted);margin-top:8px}
+#networkChecks>button{margin-top:12px}
+#healthBadge{font-size:13px;color:var(--warning)}
+#healthBadge[data-ok=true]{color:var(--success)}
+.qualityGrid{display:grid;grid-template-columns:minmax(0,1.95fr) minmax(270px,1fr);gap:16px}
+.quality,.recent{padding:16px 20px}
+.quality>.line,.traffic>.line,.paths>.line{flex-wrap:wrap}
+.quality #qualityStats{grid-template-columns:1fr 1fr 1.3fr}
+#qualityChart .line,#availability .line{justify-content:space-between;font-size:13px}
+#qualityRange,#layoutToggle,#monitor{font-size:13px;height:32px;padding:4px 9px}
+#latencyPlot{margin:9px 0 5px;cursor:crosshair}
+#qualityBars,#lossBars{position:relative;height:62px;background:repeating-linear-gradient(to top,var(--line) 0 1px,transparent 1px 50%);border:none}
+#qualityBars span,#lossBars span{position:absolute;bottom:0;width:1.1%;min-width:2px;max-width:9px}
+#lossBars{height:14px;background:none}
+#lossBars span{top:0;background:var(--warning)}
+#qualityChart output,#qualityNote,#qualityHistory,#spanText{display:block;color:var(--muted);font-size:12px;line-height:1.65;overflow-wrap:anywhere}
+#qualityNote{margin-top:9px}
+#recentEvents{margin:10px 0;list-style:none;padding:0;font-size:13px;color:var(--muted)}
+#recentEvents li{position:relative;display:flex;flex-wrap:wrap;gap:5px 12px;padding:7px 0 7px 15px;overflow-wrap:anywhere}
+#recentEvents li:before{content:'';background:var(--off);height:7px;width:7px;border-radius:50%;position:absolute;left:0;top:14px}
+#recentEvents li:first-child:before{background:var(--accent)}
+#recentEvents span{color:var(--ink)}
+#allEvents{font-size:13px}
+#overview .overview-inner{grid-template-columns:minmax(0,1fr)}
+#historyStats{margin:0;font-size:14px;padding:14px 20px;border-radius:13px;background:var(--panel);border:1px solid var(--line)}
+#historyStats summary{cursor:pointer;color:var(--ink)}
+#availability{border-top:1px solid var(--line);padding-top:12px;margin-top:14px}
+#availabilityTitle{overflow-wrap:anywhere}
+#spans{overflow:hidden;border-radius:5px;position:relative;height:14px;background:var(--fill);margin:8px 0}
+#spans span{position:absolute;height:100%;min-width:1px;background:var(--accent)}
+#spans .away{background:repeating-linear-gradient(45deg,var(--off) 0 2px,transparent 2px 4px)}
+#serviceFacts strong{font-size:13px;text-align:right;overflow-wrap:anywhere}
+#series .hour{position:absolute;bottom:0;width:3.4%;height:100%;display:flex;align-items:flex-end;gap:2px}
+.hour span{flex:1;background:var(--accent);border-radius:3px 3px 0 0}
+.hour span+span{background:var(--blue)}
+#branches.map{padding-block:10px}
+.map .tree{display:grid;gap:0}
+.map .branch{grid-template-columns:minmax(90px,1fr) minmax(120px,1.5fr) minmax(102px,1fr);padding:6px 0 6px 52px}
+.map .branch:before{width:100%;z-index:0;border-color:var(--accent)}
+.map .branch[data-path=relay]:before,.map .branch[data-path=unknown]:before{border-top-style:dashed;border-color:var(--off)}
+.map .branch>*{z-index:1;background:var(--panel);width:fit-content;max-width:100%;padding:5px 10px}
+.map .branch .badge{grid-column:1;grid-row:1;justify-self:center}
+.map .destination{grid-column:2;grid-row:1;justify-self:center;background:var(--fill);border-radius:12px}
+.map .destination:hover{background:var(--tint)}
+.map .node-rate{display:none}
+.map .probe-cell{justify-self:end}
+@media(max-width:960px){
+ .qualityGrid{grid-template-columns:minmax(0,1fr);gap:12px}
+ .recent{padding:12px 15px}
+ #recentEvents{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px}
+}
+@media(max-width:740px){
+ #branches.map .branch{grid-template-columns:minmax(80px,1fr) minmax(108px,1.3fr);padding-left:14px}
+ .map .branch:before{width:16px}
+ .map .probe-cell{grid-row:2;grid-column:2;justify-self:center}
+ #recentEvents{grid-template-columns:minmax(0,1fr)}
+ .quality>.line h3{width:100%}
+ #qualityTarget{margin-left:0;flex:auto;max-width:65%}
+ #healthBadge{font-size:12px}
+}
+@media(prefers-reduced-motion:reduce){*,*::after,*::before{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+#distribution{display:flex;gap:3px;border-radius:6px;overflow:hidden;height:6px;margin:8px 0 5px}
+#distribution .direct{background:var(--accent)}
+#distribution .relay{background:repeating-linear-gradient(45deg,var(--blue) 0 3px,var(--fill) 3px 5px)}
+#distribution .unknown{background:var(--off)}
+#availability .line{gap:12px;flex-wrap:wrap}
+#availabilityNode{padding:4px 8px;max-width:52%;background:var(--bg)}
+#availability .line small{margin-left:auto}
+#overview #pathSummary{font-size:12px;color:var(--muted)}
+#overview .map .branch[data-path=offline]:before{border-color:var(--off)}
+#serviceFacts{padding-inline:16px}
+#networkChecks label{margin-bottom:4px}
+#overview #localFacts div{padding-block:3px}
+@media(max-height:760px){#overview #plot{height:78px}.overview-grid section{padding-block:12px}#qualityBars{height:46px}#metrics button{padding-block:9px}}
+@media(max-width:640px){#overview .overview-grid{grid-template-columns:minmax(0,1fr)}#overview .rates{gap:10px;flex-wrap:wrap}}

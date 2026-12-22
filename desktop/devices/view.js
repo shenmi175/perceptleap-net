@@ -78,7 +78,7 @@ const manager=(()=>{
  function describe(){
    $('#sessionState').textContent=!scope?'本机接入网络后可管理设备':!loaded&&loading?'正在获取设备权限…':
      cached?'同步中断，暂时只读':login?'管理操作需要验证，不影响组网连接':hint.textContent?'暂时无法核对权限':writable?'已授权，可管理个人设备':'当前仅可查看'
-   $('#signIn').hidden=!scope||!login
+   $('#sessionState').parentElement.parentElement.hidden=!cached&&!hint.textContent
  }
  function options(n){
    const r=records.get(n.nodeId)
@@ -92,7 +92,7 @@ const manager=(()=>{
    const record=records.get(n.nodeId)
    if(!record){
      if(loading&&!loaded)info.append(el('small','正在同步设备权限…','pending'))
-     else if(login)info.append(button('验证身份以管理设备',authorize,'link'))
+     else if(login)info.append(button('管理设备…',authorize,'link'))
      return
    }
    if(!writable){

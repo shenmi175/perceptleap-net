@@ -5,14 +5,15 @@ const pairView=(()=>{
  const temporary=r=>['dns','timeout','unreachable','failed','offline','locked','limit','busy'].includes(r.code)
  function watch(fn){
    stopWatch?.()
-   let stopped=false,timer
-   stopWatch=()=>{stopped=true;clearTimeout(timer)}
-   async function tick(){
+   let stopped=false
+   stopWatch=()=>{stopped=true;network.call('stopPolling').catch(()=>{})}
+   async function tick(delay){
+     if(stopped||!await network.call('pairDelay',delay).catch(()=>false))return
      if(stopped||!modal.open)return
      const result=await fn()
-     if(!stopped&&result!==false)timer=setTimeout(tick,Number.isFinite(result)?result:2500)
+     if(!stopped&&result!==false)tick(Number.isFinite(result)?result:2500)
    }
-   timer=setTimeout(tick,1000)
+   tick(1000)
  }
  modal.addEventListener('close',()=>{
    stopWatch?.()
@@ -125,25 +126,26 @@ const pairView=(()=>{
    box.append(title,note,issue,settings)
    return box
  }
+ let watchId=0,onState
+ network.onPairState(event=>{if(event.id===watchId)onState?.(event)})
  function poll(op,until,progress,receive,finish,fields={}){
-   let failures=0,last=Date.now()
-   const end=Number.isFinite(until)?until:last+300000
-   watch(async()=>{
-     if(!progress.isConnected)return false
-     if(Date.now()>=end){finish('配对已过期，请重新生成配对码。');return false}
-     const r=await call(op,fields)
-     if(!progress.isConnected||!modal.open)return false
-     const stamp=()=>new Date(last).toTimeString().slice(0,8)
-     if(!r.ok){
-       if(!temporary(r)){finish(r.error||'配对已结束。');return false}
-       const delay=Math.min(10000,1000*2**Math.min(++failures,4),Math.max(0,end-Date.now()))
-       progress.textContent=r.error+' '+Math.ceil(delay/1000)+' 秒后重新查询 · 上次同步 '+stamp()
-       return delay
+   stopWatch?.()
+   const id=++watchId
+   const end=Number.isFinite(until)?until:Date.now()+300000
+   stopWatch=()=>{onState=null;network.call('stopPolling').catch(()=>{})}
+   onState=async({result:r,expired,delay})=>{
+     if(!progress.isConnected||!modal.open)return stopWatch()
+     if(expired){stopWatch();finish('配对已过期，请重新生成配对码。');return}
+     if(!r?.ok){
+       if(!r||!temporary(r)){stopWatch();finish(r?.error||'配对已结束。');return}
+       progress.textContent=r.error+' '+Math.ceil(delay/1000)+' 秒后重试'
+       return
      }
-     failures=0;last=Date.now()
-     progress.textContent='上次同步 '+stamp()+' · 剩余 '+Math.max(0,Math.ceil((end-last)/1000))+' 秒'
-     return receive(r)
-   })
+     progress.textContent='剩余 '+Math.max(0,Math.ceil((end-Date.now())/1000))+' 秒'
+     const listener=onState
+     if(await receive(r)===false&&listener===onState)stopWatch()
+   }
+   network.call('watchPair',{id,op,until:end,...fields}).catch(()=>{if(id===watchId&&onState)finish('配对服务暂不可用。')})
  }
  function approved(box,id){
    stopWatch?.();onClose=null

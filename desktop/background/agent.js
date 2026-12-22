@@ -18,7 +18,7 @@ function request(body,socket=endpoint){
      if(error)reject(error)
      else resolve(result)
    }
-   c.setTimeout(body.op==='probe'?21000:3500,()=>finish(Error('timeout')))
+   c.setTimeout(body.op==='probe'?21000:body.op==='wait'?16000:3500,()=>finish(Error('timeout')))
    c.once('error',finish)
    c.once('close',()=>finish(Error('closed')))
    c.once('connect',()=>c.write(JSON.stringify({...body,v:1})+'\n'))
@@ -114,8 +114,12 @@ function client({p,file,version,notify,install,focused,call=request}){
    })().catch(()=>{error=true;prefs='';contextKey='';meta={};events=[]}).finally(()=>{pending=null})
    return pending
  }
- return {read,configure,history:()=>events,context(c,visible){
-   context={site:c.site,owner:c.owner,pins:c.pins?.slice(0,1024),detail:c.detail,overview:c.overview,manual:!!c.manual}
+ return {read,configure,async wait(){
+   if(stopped||!Number.isSafeInteger(meta.sequence))return false
+   const r=await call({op:'wait',after:meta.sequence})
+   return r.revision!==meta.sequence
+ },history:()=>events,context(c,visible){
+   context={site:c.site,owner:c.owner,pins:c.pins?.slice(0,1024),historyNode:c.historyNode,detail:c.detail,overview:c.overview,manual:!!c.manual,dashboard:!!c.dashboard}
    sendContext(visible)
  },view(s){
    if(error)return {unavailable:true}

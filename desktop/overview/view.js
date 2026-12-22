@@ -35,8 +35,8 @@ const overview=(()=>{
    if(testing&&!valid(testing))testing=null
    for(const [nodeId,t] of tests)if(!valid({nodeId,ip:t.ip}))tests.delete(nodeId)
    stamp=Date.now()
-   history.sample(id?s:{},counters,stamp)
-   if(id&&meta?.traffic?.length)history.points.splice(0,history.points.length,...meta.traffic)
+   if(meta?.agent)history.points.splice(0,history.points.length,...(meta.traffic||[]))
+   else history.sample(id?s:{},counters,stamp)
    automatic.clear()
    for(const {id,points} of meta?.samples||[]){
      const t=points.at(-1)
@@ -51,6 +51,11 @@ const overview=(()=>{
    points=history.points.filter(p=>p.time>=stamp-windowMs)
    $('#rx').textContent=format(last?.down)
    $('#tx').textContent=format(last?.up)
+   if(minutes===1440){
+     $('.overview-grid').classList.remove('idle')
+     points=insights.hourly()
+     return
+   }
    const peak=Math.max(1,...points.map(p=>Math.max(p.down,p.up)))
    const max=2**Math.ceil(Math.log2(peak))
    const area=$('#series')
@@ -91,8 +96,9 @@ const overview=(()=>{
    tip.hidden=pos===null||!available.length
    if(tip.hidden)return
    const p=available.reduce((a,b)=>Math.abs(a.time-pos)<Math.abs(b.time-pos)?a:b)
-   if(Math.abs(p.time-pos)>12000){tip.hidden=true;return}
-   tip.textContent=clock(p.time)+'　↓ '+format(p.down)+'　↑ '+format(p.up)
+   if(Math.abs(p.time-pos)>(minutes===1440?3600000:12000)){tip.hidden=true;return}
+   const rate=minutes===1440?v=>(v/1048576).toFixed(2)+' MiB':format
+   tip.textContent=clock(p.time)+'　↓ '+rate(p.down)+'　↑ '+rate(p.up)
    tip.style.left=Math.max(0,Math.min($('#plot').clientWidth-tip.offsetWidth,
      $('#plot').clientWidth*(1-(stamp-p.time)/(minutes*60000))-tip.offsetWidth/2))+'px'
  }
@@ -139,15 +145,14 @@ const overview=(()=>{
      facts.append(row)
    }
    const action=$('#localAction')
-   action.textContent=connected()?'本机详情与 DNS 诊断 →':'前往我的网络 →'
+   action.textContent=connected()?'本机详情 →':'前往我的网络 →'
    action.onclick=()=>connected()?openNode(self):page('home')
  }
  const select=$('#qualityTarget'),toggle=$('#monitor')
  const automatic=new Map()
  select.onchange=()=>{draw();automation.context()}
- let monitor=null,optionsKey='',timer
+ let monitor=null,optionsKey=''
  function leave(){
-   clearTimeout(timer)
    monitor=null
    queueMicrotask(automation.context)
  }
@@ -170,55 +175,35 @@ const overview=(()=>{
    if(monitor&&(!n||monitor.id!==n.nodeId||monitor.ip!==n.ip))leave()
    select.disabled=!n||!!monitor
    toggle.disabled=!monitor&&(!n||!!testing)
-   toggle.textContent=monitor?'停止连续监测':'连续监测'
+   const meta=insights.state()
+   if(monitor&&(meta.unavailable||meta.paused))leave()
+   toggle.textContent=monitor?'停止临时检测':'临时检测'
+   toggle.title='每 10 秒检测一次，离开页面停止'
+   toggle.disabled=!monitor&&(toggle.disabled||!!meta.unavailable||!!meta.paused)
    automation.summary(n)
    queueMicrotask(automation.context)
+   insights.availability(n,nodes)
    const note=$('#qualityNote')
-   const window=monitor?.window||qualityWindow()
-   if(!monitor&&n)for(const p of automatic.get(n.nodeId)||[])window.add(p,p.time,p.route)
-   const {points,read}=window
-   read(Date.now())
-   $('#qualityStats').hidden=!monitor&&!points.length
-   if(!monitor&&!points.length){
-     note.textContent=automation.smart(n?.nodeId)&&n?'后台监测已开启 · 等待采样。连续监测仅在此页运行。':'每 10 秒向所选设备发送 3 次私网探测，离开页面即停止。'
+   const points=automatic.get(n?.nodeId)||[]
+   const stats=meta.samples?.find(p=>p.id===n?.nodeId)?.quality
+   insights.trend(n,points)
+   $('#qualityStats').hidden=!stats?.sent
+   const mode=meta.paused?'监测暂停':monitor?'每 10 秒检测 · 离开页面停止':automation.smart(n?.nodeId)?'后台监测中':''
+   if(!stats?.sent){
+     note.textContent=meta.unavailable?'检测服务不可用':meta.paused?'已暂停主动检测':!n?'暂无在线设备':mode?mode+' · 等待采样':'尚未检测 · 可在设置中开启后台监测'
      return
    }
-   const stats=read(Date.now())
    $('#qualityLatency').textContent=latencyText(stats.ms)
-   $('#qualityLoss').textContent=stats.loss==null?'—':stats.loss+'%'
+   $('#qualityLoss').textContent=Math.round(stats.loss)+'%'
    $('#qualityPath').textContent=n.route||'待确认'
-   const peak=Math.max(1,...points.map(p=>p.ms||0))
-   $('#qualityBars').replaceChildren(...points.map(p=>{
-     const bar=el('span')
-     bar.className=p.error?'failed':p.sent!==p.received?'loss':''
-     bar.style.height=(p.ms==null?100:p.ms/peak*100)+'%'
-     bar.title=clock(p.time)+' · '+p.route+' · '+(p.error?'探测失败':latencyText(p.ms)+' · 收到 '+p.received+'/'+p.sent)
-     return bar
-   }))
-   note.textContent=points.length?(!monitor&&automation.smart(n?.nodeId)?'后台监测中 · ':'')+'近 5 分钟 · 收到 '+stats.received+'/'+stats.sent+' 次应答 · '+clock(points.at(-1).time)+' 更新'+
-     (stats.errors?' · '+stats.errors+' 轮异常未计入丢包':''):'正在测量首次往返延迟…'
+   note.textContent=[mode,'近 5 分钟应答 '+stats.received+'/'+stats.sent,clock(stats.time)+' 更新'].filter(Boolean).join(' · ')
  }
  toggle.onclick=()=>{
    if(monitor){leave();draw();return}
    const n=mapped().find(p=>p.online&&p.nodeId===select.value)
    if(!n||testing)return
-   const active=monitor={id:n.nodeId,ip:n.ip,window:qualityWindow()}
-   async function tick(){
-     if(active!==monitor||document.hidden||view!=='overview')return
-     const start=Date.now()
-     const peer=mapped().find(p=>p.nodeId===active.id&&p.ip===active.ip&&p.online)
-     if(!peer){leave();draw();return}
-     const result=await probe(peer)
-     if(monitor!==active)return
-     // An explicit measurement must track route changes even in manual refresh mode.
-     if(!$('#autoRefresh').checked||result?.error)await refresh()
-     if(monitor!==active)return
-     const latest=mapped().find(p=>p.nodeId===active.id&&p.ip===active.ip&&p.online)
-     if(result&&latest)active.window.add(result,Date.now(),latest.route||'路径待确认')
-     draw()
-     if(monitor===active)timer=setTimeout(tick,Math.max(1000,10000-(Date.now()-start)))
-   }
-   tick()
+   monitor={id:n.nodeId,ip:n.ip}
+   draw()
  }
  const resultFor=n=>{
    const t=tests.get(n.nodeId)
@@ -276,7 +261,9 @@ const overview=(()=>{
      target.title=n.name+' · 查看详情'
      const route=el('span',!n.online?'离线':n.route||'路径待确认','badge'+(n.online?' online':''))
      route.title=n.online&&!n.route?'在线，尚无活动路径':route.textContent
-     const speed=history.rate(n.nodeId)
+     row.dataset.path=n.online?n.path:'offline'
+     const meta=insights.state()
+     const speed=meta.agent?meta.rates?.[n.nodeId]:history.rate(n.nodeId)
      const rates=el('div',null,'node-rate')
      if(n.online&&speed)rates.append(el('small','↓ '+format(speed.down)),el('small','↑ '+format(speed.up)))
      else rates.append(el('small',!n.online&&n.seen?'最近在线 '+new Date(n.seen).toLocaleDateString():'—'))
@@ -303,7 +290,8 @@ const overview=(()=>{
  function draw(){
    const nodes=mapped()
    for(const [id,test] of tests)if(Date.now()-test.time>60000||!nodes.some(n=>n.online&&n.nodeId===id&&n.ip===test.ip))tests.delete(id)
-   $('#overviewStamp').textContent=stamp?($('#autoRefresh').checked?'自动刷新':'手动刷新')+' · '+clock(stamp):'正在读取…'
+   $('#overviewStamp').textContent=stamp?'':'正在读取…'
+   insights.events()
    for(const b of metrics.children){
      const key=b.dataset.kind
      b.querySelector('strong').textContent=connected()?nodes.filter(n=>matches(n,key)).length:'—'

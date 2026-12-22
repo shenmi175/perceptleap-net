@@ -76,7 +76,7 @@ function drawExpiry(){
  function display(value,label,badge){
    const d=lifetime.deadline(value,now)
    label.textContent=d?format(d.at)+' 到期':'未获取到期时间'
-   badge.textContent=d?.text||'—'
+   badge.textContent=d?.text||''
    badge.dataset.tone=d?.tone||''
  }
  display(manager.merge(data.self||{}).expiry,$('#nodeExpiry'),$('#nodeRemaining'))
@@ -109,7 +109,7 @@ function syncSettings(){
  if(!$('#identity').hidden){pairView.status();showSessions()}
  if(!$('#servers').hidden)backupSync?.()
 }
-setInterval(syncSettings,60000)
+network.onSync(syncSettings)
 function diagnostics(){
  const box=$('#events')
  const entries=data.events||[]
@@ -147,7 +147,7 @@ function draw(){
  $('#device').textContent=manager.merge(self).name||'本机'
  $('#accountName').textContent=data.account?data.account+' · '+state.textContent:'尚未绑定账号'
  $('#profile span').textContent=data.account||'账号'
- $('#profile').title=data.account?'本机组网账号 · '+data.account:'账号与帮助'
+ $('#profile').title=data.account?'本机组网账号 · '+data.account+' · '+$('#serverName').textContent:'账号与安全'
  manager.describe()
  $('#system').textContent=(data.account||'此设备')+(self.os?'  ·  '+self.os:'')+(self.version?'  ·  v'+self.version:'')
  toggle.setAttribute('aria-checked',String(on))
@@ -181,6 +181,10 @@ function draw(){
  else if(view==='overview')overview.draw()
 }
 function presence(n){return n.online==null?'待确认':n.online?'在线':'离线'}
+$('#resetFilter').onclick=()=>{
+ $('#scope').value=$('#filter').value='all';$('#order').value='online';shortcuts.sort();devices()
+ $('#filterMenu').hidePopover();$('#filterButton').focus()
+}
 function devices(){
  const list=$('#list')
  const focused=document.activeElement.closest('.peer')?.dataset.id
@@ -192,6 +196,10 @@ function devices(){
  $('#scope').hidden=!data.shared?.length
  if($('#scope').hidden)$('#scope').value='all'
  const scope=$('#scope').value
+ const selected=[$('#scope'),$('#order'),$('#filter')].filter(s=>s.selectedIndex>0)
+ $('#filterButton').textContent=selected.length?'筛选 · '+selected.length:'筛选'
+ $('#filterButton').title=selected.map(s=>s.selectedOptions[0].textContent).join(' · ')||'筛选与排序'
+ $('#resetFilter').hidden=!selected.length
  const peers=all.filter(n=>($('#order').value!=='pins'||shortcuts.pinned(n))&&(scope==='all'||(scope==='shared')===!!n.role)&&[n.name,n.note,...(n.addresses||[]),n.os,n.dns,n.nodeId].join(' ').toLowerCase().includes(query)&&
     (filter==='all'||(filter==='unknown'?n.online==null:n.online===(filter==='online')))).sort(shortcuts.rank)
  // A filtered-out record must never remain an actionable selection.
@@ -244,7 +252,8 @@ async function refresh(snapshot){
  const updated=automation.sample(meta)
  overview.sample(next,traffic,meta)
  queueMicrotask(automation.context)
- $('#deviceStamp').textContent=next.error?'读取失败':(next.stale?'等待网络恢复 · ':$('#autoRefresh').checked?'':'手动刷新 · ')+new Date().toLocaleTimeString()
+ $('#deviceStamp').textContent=next.error?'读取失败':next.stale?'等待网络恢复':!$('#autoRefresh').checked?'手动刷新':''
+ $('#refresh').title='上次读取 '+new Date().toLocaleTimeString()
  if(JSON.stringify(next)!==JSON.stringify(data)){
    const changedIdentity=['siteId','account'].some(k=>data[k]!==next[k])||data.self?.nodeId!==next.self?.nodeId
    const changedOwner=changedIdentity||data.state!==next.state
@@ -357,7 +366,7 @@ function details(n,passive=false){
  if(detailRef?.nodeId!==n.nodeId)$('#inspector').scrollTop=0
  const previous=detailRef,port=$('#servicePort')
  const sameTarget=previous&&previous.siteId===data.siteId&&previous.nodeId===n.nodeId&&previous.ip===n.ip&&previous.owner===data.self?.nodeId&&previous.account===data.account
- const draftPort=sameTarget&&port?{value:port.value,focused:document.activeElement===port}:null
+ const draftPort=sameTarget&&port?{value:port.value,open:port.closest("details")?.open,focused:document.activeElement===port}:null
  const ref=detailRef={siteId:data.siteId,nodeId:n.nodeId,ip:n.ip,owner:data.self?.nodeId,account:data.account,signature}
  const heading=el('div',null,'device-heading'),glyph=el('div',null,'computer')
  glyph.append(icon(n.role?'server':n.type==='mobile'?'phone':'laptop'))
@@ -366,9 +375,7 @@ function details(n,passive=false){
  heading.append(glyph,title)
 
  info.replaceChildren(heading)
- if(!local){
-   reach.mount(info,n,draftPort)
- }
+
  if(!passive)for(const row of document.querySelectorAll('.peer'))row.querySelector('.rowname').setAttribute('aria-pressed',String(row.dataset.id===n.nodeId))
  const advanced=el('details',null,'advanced')
  advanced.append(el('summary','技术信息'))
@@ -387,7 +394,8 @@ function details(n,passive=false){
  for(const a of n.addresses||[])field(a.includes(':')?'IPv6':'IPv4',a,true,a.includes(':')&&n.addresses.some(ip=>!ip.includes(':'))?advanced:info)
  field('私网域名',n.dns,true)
  field('连接方式',local?'本机':n.route||'暂无活动路径')
- field('最近在线',n.online?'现在':n.seen?new Date(n.seen).toLocaleString():'')
+ if(!local)reach.mount(info,n,draftPort)
+ if(!n.online)field('最近在线',n.seen?new Date(n.seen).toLocaleString():'')
 
  field('组网授权到期',n.expiry?new Date(n.expiry).toLocaleString():'')
  field('注册时间',Date.parse(n.created)>0?new Date(n.created).toLocaleString():'',false,advanced)
@@ -416,7 +424,9 @@ function details(n,passive=false){
      if(c.engine==='missing')box.append(el('p','请核对组网记录与引擎配置。可先使用设备 IP。'))
    }
  })
- info.append(test,box)
+ const diag=$('#networkChecks')
+ if(diag)diag.append(test,box)
+ else info.append(test,box)
 }
 $('#account').onclick=async()=>{const r=await network.call('account');if(r.error)notify(r.error)}
 $('#close').onclick=()=>modal.close()
@@ -545,6 +555,7 @@ async function initialize(){
    }
  }
  $('#serverName').textContent=prefs.host
+ $('#accountName').parentElement.title=prefs.host||''
  $('#version').textContent='版本 '+prefs.version
  for(const key of ['externalBrowser','keepTray','autoRefresh','offline','startup']){
    const input=$('#'+key)

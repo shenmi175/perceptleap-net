@@ -39,7 +39,7 @@ function setupBackup(prefs){
    next=Date.now()+300000
    const current=generation
    const enabled=el('enabled').checked,keep=Number(el('keep').value)
-   const input={op,id,login:!passive&&login,revision:state?.revision}
+   const input={op,id,passive,login:!passive&&login,revision:state?.revision}
    if(op==='save')Object.assign(input,{enabled,keep,period:Number(el('period').value),time:el('time').value})
    if(op==='manual'||op==='save'){
      const add=op==='manual'||(enabled&&!state.enabled)

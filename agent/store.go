@@ -27,7 +27,8 @@ func openStore(file string) (store, error) {
  CREATE TABLE IF NOT EXISTS samples(k TEXT,t INTEGER,ms REAL,rx INTEGER,path TEXT,PRIMARY KEY(k,t)) WITHOUT ROWID;
  CREATE TABLE IF NOT EXISTS events(scope TEXT,t INTEGER,label TEXT);
  CREATE TABLE IF NOT EXISTS stats(scope TEXT,period INTEGER,t INTEGER,down INTEGER,up INTEGER,received INTEGER,sent INTEGER,total REAL,PRIMARY KEY(scope,period,t)) WITHOUT ROWID;
- PRAGMA user_version=1;`)
+ CREATE TABLE IF NOT EXISTS spans(k TEXT,start INTEGER,finish INTEGER,online INTEGER,PRIMARY KEY(k,start)) WITHOUT ROWID;
+ PRAGMA user_version=2;`)
 	if e != nil {
 		db.Close()
 	}
@@ -46,7 +47,7 @@ func (d store) set(k string, v any) error {
 	return e
 }
 func (d store) clear() error {
-	_, e := d.Exec("DELETE FROM samples; DELETE FROM events; DELETE FROM stats;")
+	_, e := d.Exec("DELETE FROM spans; DELETE FROM samples; DELETE FROM events; DELETE FROM stats;")
 	return e
 }
 func (d store) prune(now int64, hours int) error {
@@ -54,6 +55,7 @@ func (d store) prune(now int64, hours int) error {
 		sql   string
 		since int64
 	}{
+		{"DELETE FROM spans WHERE finish<=?", now - day},
 		{"DELETE FROM samples WHERE t<=?", now - int64(hours)*3600000},
 		{"DELETE FROM events WHERE t<=? AND label NOT LIKE '% 上线' AND label NOT LIKE '% 离线'", now - 14*day},
 		{"DELETE FROM events WHERE t<=?", now - 30*day},
@@ -65,6 +67,7 @@ func (d store) prune(now int64, hours int) error {
 		}
 	}
 	_, e := d.Exec(`DELETE FROM samples WHERE (k,t) IN (SELECT k,t FROM samples ORDER BY t DESC LIMIT -1 OFFSET 4096);
+ DELETE FROM spans WHERE (k,start) IN (SELECT k,start FROM spans ORDER BY finish DESC LIMIT -1 OFFSET 16000);
  DELETE FROM events WHERE rowid IN (SELECT rowid FROM events ORDER BY t DESC LIMIT -1 OFFSET 8192);
  DELETE FROM stats WHERE (scope,period,t) IN (SELECT scope,period,t FROM stats ORDER BY t DESC LIMIT -1 OFFSET 40000);`)
 	return e

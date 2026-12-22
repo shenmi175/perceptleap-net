@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const version = "0.20.0"
+const version = "0.21.0"
 
 var instance atomic.Pointer[agent]
 
@@ -30,13 +30,15 @@ func setLocked(locked bool) {
 }
 
 type request struct {
-	V                                       int
-	Op, Site, Owner, Node, Overview, Detail string
-	Visible, Manual                         bool
-	Locked                                  *bool
-	Policy                                  *options
-	Pins                                    *[]string
-	Rows                                    [][]json.RawMessage
+	After                                                uint64
+	Dashboard                                            bool
+	V                                                    int
+	Op, Site, Owner, Node, Overview, Detail, HistoryNode string
+	Visible, Manual                                      bool
+	Locked                                               *bool
+	Policy                                               *options
+	Pins                                                 *[]string
+	Rows                                                 [][]json.RawMessage
 }
 type obj = map[string]any
 
@@ -44,6 +46,9 @@ func bad(s string) obj { return obj{"error": s, "v": 1} }
 func (a *agent) handle(ctx context.Context, q request) obj {
 	if q.V != 1 {
 		return bad("version")
+	}
+	if q.Op == "wait" {
+		return a.wait(ctx, q.After)
 	}
 	a.Lock()
 	if q.Op == "probe" {
@@ -90,6 +95,10 @@ func (a *agent) handle(ctx context.Context, q request) obj {
 			}
 			prior := a.opts
 			a.opts = p
+			if !p.History {
+				a.spans = nil
+				a.events = nil
+			}
 			if prior.AutoCheck != p.AutoCheck || prior.AutoDownload != p.AutoDownload {
 				a.updates.configure(a)
 			}
@@ -144,14 +153,21 @@ func (a *agent) handle(ctx context.Context, q request) obj {
 				a.cancel()
 			}
 		}
-		a.focus = focus{q.Detail, q.Overview, q.Manual, q.Visible, now + 15000}
+		changed := a.focus.HistoryNode != q.HistoryNode || a.focus.Overview != q.Overview || a.focus.Manual != q.Manual || a.focus.Dashboard != q.Dashboard
+		a.focus = focus{q.Detail, q.Overview, q.HistoryNode, q.Manual, q.Dashboard, q.Visible, now + 15000}
+		if changed {
+			select {
+			case a.wake <- struct{}{}:
+			default:
+			}
+		}
 		return obj{"v": 1, "ok": true}
 	}
 	meta := obj{"agent": version, "owner": s.Owner, "site": s.Site, "sampleAt": a.at, "slow": a.slow, "cost": a.cost, "failed": a.failed, "dns": a.dns, "smart": a.opts.Smart, "traffic": a.traffic}
 	if s.Live {
 		list := []obj{}
 		for id, points := range a.samples {
-			list = append(list, obj{"id": id, "points": points})
+			list = append(list, obj{"id": id, "points": points, "quality": quality(points, now)})
 		}
 		meta["samples"] = list
 		if a.opts.History {
@@ -162,6 +178,8 @@ func (a *agent) handle(ctx context.Context, q request) obj {
 			meta["stats"] = a.db.report(hash(s.Scope), now)
 		}
 	}
+	a.insights(meta, now)
+	meta["sequence"] = a.revision
 	return obj{"v": 1, "status": s.Status, "prefs": s.Prefs, "meta": meta, "events": a.events, "pins": a.pins, "update": a.updates.info}
 }
 func (a *agent) serveConn(ctx context.Context, c net.Conn) {

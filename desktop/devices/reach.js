@@ -31,7 +31,7 @@ const reach=(()=>{
      const status=$('#peerReach')
      status.textContent=label(test)+(test?.received?' · '+(test.ms<1?'<1':Math.round(test.ms))+' ms':'')
      status.dataset.ok=!!test?.received
-     $('#reachTime').textContent=test?stamp(test.time)+(test.error?' · '+test.error:' · 收到 '+test.received+'/'+test.sent+' 次应答'):'在线状态由组网服务提供，实际可达性需单独检测。'
+     $('#reachTime').textContent=test?stamp(test.time)+(test.error?' · '+test.error:' · 收到 '+test.received+'/'+test.sent+' 次应答'):''
      const port=$('#servicePort')
      const match=service&&service.id===n?.nodeId&&service?.ip===n?.ip
      const active=pending&&pending.id===n?.nodeId
@@ -85,7 +85,11 @@ const reach=(()=>{
    run.id='checkService'
    port.onkeydown=e=>{if(e.key==='Enter')run.click()}
    line.append(port,run)
-   panel.append(head,time,line,result)
+   const checks=el('details',null,'advanced')
+   checks.id='networkChecks';checks.open=!!draft?.open||service?.id===n.nodeId
+   const label=el('label','TCP 服务端口');label.htmlFor=port.id
+   checks.append(el('summary','网络诊断'),label,line,result)
+   panel.append(head,time,checks)
    info.append(panel)
    repaint()
    if(draft?.focused)port.focus({preventScroll:true})

@@ -24,9 +24,8 @@ function hideDetails(focus=true){
 }
 $('#collapse').onclick=()=>hideDetails()
 $('#profile').onclick=()=>{if(view==='settings')section('identity');else{section('identity');page('settings')}}
-$('#signIn').onclick=()=>manager.authorize()
 document.addEventListener('keydown',e=>{
- if(modal.open||$('#identityPanel').open||$('#pairReview').open||quick.matches(':popover-open'))return
+ if($('#filterMenu').matches(':popover-open')||modal.open||$('#identityPanel').open||$('#pairReview').open||quick.matches(':popover-open'))return
  if(document.body.classList.contains('welcome'))return
  if(e.ctrlKey&&['1','2','3'].includes(e.key)){
    e.preventDefault();page(['home','overview','settings'][Number(e.key)-1]);return

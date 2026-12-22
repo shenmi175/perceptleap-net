@@ -14,13 +14,29 @@ const assert=require('node:assert/strict')
    await p.waitForSelector('#version:not(:empty)',{state:'attached'})
    const errors=[]
    p.on('pageerror',error=>errors.push(error.message))
-   await app.evaluate(({ipcMain})=>{
+   await app.evaluate(({ipcMain,BrowserWindow})=>{
      const nodes=['studio','workstation','old-desktop','NAS'].map((name,i)=>({nodeId:String(i+1),name,
        os:i===1?'Windows':'Linux',dns:name+'.mesh.example.com',ip:'100.64.0.'+(i+1),addresses:['100.64.0.'+(i+1)],
        path:i===1?'direct':i===3?'relay':'unknown',route:i===1?'直连':i===3?'中继 · SIN':'',
        online:i!==2,seen:1700000000000}))
      ipcMain.removeHandler('net')
      ipcMain.handle('net',(e,op,c)=>{
+       if(op==='context'){
+         if(c.manual){
+           const n=nodes.find(n=>n.nodeId===c.overview)
+           if(globalThis.changeRoute){n.route='直连';n.path='direct'}
+           if(globalThis.dropPeer)n.online=false
+           const now=Date.now()
+           const points=[now-10000,now].map(time=>({time,sent:3,received:2,ms:15,ip:n.ip,route:n.route}))
+           const automation={agent:'0.21.0',historyTarget:c.historyNode,target:n.nodeId,manual:true,sampleAt:now,health:'connected',
+             retention:24,availability:{start:now-86400000,end:now,observed:60000,online:60000,intervals:[{Start:now-60000,End:now,Online:true}]},
+             trends:{traffic:[[now-3600000,1000,24000]],quality:points,since:now-86400000},
+             samples:n.online?[{id:n.nodeId,points,quality:{sent:6,received:4,ms:15,loss:33,time:now}}]:[]}
+           setTimeout(()=>BrowserWindow.getAllWindows()[0].webContents.send('snapshot',{account:'demo',siteId:'site',magicDNS:true,dnsEnabled:true,state:'Running',
+             self:nodes[0],peers:nodes.slice(1,3),shared:[{...nodes[3],role:'storage'}],automation}),80)
+         }
+         return {ok:true}
+       }
        if(op==='status'&&globalThis.renamed)nodes[3].name='NAS-updated'
        if(op==='status')return {account:'demo',siteId:'site',magicDNS:true,dnsEnabled:true,state:globalThis.stopped?'Stopped':'Running',
          self:nodes[0],peers:globalThis.many?Array.from({length:14},(_,i)=>({...nodes[1],nodeId:'id'+i,name:'long-name-of-workstation-number-'+i})):nodes.slice(1,3),shared:[{...nodes[3],role:'storage'}],traffic:[{id:'2',rx:12,tx:8}]}
@@ -68,14 +84,23 @@ const assert=require('node:assert/strict')
    assert.equal(await p.textContent('#qualityPath'),'中继 · SIN')
    await p.waitForFunction(()=>document.querySelectorAll('#qualityBars span').length===2,null,{timeout:14000})
    await p.screenshot({path:profile+'/quality.png'})
+   await p.focus('#latencyPlot')
+   await p.keyboard.press('ArrowLeft')
+   assert.match(await p.innerText('#readQuality'),/丢包 33%/)
+   await p.click('[data-minutes="1440"]')
+   await p.waitForSelector('#series .hour')
+   await p.click('#layoutToggle')
+   await p.waitForSelector('#branches.map')
+   await p.waitForSelector('#availability')
+   await p.click('#layoutToggle')
    await p.click('.destination')
    await p.waitForSelector('#info h2:text("NAS")')
    await p.waitForSelector('#peerReach:text("可达")')
-   await p.fill('#servicePort','443')
+   if(!await p.isVisible('#servicePort'))await p.click('#networkChecks summary');await p.fill('#servicePort','443')
    await p.click('#checkService')
    await p.waitForSelector('#serviceResult:text("连接成功")')
    await p.screenshot({path:profile+'/reach.png'})
-   await p.fill('#servicePort','9876')
+   if(!await p.isVisible('#servicePort'))await p.click('#networkChecks summary');await p.fill('#servicePort','9876')
    await p.evaluate(()=>{document.querySelector('#autoRefresh').checked=true})
    await app.evaluate(({BrowserWindow})=>{
      globalThis.renamed=true

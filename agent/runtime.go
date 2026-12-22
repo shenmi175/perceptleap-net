@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
-	"slices"
+
 	"sort"
 	"strconv"
 	"strings"
@@ -23,9 +23,9 @@ func (p options) valid() bool {
 func (p options) hours() int { n, _ := strconv.Atoi(p.Retention); return n }
 
 type focus struct {
-	Detail, Overview string
-	Manual, Visible  bool
-	Until            int64
+	Detail, Overview, HistoryNode string
+	Manual, Dashboard, Visible    bool
+	Until                         int64
 }
 type point struct {
 	Time int64    `json:"time"`
@@ -33,6 +33,13 @@ type point struct {
 	Up   *float64 `json:"up"`
 }
 type agent struct {
+	rates                 map[string]obj
+	revision              uint64
+	changes               chan struct{}
+	spans                 map[string]span
+	started, lastRecovery int64
+	recoveries            int
+
 	sync.Mutex
 	workers                                                 sync.WaitGroup
 	systemLocked                                            bool
@@ -59,7 +66,7 @@ type agent struct {
 }
 
 func newAgent(e engine, db store, dir string) *agent {
-	a := &agent{db: db, dir: dir, engine: e, cost: "unknown", wake: make(chan struct{}, 1)}
+	a := &agent{started: time.Now().UnixMilli(), db: db, dir: dir, engine: e, cost: "unknown", wake: make(chan struct{}, 1)}
 	a.opts = options{Targets: "pins", Interval: "auto", Retention: "24", AutoRecover: true, MeteredSaver: true, BatterySaver: true}
 	var p options
 	if db.get("policy", &p) && p.valid() {
@@ -107,6 +114,7 @@ func short(id string) string {
 	return hash(id)[:8]
 }
 func (a *agent) observe(s snapshot, now int64) {
+	a.rates = map[string]obj{}
 	old := a.s
 	elapsed := now - a.at
 	if s.Scope != old.Scope {
@@ -122,6 +130,8 @@ func (a *agent) observe(s snapshot, now int64) {
 		}
 	}
 	a.s = s
+	a.occupancy(s, now)
+	a.changed()
 	a.at = now
 	if s.Scope == "" {
 		return
@@ -179,6 +189,9 @@ func (a *agent) observe(s snapshot, now int64) {
 			a.record(now, "节点 "+short(id)+" · "+map[string]string{"direct": "直连", "relay": "中继", "unknown": "路径待确认"}[n.path()])
 		}
 		if n.RxBytes >= before.RxBytes && n.TxBytes >= before.TxBytes && elapsed > 0 && elapsed < 60000 {
+			if elapsed <= 12000 {
+				a.rates[id] = obj{"down": float64(n.RxBytes-before.RxBytes) * 1000 / float64(elapsed), "up": float64(n.TxBytes-before.TxBytes) * 1000 / float64(elapsed)}
+			}
 			down += n.RxBytes - before.RxBytes
 			up += n.TxBytes - before.TxBytes
 			valid = true
@@ -210,12 +223,17 @@ func (a *agent) observe(s snapshot, now int64) {
 	}
 }
 func (a *agent) next(now int64) *node {
-	if !a.opts.Smart || !a.s.Live || a.busy || a.systemLocked || a.locked {
+	if !a.s.Live || a.busy || a.systemLocked || a.locked {
 		return nil
 	}
 	f := a.focus
 	visible := f.Visible && now < f.Until
-	if visible && f.Manual {
+	if a.manual(now) {
+		if n := a.s.Nodes[f.Overview]; n != nil && n.Online && n.ip() != "" && now-a.last[n.ID] >= 10000 {
+			return n
+		}
+	}
+	if !a.opts.Smart {
 		return nil
 	}
 	pins := map[string]bool{}
@@ -224,7 +242,7 @@ func (a *agent) next(now int64) *node {
 	}
 	var best *node
 	for id, n := range a.s.Nodes {
-		if !n.Online || n.ip() == "" || !pins[id] && a.opts.Targets != "all" {
+		if a.manual(now) && f.Overview == id || !n.Online || n.ip() == "" || !pins[id] && a.opts.Targets != "all" {
 			continue
 		}
 		delay, _ := strconv.Atoi(a.opts.Interval)
@@ -248,7 +266,7 @@ func (a *agent) next(now int64) *node {
 				delay = min(15, delay)
 			}
 		}
-		if now-a.last[id] >= int64(delay)*1000 && (best == nil || a.last[id] < a.last[best.ID]) {
+		if now-a.last[id] >= int64(delay)*1000 && (best == nil || a.last[id] < a.last[best.ID] || a.last[id] == a.last[best.ID] && id < best.ID) {
 			best = n
 		}
 	}
@@ -258,7 +276,7 @@ func (a *agent) probe(ctx context.Context, id string, automatic bool) (sample, e
 	a.Lock()
 	s := a.s
 	n := s.Nodes[id]
-	if a.systemLocked || a.locked || !s.Live || n == nil || !n.Online || a.busy || automatic && (a.next(time.Now().UnixMilli()) == nil || a.opts.Targets == "pins" && !slices.Contains(a.pins, id)) {
+	if a.systemLocked || a.locked || !s.Live || n == nil || !n.Online || a.busy || automatic && a.next(time.Now().UnixMilli()) != n {
 		a.Unlock()
 		return sample{}, errors.New("busy")
 	}
@@ -283,6 +301,7 @@ func (a *agent) probe(ctx context.Context, id string, automatic bool) (sample, e
 		rows = rows[len(rows)-30:]
 	}
 	a.samples[id] = rows
+	a.changed()
 	if r.Received == 0 {
 		a.record(r.Time, "节点 "+short(id)+" · 私网无响应")
 	}
@@ -330,6 +349,8 @@ func (a *agent) recover(ctx context.Context, s snapshot, t int64) {
 	if err != nil {
 		a.record(t, "重新绑定失败，稍后重试")
 	} else {
+		a.lastRecovery = t
+		a.recoveries++
 		a.record(t, "已请求重新绑定网络接口")
 	}
 }
@@ -405,10 +426,20 @@ func (a *agent) tick(ctx context.Context) {
 func (a *agent) loop(ctx context.Context) {
 	for ctx.Err() == nil {
 		a.tick(ctx)
+		delay := 4 * time.Second
+		a.Lock()
+		now := time.Now().UnixMilli()
+		if a.manual(now) {
+			remaining := a.last[a.focus.Overview] + 10000 - now
+			if remaining > 0 && remaining < 4000 {
+				delay = time.Duration(remaining) * time.Millisecond
+			}
+		}
+		a.Unlock()
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(4 * time.Second):
+		case <-time.After(delay):
 		case <-a.wake:
 		}
 	}

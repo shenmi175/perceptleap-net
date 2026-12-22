@@ -10,7 +10,13 @@ function runtime({net,p,agent,readDevices,primary,renew,emit,visible}){
      return result?.login?{...result,retryLater:true}:result
    },()=>revision++,force)
  }
- let last={}
+ let last={},subscription=false
+ async function subscribe(){
+   if(subscription||stopped||!visible()||!agent.wait)return
+   subscription=true
+   try{if(await agent.wait()&&!stopped&&visible())tick()}
+   catch{}finally{subscription=false}
+ }
  function accept(s){
    const next=JSON.stringify([s.siteId,s.account,s.self?.nodeId,s.state])
    if(key!==next){invalidate();key=next;local=[]}
@@ -34,10 +40,15 @@ function runtime({net,p,agent,readDevices,primary,renew,emit,visible}){
    }catch{if(!stopped)emit({error:'无法读取网络引擎'},view({}))}
    finally{
      reading=false
-     if(!stopped)timer=setTimeout(tick,visible()?4000:15000)
+     if(!stopped){
+       const active=visible()&&agent.view(last).agent
+       timer=setTimeout(tick,visible()?(active?13000:4000):15000)
+       if(active)subscribe()
+     }
    }
  }
- return {accept,view,invalidate,devices,master:()=>jobs.run('primary',60000,primary),
+ return {accept,view,session:(k,ms,fn,force=false)=>locked||stopped?Promise.resolve({error:'请解锁后重试'}):jobs.run(k,ms,fn,()=>{},force),
+   invalidate,devices,master:()=>jobs.run('primary',60000,primary),
    test:agent.test,context:c=>agent.context(c,visible()),configure:()=>agent.change(),forget:k=>jobs.forget(k),
    history:()=>[...local,...agent.history()].sort((a,b)=>b.at-a.at).slice(0,100),
    record:event=>{local.unshift({event,at:Date.now()});local=local.slice(0,32)},

@@ -9,7 +9,7 @@ const automation=(()=>{
      retention:'history',autoDownload:'autoCheck',scheduledInstall:'autoDownload',installHour:'scheduledInstall'})){
      input(key).closest('label').hidden=!checked(parent)
    }
-   input('smartHint').textContent=checked('smart')?'智能监测 · 向指定在线设备发送私网探测':'基础监测 · 只读取组网引擎已有状态'
+   input('smartHint').textContent=checked('smart')?'自动检测设备连接质量':'关闭时只读取已有状态'
  }
  function message(msg){
    if(!msg)return
@@ -51,8 +51,8 @@ const automation=(()=>{
  }
  function context(){
    if(!configured||!data.self?.nodeId){last='';return}
-   const value={owner:data.self.nodeId,site:data.siteId,pins:shortcuts.pins(),
-     detail:view==='home'?detailRef?.nodeId:null,overview:view==='overview'?input('qualityTarget').value:null,
+   const value={dashboard:view==='overview',owner:data.self.nodeId,site:data.siteId,pins:shortcuts.pins(),
+     historyNode:view==='overview'?input('availabilityNode').value:null,detail:view==='home'?detailRef?.nodeId:null,overview:view==='overview'?input('qualityTarget').value:null,
      manual:view==='overview'&&overview.monitoring()}
    const key=JSON.stringify(value)
    if(key===last)return
@@ -61,7 +61,9 @@ const automation=(()=>{
  }
  function sample(meta){
    current=meta||{}
-   input('agentState').textContent=current.unavailable?'后台服务不可用 · 自动监测已暂停，正在重试':current.agent?'后台服务 v'+current.agent+' · 退出桌面后仍可运行':'等待服务状态'
+   insights.status(current)
+   const serviceLabel=current.unavailable?'后台服务不可用 · 自动监测已暂停，正在重试':current.agent?(current.paused?'已暂停主动探测':'后台服务正常'):'等待服务状态'
+   if(input('agentState').textContent!==serviceLabel)input('agentState').textContent=serviceLabel
    input('historyStats').hidden=!current.stats
    const volume=v=>(v/1048576).toFixed(2)+' MiB'
    input('statsRows').replaceChildren(...(current.stats||[]).map(r=>{
