@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
+set +x
 set -euo pipefail
 cd "$(dirname "$0")"
 umask 077
-image=isletlink/agent:0.4.1
+image=isletlink/agent:0.4.2
 key=credentials/server/auth.key
 compose(){ docker compose --env-file .env -f compose.server.yaml "$@"; }
 validate(){
@@ -39,12 +40,30 @@ prepare(){
   else
     ./serverctl init "$@"
   fi
-  ./serverctl load
+  if docker image inspect "$image" >/dev/null 2>&1; then
+    sha256sum --quiet -c SHA256SUMS
+  else
+    ./serverctl load
+  fi
   if ! docker network inspect "$net" >/dev/null 2>&1; then
     docker network create --driver bridge "$net" >/dev/null
   fi
   validate
   echo 'Compose ready. Use ./serverctl join for first enrollment or ./serverctl up for an existing identity.'
+}
+check_identity(){
+  local project volume
+  project=$(compose config --format json | python3 -c 'import json,sys;print(json.load(sys.stdin)["name"])')
+  volume=${project}_state
+  if docker volume inspect "$volume" >/dev/null 2>&1; then
+    # A rejected one-shot claim can leave an empty Docker volume.
+    docker run --rm --network none --read-only --cap-drop ALL --security-opt=no-new-privileges:true \
+      --mount "type=volume,source=$volume,target=/state,readonly" --entrypoint python "$image" \
+      -c 'from pathlib import Path; import sys; sys.exit(int(any(Path("/state").iterdir())))' || {
+        echo '发现已有身份或未完成的注册状态，已停止。请先检查 ./serverctl logs，不要删除状态卷。' >&2
+        exit 1
+      }
+  fi
 }
 case ${1:-help} in
   prepare|deploy)
@@ -52,10 +71,7 @@ case ${1:-help} in
     prepare "$@"
     if [[ $mode == deploy ]]; then
       if [[ -n $(compose ps -aq agent) ]]; then
-        ./serverctl status || echo 'Existing container detected. Check ./serverctl logs before restarting.' >&2
-      elif docker volume inspect "islet-server-${2}_state" >/dev/null 2>&1; then
-        echo 'A state volume exists. Inspect it before using ./serverctl up.' >&2
-        exit 1
+        ./serverctl status || { echo '已有容器，未重复注册。请检查 ./serverctl logs。' >&2; exit 1; }
       else
         ./serverctl join
       fi
@@ -75,10 +91,37 @@ case ${1:-help} in
   validate) validate ;;
   join)
     validate
-    read -rsp "IsletLink code: " code
-    echo
-    [[ $code =~ ^isl1-[0-9a-f]{64}$ ]] || { echo "Invalid code" >&2; exit 2; }
-    printf "%s" "$code" | ./serverctl enroll
+    existing=$(compose ps -aq agent)
+    if [[ -n $existing ]]; then
+      echo '已有 Agent 容器，未重复注册。请检查 ./serverctl status 或 ./serverctl logs。' >&2
+      exit 1
+    fi
+    check_identity
+    echo '请在桌面点击「复制接入码」，粘贴后按 Enter。输入时不显示字符，Ctrl+C 退出。' >&2
+    while true; do
+      if ! IFS= read -rsp "IsletLink code: " code; then
+        echo "已停止输入。稍后可运行 cd $PWD && ./serverctl join" >&2
+        exit 2
+      fi
+      echo >&2
+      code=${code#"${code%%[![:space:]]*}"}
+      code=${code%"${code##*[![:space:]]}"}
+      if [[ $code =~ ^isl1-[0-9a-f]{64}$ ]]; then
+        if printf "%s" "$code" | ./serverctl enroll; then
+          break
+        else
+          rc=$?
+          [[ $rc == 42 ]] || exit "$rc"
+          echo '请检查服务器名称和端口映射，重新生成接入码后粘贴。' >&2
+        fi
+      elif [[ -z $code ]]; then
+        echo '未收到接入码，请重新粘贴。' >&2
+      elif [[ $code == isl1-* ]]; then
+        echo '接入码不完整或含有无效字符，请重新复制完整的 69 个字符。' >&2
+      else
+        echo '格式不符。请复制以 isl1- 开头的接入码，不要粘贴安装命令、配对码或密码。' >&2
+      fi
+    done
     ;;
   enroll|up)
     exec 9>.serverctl.lock
@@ -89,12 +132,20 @@ case ${1:-help} in
     if [[ $1 == enroll ]]; then
       [[ ! -t 0 && ! -e $key && ! -L $key ]] || { echo 'Pipe a new single-use key to enroll' >&2; exit 1; }
       [[ -z $(compose ps -aq agent) ]] || { echo 'Use up for an existing node' >&2; exit 1; }
+      check_identity
       trap 'rm -f -- "$key"' EXIT
       (set -C; head -c 4097 >"$key")
       [[ -s "$key" && $(stat -c %s "$key") -le 4096 ]] || exit 1
       chown 65532:65532 "$key"; chmod 400 "$key"
+      if grep -q '^isl1-' "$key"; then
+        # Do not create a restart-looping service on an expired or rejected code.
+        compose run --rm -T --no-deps -v "$PWD/credentials/server:/claim:rw" agent claim
+      fi
     fi
-    compose up -d --wait --wait-timeout 100
+    if ! compose up -d --wait --wait-timeout 100; then
+      echo '启动未完成，已保留状态卷。请运行 ./serverctl logs 核对接入码、站点连接和注册状态。' >&2
+      exit 1
+    fi
     compose exec -T agent python /opt/islet/agent.py status
     ;;
   status|check) compose exec -T agent python /opt/islet/agent.py "$1" ;;

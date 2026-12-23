@@ -54,7 +54,7 @@ else:
     raise AssertionError("Stale plan accepted")
 manage(cmd,"rollback",folder)
 PY
-image=isletlink/agent:0.4.1
+image=isletlink/agent:0.4.2
 common+=(-v "$work/ca.crt:/lab.crt:ro" -e SSL_CERT_FILE=/lab.crt -e TS_NO_LOGS_NO_SUPPORT=true)
 client(){
   local node=$1 id=$2

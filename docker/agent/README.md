@@ -1,4 +1,4 @@
-# IsletLink Agent 0.4.1 · DXP2800 / Linux amd64
+# IsletLink Agent 0.4.2 · DXP2800 / Linux amd64
 
 通用 Linux 服务器、多端口转发和一键部署见 [SERVER.md](SERVER.md)。
 
@@ -75,7 +75,7 @@ docker compose -f compose.host.yaml exec storage tailscale --socket=/tmp/engine.
 
 ## 源码构建
 
-在仓库根目录执行 docker/agent/build.sh 和 docker/agent/package.sh。构建机需安装 Go 1.24 或更高版本、Docker、curl、dpkg-deb。脚本检查固定版本 Linux 引擎及许可哈希、基础镜像的本地内容 ID。预先准备 python:3.10-slim-bookworm 的 amd64 镜像。如有变更，独立核验来源及摘要后通过 ISLETLINK_BASE_ID 显式指定批准的 sha256 内容 ID。构建上下文只包含 Go Agent、引擎、许可、Dockerfile 和入口脚本。离线包目录为 dist/agent-0.4.1。
+在仓库根目录执行 docker/agent/build.sh 和 docker/agent/package.sh。构建机需安装 Go 1.24 或更高版本、Docker、curl、dpkg-deb。脚本检查固定版本 Linux 引擎及许可哈希、基础镜像的本地内容 ID。预先准备 python:3.10-slim-bookworm 的 amd64 镜像。如有变更，独立核验来源及摘要后通过 ISLETLINK_BASE_ID 显式指定批准的 sha256 内容 ID。构建上下文只包含 Go Agent、引擎、许可、Dockerfile 和入口脚本。离线包目录为 dist/agent-0.4.2。
 
 ## 后台监测
 

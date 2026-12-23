@@ -1,7 +1,7 @@
 name: islet-server-${NODE_NAME:?Set NODE_NAME}
 services:
   agent:
-    image: isletlink/agent:0.4.1
+    image: isletlink/agent:0.4.2
     pull_policy: never
     restart: unless-stopped
     read_only: true

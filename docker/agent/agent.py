@@ -231,6 +231,10 @@ def run(cfg):
 if __name__ == "__main__":
     try:
         config = settings(os.environ)
+        if sys.argv[1:] == ["claim"]:
+            import fleet
+            fleet.claim(config, Path("/claim/auth.key"))
+            sys.exit(0)
         if sys.argv[1:] == ["validate"]:
             print(json.dumps(config))
             sys.exit(0)

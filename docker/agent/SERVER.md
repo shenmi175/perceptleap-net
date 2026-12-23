@@ -4,7 +4,7 @@
 
 ## 桌面接入（推荐）
 
-1. 管理员在屿连 0.27.1 的「我的网络 → 添加设备 → 接入 Docker 服务器」填写名称、Docker 网络和服务。每行对应一个私网 TCP 端口、一个 Docker 容器别名和一个后端端口。最多 16 项。仅接入时移除空白映射行。确认后验证管理员账号。
+1. 管理员在屿连 0.27.2 的「我的网络 → 添加设备 → 接入 Docker 服务器」填写名称、Docker 网络和服务。每行对应一个私网 TCP 端口、一个 Docker 容器别名和一个后端端口。最多 16 项。仅接入时移除空白映射行。确认后验证管理员账号。
 2. 服务器需要 Linux amd64、Docker、Compose v2、Bash、Python 3、flock、tar 和 curl。使用 root 在云主机控制台或 SSH 终端操作。不需要将私钥交给客户端。网络不存在时创建同名 Docker bridge，已有业务容器须由管理员接入该网络。
 3. 在桌面选择部署方式，执行复制的命令。在 IsletLink code 提示处粘贴一次性接入码并回车。有效期 10 分钟，请勿把接入码写入命令、环境文件或聊天记录。如果仅因接入码过期中断，重新发码，确保目录中的 .env 与新申请完全一致且没有容器和旧身份后运行 ./serverctl join。
 4. 回到「我的网络」，选择新服务器，在设备详情中逐端口勾选允许访问的设备，保存并验证身份。可用筛选器只看服务器。未授权的设备默认没有新增放行规则。撤销时取消勾选并保存。实际访问仍受网络其他规则和应用本身权限影响。
@@ -12,13 +12,19 @@
 
 托管模式将映射绑定到接入码，凭据和身份保存在专用状态卷。请勿直接调整托管节点的 TCP_SERVICES 或复制卷。当前不支持桌面修改已注册映射、远程安装 Docker、接管旧手工节点或卸载 Agent。请先撤销授权，再按维护章节停机。需要不同映射时用独立目录、名称和状态卷新增节点。
 
+## 输入错误与恢复
+
+在安装目录执行 `./serverctl join` 即可继续。终端隐藏输入，粘贴桌面「复制接入码」中的完整内容，形如 `isl1-` 加 64 个小写十六进制字符。空行、截断、误粘贴安装命令均可原地重试。按 Ctrl+C 可退出。安装命令可以重新执行，配置不一致、未知文件版本或已有身份时请先核对原目录。请勿删除状态卷。
+
+服务端拒绝接入码时，一次性检查容器退出，不启动常驻服务。请在原桌面会话的待接入设备详情重新复制，过期则按原名称与服务映射重新申请。网络中断或已兑换但未上线时，先检查控制端记录与日志，避免重复签发。
+
 ## 部署选项
 
-- 在线安装：桌面命令固定 GitHub Releases 的 agent-v0.4.1 和安装脚本摘要，脚本校验安装包后写入 /opt/isletlink-agent-节点名。GitHub 会收到下载请求和来源 IP。已有同名目录时停止，不覆盖。仅在服务器下载，私网站点和接入码不发送给 GitHub。
+- 在线安装：桌面命令固定 GitHub Releases 的 agent-v0.4.2 和安装脚本摘要，脚本校验安装包后写入 /opt/isletlink-agent-节点名。GitHub 会收到下载请求和来源 IP。同版本文件和配置校验一致时继续安装。0.4.1 仅允许迁移经校验且没有容器、卷和凭据目录的未注册实例，原目录保留为备份。仅在服务器下载，私网站点和接入码不发送给 GitHub。
 - 离线安装：从可信机器下载同一版本的压缩包与 SHA256SUMS，核对后复制到服务器的独立目录。解压后执行桌面生成的 ./serverctl deploy 命令。可用 SSH 的 scp 或管理面板传递文件。
 - Compose 分步操作：解压后执行桌面生成的 ./serverctl prepare 命令，随后可用 docker compose --env-file .env -f compose.server.yaml config 审查。首次启动运行 ./serverctl join，接入码不会写入 .env。日后可用 ./serverctl up、status、check、logs 或 down。不要使用 down -v，否则会删除身份卷。
 
-在线安装先下载 [安装脚本](https://github.com/shenmi175/perceptleap-net/releases/download/agent-v0.4.1/install-agent.sh)，核验可信摘要后也可单独执行以下命令。替换站点、节点名和网络名。如只需预置，添加 --prepare 作为第一个参数。
+在线安装先下载 [安装脚本](https://github.com/shenmi175/perceptleap-net/releases/download/agent-v0.4.2/install-agent.sh)，核验可信摘要后也可单独执行以下命令。替换站点、节点名和网络名。如只需预置，添加 --prepare 作为第一个参数。
 
 ```bash
 bash install-agent.sh https://net.yourdomain.org cloud-one private-apps 443=web:8443

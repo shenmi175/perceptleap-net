@@ -1,6 +1,6 @@
 // Only the generic installer URL is requested. Private settings stay in the local command.
-const installer='https://github.com/shenmi175/perceptleap-net/releases/download/agent-v0.4.1/install-agent.sh'
-const sha256='dc8ece76840062b32ce0b35f59351ba235c66b10636530403fc9b1a32ba9ab8e'
+const installer='https://github.com/shenmi175/perceptleap-net/releases/download/agent-v0.4.2/install-agent.sh'
+const sha256='33574de0f47614c1156d3f277e89508433aea69f5f09dabeee7e598d0e1f8751'
 function commands(origin,name,network,routes){
  if(![origin,name,network,routes].every(s=>typeof s==='string')||
    !/^https:\/\/[a-z0-9.-]+(:[0-9]+)?$/.test(origin)||!/^\w[\w-]*$/.test(name)||

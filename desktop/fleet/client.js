@@ -20,6 +20,11 @@ async function handle(value,auth,confirm,origin,copy){
     else if(!value.passive&&await auth.renew())session=auth.partition
     if(session)result=await request(session,{action:'fleet',op})
    }
+   if(ticket&&result.servers){
+    const pending=result.servers.find(s=>s.pending&&s.name===ticket.name&&s.until===ticket.until&&s.until>Date.now())
+    if(pending)pending.canCopy=true
+    else ticket=null
+   }
    return result
   }
   if(!['issue','cancel','grant'].includes(op)||!/^[a-z](?:[a-z0-9-]{0,45}[a-z0-9])?$/.test(name))return {error:'服务器名称应以小写字母开头，最多 47 位。'}
@@ -39,6 +44,7 @@ async function handle(value,auth,confirm,origin,copy){
   const result=await request(verified,{action:'fleet',op,name,port,ids,routes,revision})
   if(result.ok){
    session=verified
+   if(op==="cancel"&&ticket?.name===name)ticket=null
    if(op==='issue'){
     const options=commands(origin,name,network,routes)
     ticket={code:result.code,name,until:result.until,commands:options}

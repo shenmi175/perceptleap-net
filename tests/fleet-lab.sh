@@ -11,6 +11,22 @@ docker run -d --pull=never --name "$name-fleet" --network "container:$name-contr
 for i in {1..15};do test -s "$work/server/auth.key" && break; sleep 1; done
 test -s "$work/server/auth.key" || { docker logs "$name-fleet"; exit 1; }
 docker run -d "${common[@]}" --name "$name-target" --network-alias target -v "$PWD/tests/agent-tcp.py:/probe.py:ro" "$base" python /probe.py listen 0.0.0.0 8080 >/dev/null
+# Exercise the actual one-shot Compose claim. Invalid codes must not persist identity.
+sed -e '/^name:/d' -e '/^  state:$/a\    name: '"$name"'-server-state' \
+ -e '/^    environment:$/a\      SSL_CERT_FILE: /lab.crt' \
+ -e '/^    volumes:$/a\      - ./ca.crt:/lab.crt:ro\n      - ./fleet.py:/opt/islet/fleet.py:ro' \
+ -e 's|./credentials/server:|./server:|' docker/agent/compose.server.yaml >"$work/claim.yaml"
+claim(){
+  NODE_NAME=lab CONTROL_URL="$url" APP_NETWORK="$name" TCP_SERVICES='18443=target:8080,19090=target:8080' \
+  docker compose -p "$name" -f "$work/claim.yaml" run --rm -T --no-deps -v "$work/server:/claim:rw" agent claim
+}
+mv "$work/server/auth.key" "$work/good"
+printf 'isl1-%064d' 0 >"$work/server/auth.key"
+docker run --rm --network none -v "$work/server:/keys" "$base" chown 65532:65532 /keys/auth.key
+if claim; then exit 1; else test "$?" = 42; fi
+mv -f "$work/good" "$work/server/auth.key"
+docker run --rm --network none -v "$work/server:/keys" "$base" chown 65532:65532 /keys/auth.key
+claim
 server(){
   docker run -d "${common[@]}" --name "$name-server" --cap-drop ALL --read-only --security-opt=no-new-privileges:true \
     --tmpfs /tmp -v "$work/fleet.py:/opt/islet/fleet.py:ro" -v "$name-server-state:/state" -v "$work/server:/credentials:ro" \

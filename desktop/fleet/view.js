@@ -125,7 +125,13 @@ const fleet=(()=>{
    if(!s.locked)row.append(button(item.ids.length+' 台 · 端口授权',()=>authorize(s,item),'link'))
    box.append(row)
   }
-  if(s.pending)box.append(button('取消接入',()=>run({op:'cancel',name:s.name}),'link'))
+  if(s.pending){
+   if(s.canCopy&&s.until>Date.now()){
+    box.append(text('p','已安装？在安装目录执行 ./serverctl join，粘贴接入码后按 Enter。输入时不显示字符。'),
+      button('重新复制接入码',()=>run({op:'copyCode',name:s.name}),'primary'))
+   }else box.append(text('small',s.until<=Date.now()?'接入码已过期，可用原名称和配置重新申请。':'当前会话没有接入码。可取消待接入记录，再按原配置生成新码。'))
+   box.append(button('取消接入',()=>run({op:'cancel',name:s.name}),'link'))
+  }
   else if(s.locked&&s.seen)box.append(text('small','请核对节点和访问策略，暂时无法编辑。'))
   info.append(box)
  }
@@ -137,7 +143,7 @@ const fleet=(()=>{
    if(version!==epoch||r?.cancel)return
    if(!r?.ok){notify(r?.error||'未完成操作，请刷新。');return}
    if(cmd.op==='copyCommand')return notify('启动命令已复制，不含接入码。')
-   if(cmd.op==='copyCode')return notify('接入码已复制，请在服务器提示时粘贴。')
+   if(cmd.op==='copyCode')return notify('已复制接入码（isl1- 开头），请在服务器提示处粘贴并按 Enter。')
    if(cmd.op==='issue'&&box.isConnected){
     const tabs=text('div','','fleet-bar'),actions=text('div','','fleet-bar')
     const help=text('p'),command=text('code'),next=text('p')
@@ -147,20 +153,20 @@ const fleet=(()=>{
      for(const t of tabs.children)t.setAttribute('aria-pressed',String(t===b))
      help.textContent=hint
      command.textContent=r.commands[key]
-     next.textContent=(key==='compose'?'核对配置后执行 ./serverctl join。':'')+'出现 IsletLink code 提示后粘贴接入码，有效至 '+time(r.until)+'。'
+     next.textContent=(key==='compose'?'核对配置后执行 ./serverctl join。':'')+'出现 IsletLink code 提示时请粘贴接入码（输入不显示）并按 Enter。有效至 '+time(r.until)+'。'
     }
     for(const [key,title,hint] of [
-     ['online','在线安装','在服务器以 root 执行，自动从 GitHub 下载并核验 Agent 0.4.1。'],
-     ['offline','离线安装','上传并解压 Agent 0.4.1，在解压目录以 root 执行。'],
-     ['compose','Compose','在 Agent 0.4.1 解压目录以 root 执行，先导入镜像并预览配置。']
+     ['online','在线安装','在服务器以 root 执行，自动从 GitHub 下载并核验 Agent 0.4.2。'],
+     ['offline','离线安装','上传并解压 Agent 0.4.2，在解压目录以 root 执行。'],
+     ['compose','Compose','在 Agent 0.4.2 解压目录以 root 执行，先导入镜像并预览配置。']
     ]){
      const b=button(title,()=>choose(key,b,hint))
      tabs.append(b)
     }
-    actions.append(button('复制命令',()=>run({op:'copyCommand',name:cmd.name,mode})),
+    actions.append(button('复制安装命令',()=>run({op:'copyCommand',name:cmd.name,mode})),
      button('复制接入码',()=>run({op:'copyCode',name:cmd.name}),'primary'),button('完成',()=>{modal.close();sync(true)}))
     box.replaceChildren(tabs,help,command,next,actions)
-    choose('online',tabs.firstChild,'在服务器以 root 执行，自动从 GitHub 下载并核验 Agent 0.4.1。')
+    choose('online',tabs.firstChild,'在服务器以 root 执行，自动从 GitHub 下载并核验 Agent 0.4.2。')
    }else if(box?.isConnected)modal.close()
    await sync(true)
   }catch{notify('读取失败，请稍后刷新。')}

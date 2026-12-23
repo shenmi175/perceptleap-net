@@ -1,6 +1,6 @@
 # IsletLink | 屿连
 
-[Linux 服务器接入](docker/agent/SERVER.md) · Agent 0.4.1 支持 GitHub 在线安装、离线安装和 Docker Compose 分步部署。桌面 0.27.1 试用版在统一设备列表管理服务、健康和端口授权。
+[Linux 服务器接入](docker/agent/SERVER.md) · Agent 0.4.2 支持 GitHub 在线安装、离线安装和 Docker Compose 分步部署。桌面 0.27.2 试用版在统一设备列表管理服务、健康和端口授权。
 
 0.26.0 试用版加入[桌面扫码配对、接入恢复与跨平台交付](docs/cross-platform-026.md)。
 
