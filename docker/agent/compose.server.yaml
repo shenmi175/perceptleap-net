@@ -1,0 +1,31 @@
+name: islet-server-${NODE_NAME:?Set NODE_NAME}
+services:
+  agent:
+    image: isletlink/agent:0.4.1
+    pull_policy: never
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp]
+    stop_grace_period: 25s
+    environment:
+      ROLE: server
+      NODE_NAME: ${NODE_NAME:?Set NODE_NAME}
+      CONTROL_URL: ${CONTROL_URL:?Set CONTROL_URL}
+      TCP_SERVICES: ${TCP_SERVICES:-}
+      ISLET_MONITOR: ${ISLET_MONITOR:-0}
+      ISLET_HISTORY: ${ISLET_HISTORY:-0}
+    volumes:
+      - state:/state
+      - ./credentials/server:/credentials:ro
+    networks: [backend]
+    logging:
+      driver: local
+      options: {max-size: 2m, max-file: "2"}
+networks:
+  backend:
+    external: true
+    name: ${APP_NETWORK:?Set APP_NETWORK}
+volumes:
+  state:

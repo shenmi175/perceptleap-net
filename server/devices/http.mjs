@@ -2,7 +2,7 @@ import {createServer} from 'node:http'
 import {Failure,ensure} from './inventory.mjs'
 import {prefix} from './session.mjs'
 
-export function api(origin,auth,manage,site,pairs,rotation=()=>null,backup){
+export function api(origin,auth,manage,site,pairs,rotation=()=>null,backup,fleet){
   return createServer({requestTimeout:15000},async(req,res)=>{
     res.setHeader('cache-control','no-store')
     res.setHeader('referrer-policy','no-referrer')
@@ -26,8 +26,9 @@ export function api(origin,auth,manage,site,pairs,rotation=()=>null,backup){
           return res.end('设备管理已授权，可以关闭此窗口。')
         }
       }
-      ensure((route==='v1'||(pairs&&['pair','primary'].includes(route)))&&req.method==='POST',404,'missing')
-      ensure(!req.headers.origin&&req.headers['x-islet-client']==='desktop'&&req.headers['content-type']==='application/json',403,'forbidden')
+      ensure((route==='v1'||(fleet&&route==='agent')||(pairs&&['pair','primary'].includes(route)))&&req.method==='POST',404,'missing')
+      const client=req.headers['x-islet-client']
+      ensure(!req.headers.origin&&(client==='desktop'||(route==='agent'&&client==='agent')||(route==='pair'&&client==='android'))&&req.headers['content-type']==='application/json',403,'forbidden')
       const subject=route==='v1'?auth.subject(req):null
       const chunks=[]
       let size=0
@@ -35,6 +36,10 @@ export function api(origin,auth,manage,site,pairs,rotation=()=>null,backup){
       let command
       try{command=JSON.parse(Buffer.concat(chunks))}catch{}
       ensure(command&&typeof command==='object')
+      if(route==="agent"||(route==="v1"&&command.action==="fleet")){
+        ensure(fleet,404,"unsupported")
+        return res.end(JSON.stringify(await fleet(subject,command,()=>auth.consumeStep(req))))
+      }
       if(route==="v1"&&command.action==="backup"){
         ensure(backup,404,"unsupported")
         return res.end(JSON.stringify(await backup(subject,command,()=>auth.consumeStep(req))))

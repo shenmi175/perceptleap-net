@@ -67,26 +67,28 @@ func TestLifecycle(t *testing.T) {
 	now := time.Now().UnixMilli()
 	s.Status.Self.Online = false
 	s.Live = false
-	if !a.eligible(s, now) {
+	if !running(s, now) {
 		t.Fatal()
 	}
-	a.recover(context.Background(), s, now)
-	if a.retry != 0 {
+	a.observe(s, now)
+	a.track(now)
+	a.repair(context.Background(), s, now)
+	if a.issue.Next != 0 {
 		t.Fatal("must wait")
 	}
 	s.Prefs.WantRunning = false
-	if a.eligible(s, now) {
+	if running(s, now) {
 		t.Fatal("stopped")
 	}
 	s.Prefs.WantRunning = true
 	expiry := time.Now().Add(-time.Hour)
 	s.Status.Self.KeyExpiry = &expiry
-	if a.eligible(s, now) {
+	if running(s, now) {
 		t.Fatal("expired")
 	}
 	s.Status.Self.KeyExpiry = nil
 	s.Status.BackendState = "NeedsLogin"
-	if a.eligible(s, now) {
+	if running(s, now) {
 		t.Fatal("login")
 	}
 }
@@ -98,7 +100,7 @@ func TestTrafficAndRetention(t *testing.T) {
 	s.Nodes["2"].RxBytes = 200
 	s.Nodes["2"].CurAddr = "direct"
 	a.observe(s, now)
-	if *a.traffic[1].Down != 40 || len(a.events) != 2 {
+	if *a.traffic[1].Down != 40 || len(a.events) != 1 {
 		t.Fatal("rates or events")
 	}
 	k := hash(s.Scope)
@@ -151,12 +153,29 @@ func TestMigrationAndIPC(t *testing.T) {
 	p := a.opts
 	p.History = false
 	run(request{V: 1, Op: "configure", Policy: &p})
-	if a.db.summary("2", k)["count"].(int64) != 0 {
-		t.Fatal("history retained")
+	sizes := run(request{V: 1, Op: "storageDetails", Owner: s.Owner, Site: s.Site})["sizes"].(map[string]int64)
+	if sizes["flow"] == 0 || sizes["samples"] == 0 {
+		t.Fatal(sizes)
+	}
+	restarted := newAgent(a.engine, a.db, a.dir)
+	if restarted.opts.History || restarted.db.summary("2", k)["count"].(int64) != 1 {
+		t.Fatal("pause lost data")
+	}
+	if run(request{V: 1, Op: "clearHistory", Owner: "other", Site: s.Site})["error"] == nil {
+		t.Fatal("scope")
+	}
+	if run(request{V: 1, Op: "clearHistory", Owner: s.Owner, Site: s.Site})["ok"] != true || a.db.summary("2", k)["count"].(int64) != 0 {
+		t.Fatal("clear")
+	}
+	if len(a.pins) != 1 {
+		t.Fatal("lost pins")
+	}
+	if run(request{V: 1, Op: "snapshot"})["meta"].(obj)["storage"] == nil {
+		t.Fatal("storage")
 	}
 	var pages int
 	a.db.QueryRow("pragma max_page_count").Scan(&pages)
-	if pages != 4000 {
+	if pages != 16384 {
 		t.Fatal(pages)
 	}
 }
@@ -166,7 +185,7 @@ func TestUpdateBoundary(t *testing.T) {
 			t.Fatal(v)
 		}
 	}
-	if !newer("0.21.1") {
+	if !newer("0.25.1") {
 		t.Fatal()
 	}
 	if _, e := verify([]byte("{}"), "test"); e == nil {

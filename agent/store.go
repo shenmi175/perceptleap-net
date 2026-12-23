@@ -20,15 +20,17 @@ func openStore(file string) (store, error) {
 		return store{}, e
 	}
 	db.SetMaxOpenConns(1)
-	// 16 MiB main + at most one rollback journal. No persistent WAL.
-	_, e = db.Exec(`PRAGMA page_size=4096; PRAGMA max_page_count=4000; PRAGMA journal_mode=DELETE;
+	// 64 MiB main + at most one rollback journal. No persistent WAL.
+	_, e = db.Exec(`PRAGMA page_size=4096; PRAGMA max_page_count=16384; PRAGMA journal_mode=DELETE;
  PRAGMA secure_delete=ON; PRAGMA temp_store=MEMORY;
  CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY,v TEXT);
  CREATE TABLE IF NOT EXISTS samples(k TEXT,t INTEGER,ms REAL,rx INTEGER,path TEXT,PRIMARY KEY(k,t)) WITHOUT ROWID;
  CREATE TABLE IF NOT EXISTS events(scope TEXT,t INTEGER,label TEXT);
  CREATE TABLE IF NOT EXISTS stats(scope TEXT,period INTEGER,t INTEGER,down INTEGER,up INTEGER,received INTEGER,sent INTEGER,total REAL,PRIMARY KEY(scope,period,t)) WITHOUT ROWID;
  CREATE TABLE IF NOT EXISTS spans(k TEXT,start INTEGER,finish INTEGER,online INTEGER,PRIMARY KEY(k,start)) WITHOUT ROWID;
- PRAGMA user_version=2;`)
+ CREATE TABLE IF NOT EXISTS flow(k TEXT,p INTEGER,t INTEGER,d REAL,u REAL,ms INTEGER,n INTEGER,PRIMARY KEY(k,p,t)) WITHOUT ROWID;
+ CREATE INDEX IF NOT EXISTS flow_time ON flow(p,t);
+ PRAGMA user_version=3;`)
 	if e != nil {
 		db.Close()
 	}
@@ -47,14 +49,23 @@ func (d store) set(k string, v any) error {
 	return e
 }
 func (d store) clear() error {
-	_, e := d.Exec("DELETE FROM spans; DELETE FROM samples; DELETE FROM events; DELETE FROM stats;")
-	return e
+	tx, e := d.Begin()
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback()
+	if _, e = tx.Exec("DELETE FROM flow; DELETE FROM spans; DELETE FROM samples; DELETE FROM events; DELETE FROM stats;"); e != nil {
+		return e
+	}
+	return tx.Commit()
 }
 func (d store) prune(now int64, hours int) error {
 	for _, q := range []struct {
 		sql   string
 		since int64
 	}{
+		{"DELETE FROM flow WHERE p=30000 AND t<=?", now - 6*3600000},
+		{"DELETE FROM flow WHERE p=300000 AND t<=?", now - 7*day},
 		{"DELETE FROM spans WHERE finish<=?", now - day},
 		{"DELETE FROM samples WHERE t<=?", now - int64(hours)*3600000},
 		{"DELETE FROM events WHERE t<=? AND label NOT LIKE '% 上线' AND label NOT LIKE '% 离线'", now - 14*day},
@@ -66,7 +77,8 @@ func (d store) prune(now int64, hours int) error {
 			return e
 		}
 	}
-	_, e := d.Exec(`DELETE FROM samples WHERE (k,t) IN (SELECT k,t FROM samples ORDER BY t DESC LIMIT -1 OFFSET 4096);
+	_, e := d.Exec(`DELETE FROM flow WHERE (k,p,t) IN (SELECT k,p,t FROM flow ORDER BY t DESC LIMIT -1 OFFSET 180000);
+ DELETE FROM samples WHERE (k,t) IN (SELECT k,t FROM samples ORDER BY t DESC LIMIT -1 OFFSET 4096);
  DELETE FROM spans WHERE (k,start) IN (SELECT k,start FROM spans ORDER BY finish DESC LIMIT -1 OFFSET 16000);
  DELETE FROM events WHERE rowid IN (SELECT rowid FROM events ORDER BY t DESC LIMIT -1 OFFSET 8192);
  DELETE FROM stats WHERE (scope,period,t) IN (SELECT scope,period,t FROM stats ORDER BY t DESC LIMIT -1 OFFSET 40000);`)

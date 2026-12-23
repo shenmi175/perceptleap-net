@@ -3,9 +3,6 @@
 .heading{margin-bottom:20px}
 .heading h1{font-size:22px}
 #card{padding:18px 19px}
-#step{margin-top:14px;padding-top:13px}
-#step .ip{overflow-wrap:anywhere}
-#step p{flex-basis:100%}
 .toolbar{margin:24px 0 12px}
 .filters{display:flex;gap:8px;align-items:center;margin-bottom:13px}
 .filters .search{width:auto;min-width:90px;flex:1;margin:0;height:38px}
@@ -44,20 +41,26 @@
 #collapse,.more{background:none;border:0;color:var(--muted);padding:6px}
 #collapse:hover,.more:hover{background:var(--fill);color:var(--ink)}
 .more{font-weight:bold;font-size:18px}
-#card{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
-#card>.line{flex:1;min-width:0}
-#card h2{font-size:18px}
-#card .line{gap:12px}
-#card .computer{padding:11px}
-#step{margin:0;padding:0;border:0}
-#card:not(:has(#state.online)) #step,#step:has(p){flex-basis:100%}
-#step>span:first-child{display:none}
-#card:has(#state.online):not(:has(#step p)) #step{display:contents}
-#card:has(#state.online) .line{display:contents}
-#card:has(#state.online) .status{order:3}
-#card:has(#state.online) .identity{max-width:38%}
-#card:has(#state.online) .link{margin-left:0}
-#step p:only-child{display:block}
+/* The switch and identity share one permanent track in every engine state. */
+#card{display:flex;align-items:center;flex-wrap:nowrap}
+#card>.line{display:contents}
+#card .computer{flex:none}
+#card .identity{flex:0 1 auto;max-width:32%;min-width:60px}
+#card .status{order:3}
+#card #toggle:disabled{opacity:1}
+#card[aria-busy=true] button:disabled{opacity:1;cursor:progress}
+#card #step{display:flex;align-items:center;flex:1 1 0;min-width:0;height:46px;gap:12px;flex-wrap:nowrap;margin:0;padding:0;border:0}
+#card #step button{margin:0;flex:none;white-space:nowrap}
+#card #step .ip{flex:0 1 auto;min-width:0}
+#card #step .ip span,#card #step p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#card #step .ip i{flex:none}
+#card #step .healthMessage{flex:1 1 0;min-width:72px;color:var(--warning)}
+#card #step .healthMessage p,#card #step .healthMessage button{color:inherit}
+#card #step .healthMessage p{flex:1 1 0;margin:0}
+#card #step .primary{padding:6px 10px}
+#card #step>p{margin:0;flex:1}
+#card #state{white-space:nowrap}
+#workspace .network-list{scrollbar-gutter:stable}
 #list{background:var(--panel);border:1px solid var(--line);border-radius:14px;gap:0;padding:5px}
 .peer{gap:12px;min-width:0}
 .peer .ip{min-width:116px;justify-content:flex-end}
@@ -79,10 +82,16 @@
 @container(max-width:570px){
  .peer{gap:5px}
  .rowname{gap:8px;padding-inline:6px}
- #card:has(#state.online) .line{display:flex;flex-basis:100%}
- #card:has(#state.online) .link{margin-left:auto}
- #card:has(#state.online) .identity{max-width:none}
- #card:has(#state.online) #step{display:flex;flex-basis:100%;padding-left:62px}
+}
+@container(max-width:660px){
+ #workspace #card{flex-wrap:wrap;row-gap:2px}
+ #card .identity{max-width:none;flex:1}
+ #card #step{order:4;flex-basis:100%;padding-left:53px;height:38px;gap:8px}
+}
+@container(max-width:460px){
+ #card #step{padding-left:0}
+ #card #step .healthMessage p{display:none}
+ #card #step .primary{padding-inline:5px}
 }
 @media(max-width:849px){
  #workspace:has(#inspector:not([hidden])){grid-template-columns:minmax(0,1fr)}

@@ -15,7 +15,10 @@ const pairView=(()=>{
    }
    tick(1000)
  }
+ let clearCode=()=>{}
+ network.onPairLock?.(()=>clearCode('屏幕已锁定，配对码已隐藏。'))
  modal.addEventListener('close',()=>{
+   clearCode('')
    stopWatch?.()
    onClose?.()
    onClose=null
@@ -117,7 +120,7 @@ const pairView=(()=>{
        action.classList.toggle('primary',!r.primary)
        if(r.primary){
          title.textContent='用这台主设备批准加入'
-         note.textContent='生成链接，在新电脑粘贴后回到这里确认。无需在新电脑登录。'
+         note.textContent='手机扫码或电脑粘贴链接，随后在这里核对六位数字。'
          if(box.parentElement===content)content.prepend(box)
        }
      }
@@ -177,18 +180,42 @@ const pairView=(()=>{
      notify(r.ok?'已复制，请通过可信渠道发送。':r.error)
    })
    actions.append(copy,cancel)
-   box.replaceChildren(el('strong','主设备编号'),el('code',invitation.target),
-     el('div',invitation.code.slice(0,4)+'-'+invitation.code.slice(4),'pair-digits'),note,actions)
+   const codes=el('div',null,'pair-codes'),manual=el('div')
+   manual.append(el('strong','主设备编号'),el('code',invitation.target),
+     el('div',invitation.code.slice(0,4)+'-'+invitation.code.slice(4),'pair-digits'))
+   if(invitation.qr){
+     const canvas=el('canvas'),rows=invitation.qr,size=rows.length+8
+     canvas.width=canvas.height=size*5
+     canvas.setAttribute('aria-label','使用屿连 Android 客户端扫描此码')
+     const ctx=canvas.getContext('2d')
+     ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height)
+     ctx.fillStyle='#000'
+     rows.forEach((row,y)=>[...row].forEach((bit,x)=>{if(bit==='1')ctx.fillRect((x+4)*5,(y+4)*5,5,5)}))
+     codes.append(canvas)
+     manual.prepend(el('small','打开屿连 → 主设备配对 → 扫描配对二维码'))
+   }
+   codes.append(manual)
+   box.replaceChildren(codes,note,actions)
+   clearCode('')
+   const timeout=setTimeout(()=>clearCode('配对码已失效。'),Math.max(0,invitation.until-Date.now()))
+   clearCode=message=>{
+     clearTimeout(timeout)
+     codes.replaceChildren(el('small',message))
+     copy.remove()
+     clearCode=()=>{}
+   }
    let requested=false,submitting=false,reconcile=null
    const progress=el('small')
    box.append(progress);stages(box,0)
    function remaining(){
      const s=Math.max(0,Math.ceil((invitation.until-Date.now())/1000))
-     note.textContent='等待新电脑 · '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+' 后失效'
+     note.textContent='等待新设备 · '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+' 后失效'
    }
    remaining()
    poll('pending',invitation.until,progress,r=>{
      if(submitting)return
+     if(r.reserved||r.state!=='waiting')clearCode('配对码已使用，等待新设备提交请求。')
+     if(r.state==='uncertain'){onClose=null;box.replaceChildren(el('strong','注册结果待核对，请先查看设备列表并在新设备重连。避免重复注册。'),offer());return false}
      if(r.state==='approved'){approved(box,r.nodeId);return false}
      if(['failed','rejected'].includes(r.state)){
        onClose=null
@@ -201,7 +228,7 @@ const pairView=(()=>{
      if(r.state!=='requested'||requested)return
      requested=true
      const input=el('input')
-     input.inputMode='numeric';input.maxLength=6;input.placeholder='输入新电脑显示的 6 位数字'
+     input.inputMode='numeric';input.maxLength=6;input.placeholder='输入新设备显示的 6 位数字'
      input.setAttribute('aria-label','核对数字')
      const approve=button('允许加入',()=>decide('approve'),'primary')
      const reject=button('拒绝',()=>decide('reject'),'danger')
@@ -241,8 +268,8 @@ const pairView=(()=>{
      note.textContent=''
      note.setAttribute('role','status')
      actions.replaceChildren(reject,approve)
-     box.replaceChildren(el('strong',r.name+' · '+(r.os==='win32'?'Windows':'Linux')),
-       el('small','只批准自己正在操作的电脑。新设备可按当前策略访问同账号的个人设备。'),input,note,progress,actions)
+     box.replaceChildren(el('strong',r.name+' · '+(r.os==='win32'?'Windows':r.os==='android'?'Android':'Linux')),
+       el('small','只批准自己正在操作的设备。新设备可按当前策略访问同账号的个人设备。'),input,note,progress,actions)
      stages(box,1);input.focus()
    },message=>{
      onClose=null
@@ -275,6 +302,11 @@ const pairView=(()=>{
  function showGuest(r){
    if(!modal.open){if(r.ok)call('withdraw');return}
    if(!r.ok){content.replaceChildren(el('p',r.error||'配对失败'),button('重新配对',retry));return}
+   if(r.state==='approved'){onClose=null;modal.close();notify('已确认注册，正在恢复连接。');refresh();return}
+   if(r.state==='registering'||r.state==='uncertain'){
+     content.replaceChildren(el('p','注册请求已提交，请先核对设备列表。'),button('重新查询',attach));return
+   }
+   if(!r.match){content.replaceChildren(el('p',r.state==='rejected'?'主设备已拒绝':'未取得核对数字'),button('重新配对',retry));return}
    onClose=()=>call('withdraw')
    const cancel=button('撤回请求',async()=>{
      const result=await call('withdraw')
@@ -291,6 +323,7 @@ const pairView=(()=>{
    }
    poll('poll',r.until,progress,async next=>{
      if(next.state==='approved'){onClose=null;modal.close();notify('配对成功，正在连接网络。');await refresh();return false}
+     if(next.state==='uncertain'){finish('注册结果待核对，请先重连并查看设备列表。');return false}
      if(!next.ok||['failed','rejected'].includes(next.state)){
        finish(next.state==='rejected'?'主设备已拒绝':'注册失败，请重新配对。')
        return false

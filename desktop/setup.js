@@ -72,7 +72,7 @@ function setupServers(prefs){
  const hint=document.querySelector('#serverHint')
  if(prefs.configured){
    document.querySelector('#serverHeading').textContent='服务器'
-   hint.textContent='登录前会核对站点签名和身份域名。'
+   hint.hidden=true;form.hidden=true;settingsView.site(prefs)
    field('accessMode').hidden=true
    host.value=prefs.host
    field('identityHost').value=prefs.issuer

@@ -120,7 +120,9 @@ test('compare system and MagicDNS by assigned family without querying absent AAA
  const r=await compareDNS(snapshot,ref,{code:'partial',actual:[ip]},resolver)
  assert.deepEqual(r.checks,[{family:4,system:'ok',engine:'ok'},{family:6,system:'missing',engine:'ok'}])
  resolver.resolve6=async()=>{throw Object.assign(Error(),{code:'ENODATA'})}
- assert.equal((await compareDNS(snapshot,ref,{code:'partial',actual:[ip]},resolver)).checks[1].engine,'missing')
+ const only4=await compareDNS(snapshot,ref,{code:'partial',actual:[ip]},resolver)
+ assert.equal(only4.checks[1].engine,'missing')
+ assert.equal(only4.code,'ipv4')
  const single=project({...raw,Self:{...node,TailscaleIPs:[ip]}},prefs)
  assert.equal((await compareDNS(single,ref,{code:'ok',actual:[ip]},resolver)).checks.length,1)
  assert.equal((await compareDNS({...single,stale:true},ref,{code:'ok'},resolver)).checks,undefined)

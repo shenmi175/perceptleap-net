@@ -25,7 +25,7 @@ function hideDetails(focus=true){
 $('#collapse').onclick=()=>hideDetails()
 $('#profile').onclick=()=>{if(view==='settings')section('identity');else{section('identity');page('settings')}}
 document.addEventListener('keydown',e=>{
- if($('#filterMenu').matches(':popover-open')||modal.open||$('#identityPanel').open||$('#pairReview').open||quick.matches(':popover-open'))return
+ if(e.isComposing||$('#commands').open||$('#filterMenu').matches(':popover-open')||modal.open||$('#identityPanel').open||$('#pairReview').open||quick.matches(':popover-open'))return
  if(document.body.classList.contains('welcome'))return
  if(e.ctrlKey&&['1','2','3'].includes(e.key)){
    e.preventDefault();page(['home','overview','settings'][Number(e.key)-1]);return
@@ -109,11 +109,11 @@ function setupComputer(){
  const controls=el('div',null,'actions'),status=el('p'),guide=el('p')
  status.setAttribute('role','status')
  let platform
- for(const name of ['Ubuntu','Windows']){
+ for(const name of ['Ubuntu','Windows','Android']){
    const b=button(name,()=>{
      platform=name
      for(const choice of controls.children)choice.setAttribute('aria-pressed',String(choice===b))
-     guide.textContent='打开屿连，选择「加入已有网络」。'
+     guide.textContent=name==='Android'?'安装 ARM64 APK 后打开主设备配对扫码，或选择账号登录。':'打开屿连，选择「加入已有网络」。'
    })
    controls.append(b)
  }
@@ -138,7 +138,7 @@ function setupComputer(){
      status.textContent=r.cancel?'':r.error||(typeof success==='function'?success():success)
    })
  }
- const download=action('下载安装包','downloadClient',()=>platform==='Ubuntu'?'linux':'win32','安装包已保存到下载目录。')
+ const download=action('下载安装包','downloadClient',()=>platform==='Android'?'android':platform==='Ubuntu'?'linux':'win32','安装包已保存到下载目录。')
  const local=action('查看本地安装包','installer',()=>platform,'已定位安装包。')
  const line=el('div',null,'actions')
  const cancel=button('取消下载',()=>network.call('cancelUpdate'))
@@ -155,22 +155,22 @@ function setupComputer(){
  const copyLogin=action('复制登录标识','copyLoginHint',()=>identifier.textContent,()=>copyLogin.textContent==='复制组网域名'?'已复制组网域名。':'已复制，可在新电脑的「加入已有网络」中粘贴。')
  copyLogin.className='primary'
  copyLogin.disabled=true
- const steps=el('p','在新电脑选择「加入已有网络」，粘贴下方标识，登录同一账号并确认设备。')
+ const steps=el('p','电脑选择「加入已有网络」，手机选择「账号登录」，粘贴下方标识，登录同一账号并确认设备。')
  network.call('loginHint').then(r=>{
    identifier.textContent=r.text||'无法读取登录信息'
    copyLogin.disabled=!r.text
    if(r.text&&!r.hasUser){
      copyLogin.textContent='复制组网域名'
-     steps.textContent='在新电脑选择「加入已有网络」，输入用户名、@ 和下方组网域名，然后确认设备。'
+     steps.textContent='电脑选择「加入已有网络」，手机选择「账号登录」，输入用户名、@ 和下方组网域名，然后确认设备。'
    }
  })
  const extra=el('details',null,'setup-extra')
- extra.append(el('summary','获取桌面客户端'),controls,guide,line,
+ extra.append(el('summary','获取客户端 · Ubuntu / Windows / Android'),controls,guide,line,
    el('p','从 GitHub 下载已发布版本并校验签名。试用版可选择本地安装包。'))
  const login=el('div',null,'join-login')
  login.append(el('strong','用同一账号加入'),steps,identifier,copyLogin,el('small','登录标识只用于查找登录页，不包含密码。'))
  const offer=pairView.offer()
- content.append(login,offer,joined,status,extra)
+ content.append(login,offer,joined,status,extra,button('接入 Docker 服务器',fleet.open,'link'))
 }
 network.onClientProgress(pct=>{
  const status=$('#setupStatus')
@@ -185,7 +185,7 @@ async function showSessions(force=false){
  const key=JSON.stringify([data.siteId,data.self?.nodeId,data.account])
  if(force||key!==sessionKey){
    sessionKey=key;sessionUntil=0;sessionRequest++
-   $('#currentSession').textContent=''
+   $('#logoutRow').hidden=true;$('#currentSession').textContent=''
    $('#otherSessions').replaceChildren()
    $('#otherSessions').hidden=true
  }
@@ -201,9 +201,10 @@ async function showSessions(force=false){
  $('#checkSessions').disabled=false
  list.replaceChildren()
  list.hidden=true
- if(result.error||result.login||!Array.isArray(result.sessions)){
+ $('#logoutRow').hidden=!!result.login
+ if(result.login||result.error||!Array.isArray(result.sessions)){
    sessionUntil=Date.now()+60000
-   current.textContent=result.error||'没有应用内登录会话。在可信电脑上登录时可选择「记住我」。'
+   current.textContent=result.error||'未登录应用，不影响已授权的设备连接。'
    return
  }
  const duration=result.remembered?'已记住本机':'仅本次使用，完全退出应用后结束'

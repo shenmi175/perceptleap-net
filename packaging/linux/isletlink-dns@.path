@@ -1,0 +1,7 @@
+[Unit]
+Description=Watch for IsletLink DNS repair requests
+PartOf=isletlink-agent@%i.service
+After=isletlink-agent@%i.service
+
+[Path]
+PathChanged=/run/isletlink-agent-%i/dns-request

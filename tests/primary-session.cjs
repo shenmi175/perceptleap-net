@@ -42,7 +42,7 @@ const assert=require('node:assert/strict')
    require(src+'/main')
  `)
  for(const restart of [false,true]){
-   const app=await _electron.launch({executablePath:process.env.ELECTRON,env:{...process.env,PLNET_TEST_SOCKET:path.join(profile,'unused.sock')},args:['--ozone-platform=x11','--no-sandbox','--user-data-dir='+profile,profile]})
+   const app=await _electron.launch({executablePath:require('./electron-runtime')(),env:{...process.env,PLNET_TEST_SOCKET:path.join(profile,'unused.sock')},args:['--ozone-platform=x11','--no-sandbox','--user-data-dir='+profile,profile]})
    try{
      const p=await app.firstWindow({timeout:10000})
      p.setDefaultTimeout(8000)

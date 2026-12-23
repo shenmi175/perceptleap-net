@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const version = "0.21.0"
+const version = "0.25.0"
 
 var instance atomic.Pointer[agent]
 
@@ -30,6 +30,8 @@ func setLocked(locked bool) {
 }
 
 type request struct {
+	Compare                                              []string
+	Minutes                                              int64
 	After                                                uint64
 	Dashboard                                            bool
 	V                                                    int
@@ -75,17 +77,60 @@ func (a *agent) handle(ctx context.Context, q request) obj {
 			}
 		}
 		return obj{"v": 1, "version": version, "sampleAt": a.at, "live": s.Live, "history": a.opts.History, "smart": a.opts.Smart, "probeAt": latest, "locked": a.locked || a.systemLocked, "points": len(a.traffic), "storageError": a.failed}
+	case "storageDetails":
+		if s.Owner == "" || q.Site != s.Site || q.Owner != s.Owner {
+			return bad("scope")
+		}
+		// Walk pages only on an explicit request, never on the polling path.
+		rows, err := a.db.QueryContext(ctx, "SELECT name,pgsize FROM dbstat WHERE aggregate=TRUE")
+		if err != nil {
+			return bad("storage")
+		}
+		defer rows.Close()
+		sizes := map[string]int64{}
+		for rows.Next() {
+			var name string
+			var bytes int64
+			if rows.Scan(&name, &bytes) != nil {
+				return bad("storage")
+			}
+			switch name {
+			case "flow", "flow_time":
+				sizes["flow"] += bytes
+			case "stats", "events", "samples", "spans":
+				sizes[name] += bytes
+			default:
+				sizes["other"] += bytes
+			}
+		}
+		if rows.Err() != nil {
+			return bad("storage")
+		}
+		return obj{"v": 1, "sizes": sizes}
+	case "clearHistory":
+		if s.Owner == "" || q.Owner != s.Owner || q.Site != s.Site {
+			return bad("scope")
+		}
+		if a.db.clear() != nil {
+			return bad("storage")
+		}
+		a.generation++
+		if a.cancel != nil {
+			a.cancel()
+		}
+		a.events = nil
+		a.samples = map[string][]sample{}
+		a.traffic = nil
+		a.spans = nil
+		a.board.Lines = nil
+		a.changed()
+		return obj{"v": 1, "ok": true}
 	case "configure":
 		if q.Policy == nil || !q.Policy.valid() {
 			return bad("policy")
 		}
 		p := *q.Policy
 		if p != a.opts {
-			if !p.History {
-				if a.db.clear() != nil {
-					return bad("clear")
-				}
-			}
 			if a.db.set("policy", p) != nil {
 				return bad("storage")
 			}
@@ -95,13 +140,19 @@ func (a *agent) handle(ctx context.Context, q request) obj {
 			}
 			prior := a.opts
 			a.opts = p
+			if !p.AutoDNS {
+				a.dns = nil
+				a.checkDNS = false
+			}
 			if !p.History {
 				a.spans = nil
+				a.board.Lines = nil
 				a.events = nil
 			}
 			if prior.AutoCheck != p.AutoCheck || prior.AutoDownload != p.AutoDownload {
 				a.updates.configure(a)
 			}
+			a.changed()
 			a.lastPrune = 0
 			a.lastDNS = 0
 		}
@@ -120,17 +171,36 @@ func (a *agent) handle(ctx context.Context, q request) obj {
 	case "cancel":
 		a.updates.stop()
 		return obj{"v": 1, "ok": true}
-	case "snapshot", "context", "events":
+	case "snapshot", "context", "events", "recheck", "repair":
 		if q.Op != "snapshot" && (s.Owner == "" || s.Site != q.Site || s.Owner != q.Owner) {
 			return bad("scope")
 		}
 	default:
 		return bad("operation")
 	}
+	if q.Op == "recheck" || q.Op == "repair" {
+		return a.requestCheck(now, q.Op == "repair")
+	}
 	if q.Op == "events" {
 		return obj{"v": 1, "events": a.db.events(hash(s.Scope)), "stats": a.db.report(hash(s.Scope), now)}
 	}
 	if q.Op == "context" {
+		switch q.Minutes {
+		case 0, 1, 5, 60, 360, 1440:
+		default:
+			return bad("range")
+		}
+		if len(q.Compare) > 3 {
+			return bad("compare")
+		}
+		for _, id := range q.Compare {
+			if len(id) > 128 {
+				return bad("id")
+			}
+		}
+		boardChanged := q.Minutes != a.board.Minutes || encode(q.Compare) != encode(a.board.Compare)
+		a.board.Minutes = q.Minutes
+		a.board.Compare = q.Compare
 		if q.Pins != nil {
 			if len(*q.Pins) > 1024 {
 				return bad("size")
@@ -153,7 +223,7 @@ func (a *agent) handle(ctx context.Context, q request) obj {
 				a.cancel()
 			}
 		}
-		changed := a.focus.HistoryNode != q.HistoryNode || a.focus.Overview != q.Overview || a.focus.Manual != q.Manual || a.focus.Dashboard != q.Dashboard
+		changed := boardChanged || a.focus.HistoryNode != q.HistoryNode || a.focus.Overview != q.Overview || a.focus.Manual != q.Manual || a.focus.Dashboard != q.Dashboard
 		a.focus = focus{q.Detail, q.Overview, q.HistoryNode, q.Manual, q.Dashboard, q.Visible, now + 15000}
 		if changed {
 			select {
@@ -170,6 +240,7 @@ func (a *agent) handle(ctx context.Context, q request) obj {
 			list = append(list, obj{"id": id, "points": points, "quality": quality(points, now)})
 		}
 		meta["samples"] = list
+		meta["lastPaths"] = a.routes
 		if a.opts.History {
 			meta["retention"] = a.opts.Retention
 			if n := s.Nodes[a.focus.Overview]; n != nil {
@@ -211,9 +282,6 @@ func serve(ctx context.Context, e engine, dir string, l net.Listener, nas bool) 
 		a.opts.Smart = os.Getenv("ISLET_MONITOR") == "1"
 		a.opts.Targets = "all"
 		a.opts.History = os.Getenv("ISLET_HISTORY") == "1"
-		if !a.opts.History {
-			db.clear()
-		}
 	}
 	instance.Store(a)
 	defer instance.Store(nil)

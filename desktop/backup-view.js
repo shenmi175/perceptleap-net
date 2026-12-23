@@ -63,11 +63,12 @@ function setupBackup(prefs){
      if(passive&&dirty){message.textContent='已保留未提交的修改。';return}
      if(r.cancel){message.textContent='操作已取消。';return}
      if(!r.ok){
+       if(r.denied){root.hidden=true;plan.hidden=true;return}
        login=!!r.login
        plan.hidden=true
        el('summary').textContent='状态未知'
-       el('refresh').textContent=login?'验证账号':'重试'
-       message.textContent=login?'请验证管理员账号。':r.error
+       el('refresh').textContent=login?'验证备份权限':'重试'
+       message.textContent=login?'仅备份管理员需要验证，不影响组网。':r.error
        return
      }
      login=false
@@ -77,8 +78,9 @@ function setupBackup(prefs){
    }finally{busy=false;root.inert=false}
  }
  for(const [name,op] of [['refresh','status'],['save','save'],['manual','manual']])el(name).onclick=()=>run(op)
- const sync=()=>run('status',undefined,true)
+ const sync=()=>!root.hidden&&run('status',undefined,true)
  sync.clear=()=>{
+   root.hidden=false
    generation++;state=null;login=false;dirty=false;next=0
    el('pass').value=el('repeat').value=''
    plan.hidden=true;points.replaceChildren()

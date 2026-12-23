@@ -36,7 +36,7 @@ class TestBackup(unittest.TestCase):
         for name,sql in zip(a.DATABASES,(
           "create table nodes(id,machine_key,user_id,deleted_at);create table users(id,provider_identifier,deleted_at);insert into nodes values (1,'machine',2,null);insert into users values (2,'user',null);",
           'create table notes(device,note);',
-          "create table masters(subject,id,machine);insert into masters values ('user',1,'machine');")):
+          "create table invitations(code);create table receipts(ticket);create table masters(subject,id,machine);insert into masters values ('user',1,'machine');")):
             db=sqlite3.connect(a.FILES[name])
             self.addCleanup(db.close)
             db.executescript('pragma journal_mode=wal;'+sql)
@@ -55,6 +55,8 @@ class TestBackup(unittest.TestCase):
         self.assertTrue(self.runop('check',id=point['id'])['checked'])
         out=agent.BASE/'out'
         a.restore(blob,'local-test-passphrase',self.pin,out)
+        with sqlite3.connect(out/a.DATABASES[2]) as conn:
+            self.assertEqual(conn.execute("SELECT count(*) FROM sqlite_master WHERE name IN ('invitations','receipts')").fetchone()[0],0)
         self.assertTrue((out/'devices/data/pairing.db').exists())
         with self.assertRaises(InvalidTag):
             a.restore(blob,'incorrect',self.pin)

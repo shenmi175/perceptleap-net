@@ -17,6 +17,9 @@ import (
 )
 
 func platform() error {
+	if len(os.Args) == 3 && os.Args[1] == "dns-repair" {
+		return checkedRestart(os.Args[2])
+	}
 	uid := os.Getuid()
 	socket := "/run/perceptleap-net/engine.sock"
 	endpoint := fmt.Sprintf("/run/isletlink-agent-%d/v1.sock", uid)
@@ -150,4 +153,60 @@ func watchLock(ctx context.Context) {
 		case <-time.After(15 * time.Second):
 		}
 	}
+}
+
+func resolverReady() bool {
+	info, err := os.Stat("/etc/resolv.conf")
+	return err == nil && info.Size() > 0
+}
+
+// The unprivileged agent can only signal the installed, fixed-purpose unit.
+func restartDNS(ctx context.Context) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if !resolverReady() {
+		return fmt.Errorf("resolver not ready")
+	}
+	dir := fmt.Sprintf("/run/isletlink-agent-%d", os.Getuid())
+	f, err := os.CreateTemp(dir, "request-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if err = f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), filepath.Join(dir, "dns-request"))
+}
+func checkedRestart(uid string) error {
+	b, err := os.ReadFile("/var/lib/perceptleap-net-owner")
+	if os.Getuid() != 0 || err != nil || strings.TrimSpace(string(b)) != uid || uid == "" {
+		return fmt.Errorf("owner")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+	e := engine{siteFile: "/etc/perceptleap-net/site.json", fetch: localAPI("/run/perceptleap-net/engine.sock")}
+	s, err := e.read(ctx)
+	if err != nil {
+		return err
+	}
+	if !running(s, time.Now().UnixMilli()) || !s.Live || !s.Prefs.CorpDNS || !configFailure(s.Status) {
+		return nil
+	}
+	if !resolverReady() {
+		return nil
+	}
+	const stamp = "/var/lib/perceptleap-net/dns-restart"
+	if info, err := os.Stat(stamp); err == nil && time.Since(info.ModTime()) < 30*time.Minute {
+		return nil
+	}
+	if err := os.WriteFile(stamp, []byte("1"), 0600); err != nil {
+		return err
+	}
+	return exec.CommandContext(ctx, "/usr/bin/systemctl", "--no-block", "try-restart", "perceptleap-net.service").Run()
+}
+
+func backgroundCommand(ctx context.Context, name string, args ...string) *exec.Cmd {
+	return exec.CommandContext(ctx, name, args...)
 }

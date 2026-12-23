@@ -27,7 +27,7 @@ function node(n){
     name:dns.split('.')[0]||n.HostName||'未命名设备',online:!!n.Online,os,
     type:['Android','iOS'].includes(os)?'mobile':['Windows','Linux','macOS'].includes(os)?'computer':'unknown',
     version:n.Version?.split('-')[0]||'',seen:deadline(n.LastSeen)?.at||0,expiry:deadline(n.KeyExpiry)?.at||0,path,
-    route:path==='direct'?'直连':path==='relay'?'中继 · '+n.Relay.toUpperCase():''}
+    idle:!!n.Online&&!n.Active&&!n.CurAddr,route:path==='direct'?'直连':path==='relay'?'中继 · '+n.Relay.toUpperCase():''}
 }
 function project(status,prefs){
   if(status.BackendState==='NoState')return {state:'NoState',peers:[]}
@@ -51,7 +51,7 @@ function project(status,prefs){
     // Labels describe known NAS roles only. They never grant access.
     if(!n.ID||!n.InNetworkMap)continue
     const tag=n.Tags?.length===1?n.Tags[0]:null
-    const role=tag==='tag:islet-app'?'app':tag==='tag:islet-storage'?'storage':'shared'
+    const role=tag?.startsWith('tag:islet-server-')?'server':tag==='tag:islet-app'?'app':tag==='tag:islet-storage'?'storage':'shared'
     traffic.push({id:n.ID,rx:n.RxBytes,tx:n.TxBytes})
     shared.push({...node(n),role,...(n.Tags?.length?{type:'server'}:{})})
   }
@@ -114,6 +114,11 @@ async function compareDNS(snapshot,ref,result,resolver){
     catch(e){engine=['ENOTFOUND','ENODATA'].includes(e.code)?'missing':'unknown'}
     return {family,system,engine}
   }))
+  if(result.code==='partial'&&checks.length===2){
+    const usable=checks.find(c=>c.system==='ok'&&c.engine==='ok')
+    if(usable&&checks.some(c=>c.engine==='missing'&&c.system==='missing'))
+      return {...result,code:'ipv'+usable.family,checks}
+  }
   return {...result,checks}
 }
 async function diagnose(snapshot,ref,{query=lookup,interfaces=networkInterfaces(),timeout=4000}={}){

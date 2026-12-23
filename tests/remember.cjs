@@ -5,7 +5,7 @@ const assert=require('node:assert/strict')
 ;(async()=>{
  const profile=fs.mkdtempSync(path.resolve('.cache/remember-'))
  const run=async fn=>{
-   const app=await _electron.launch({executablePath:process.env.ELECTRON,
+   const app=await _electron.launch({executablePath:require('./electron-runtime')(),
      args:['--no-sandbox','--user-data-dir='+profile,path.resolve('desktop')],
      env:{...process.env,PLNET_TEST_SOCKET:profile+'/no.sock'}})
    try{
@@ -54,7 +54,7 @@ const assert=require('node:assert/strict')
    assert((await list(page)).every(r=>r.login))
    assert.deepEqual(await app.evaluate(()=>globalThis.calls),['GET /_islet/devices/renew','GET /_islet/devices/required'])
    assert.equal(await page.locator('#identityPanel[open]').count(),0)
-   await page.click('[data-page=settings]')
+   await page.click('[data-page=settings]');await page.click('[data-section=identity]')
    await page.waitForSelector('#currentSession:text("已记住本机")',{timeout:6000})
    assert.equal(await page.locator('.session-row').count(),1)
    await page.click('#clearIdentity')

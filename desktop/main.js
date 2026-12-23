@@ -34,9 +34,55 @@ const tools=require('./desktop-tools')
 let trayBase
 const themes=['system','light','dark']
 const policy=require('./background/policy')
+const shellUI=require('./shell/window')
+const {screen,globalShortcut}=require('electron')
+let mini
+const keySearch='CommandOrControl+Alt+K'
+function setSearch(active){
+  if(!active){globalShortcut.unregister(keySearch);return true}
+  if(!configured||!app.isPackaged)return false
+  try{return globalShortcut.isRegistered(keySearch)||globalShortcut.register(keySearch,()=>{
+    if(!screenLocked&&!sleeping&&!quitting&&!win.isDestroyed())trayAction('open','commands')
+  })}catch{return false}
+}
 let background,automatic,autoMessage,screenLocked=false,sleeping=false
 const visible=()=>!win.isDestroyed()&&win.isVisible()&&!win.isMinimized()
-const preferences={...policy.defaults,theme:'system',externalBrowser:false,keepTray:true,autoRefresh:true,offline:true}
+const factory={...policy.defaults,theme:'system',externalBrowser:false,keepTray:true,autoRefresh:true,offline:true,globalSearch:false}
+const preferences={...factory}
+const categories={
+ general:['theme','keepTray','silentStart','offline','globalSearch'],
+ identity:['externalBrowser'],
+ network:['autoRecover','autoDNS','autoRefresh'],
+ automation:['smart','targets','interval','history','retention','batterySaver','meteredSaver'],
+ app:['autoCheck','autoDownload','scheduledInstall','installHour']
+}
+let saving=false
+async function saveSettings(patch){
+ if(saving)return {error:'正在保存另一项设置，请稍后重试。'}
+ saving=true
+ try{
+   const next={...preferences,...patch}
+   const shortcut=next.globalSearch!==preferences.globalSearch
+   if(shortcut&&!setSearch(next.globalSearch))return {error:'系统快捷键不可用或已被占用，仍可在窗口内使用 Ctrl + K。'}
+   const tmp=prefFile+'.'+process.pid+'.tmp'
+   try{
+     fs.writeFileSync(tmp,JSON.stringify(next),{mode:0o600,flag:'wx'})
+     fs.renameSync(tmp,prefFile)
+   }catch{
+     if(shortcut)setSearch(preferences.globalSearch)
+     fs.rmSync(tmp,{force:true})
+     return {error:'保存失败，请检查磁盘空间和写入权限。'}
+   }
+   Object.assign(preferences,next)
+   if('theme' in patch)nativeTheme.themeSource=next.theme
+   let pending=false
+   if(Object.keys(patch).some(k=>Object.hasOwn(policy.defaults,k)||k==='autoRefresh')){
+     pending=await background?.configure()===false
+     watchdog?.wake()
+   }
+   return {ok:true,patch,pending}
+ }finally{saving=false}
+}
 const prefFile=path.join(app.getPath('userData'),'preferences.json')
 try{
   const saved=JSON.parse(fs.readFileSync(prefFile,'utf8'))
@@ -66,7 +112,7 @@ async function uninstall(){
     }
     try{tools.startup(app,false)}catch{}
     if(!keep)for(const file of ['pair-primary','pair-next','pair-claim'])pairing.forget(file)
-    require("./backup").clear()
+    require('./fleet/client').clear();require("./backup").clear()
     if(authWindow)await authWindow.clear(management.logout).catch(()=>{})
     app.quit()
     return {ok:true}
@@ -89,16 +135,19 @@ async function authorize(url){
 async function change(op,value){
   if(changing)throw Error('Busy')
   changing=true
+  const switching=op==='connect'||op==='disconnect'
+  if(switching)background?.transition(true)
   try{
     if(['login','account'].includes(op))await verifyLogin()
     if(op==='account')return await authorize(accountURL)
     if(op==='login'||op==='connect'){
       const before=await net.status()
       if(before.state==='Running')return
-      if(op==='connect'&&(!before.siteId||before.state!=='Stopped'))await verifyLogin()
+      if(op==='connect'&&(!before.siteId||before.state!=='Stopped')){show();await verifyLogin()}
       const url=before.auth||await net.action('connect',null,before)
       const current=url?{auth:url}:await net.status()
       if(current.auth){
+        show()
         await authorize(current.auth)
       }else if(!['Running','Starting'].includes(current.state))throw Error('Login not ready')
       return
@@ -115,7 +164,10 @@ async function change(op,value){
       }
       throw Error('Stop not confirmed')
     }
-  }finally{changing=false}
+  }finally{
+    changing=false
+    if(switching)background?.transition(false)
+  }
 }
 const {menuModel}=require('./tray')
 function installedUpgrade(){
@@ -138,6 +190,10 @@ async function offerRestart(version){
   }finally{prompting=false}
 }
 async function trayAction(action,value){
+  if(action==='mini'){
+    try{await mini?.toggle()}catch{show()}
+    return
+  }
   if(action==='quit')return app.quit()
   if(action==='restart'){show();return offerRestart(value)}
   if(action==='open'){
@@ -148,7 +204,6 @@ async function trayAction(action,value){
   }
   try{
     if(action==='copy')return await handle('copy',value)
-    if(action==='connect')show()
     await change(action)
   }catch{
     show()
@@ -158,6 +213,7 @@ async function trayAction(action,value){
   }
 }
 function updateTray(s){
+  mini?.send(s)
   const model=menuModel(s,app.getVersion(),installedUpgrade(),trayAction)
   const signature=JSON.stringify(model)
   if(signature===lastMenu)return
@@ -258,9 +314,9 @@ function startBackground(){
       updateTray(s)
       if(!visible()||s.error&&!app.isPackaged&&process.env.PLNET_TEST_SOCKET)return
       if(s.state==='Running')authWindow.complete()
-      const state=JSON.stringify([s.state,s.account,s.siteId,s.self?.nodeId,s.self?.online,!!s.auth])
+      const state=JSON.stringify([s.state,s.account,s.siteId,s.self?.nodeId,s.self?.online,!!s.auth,meta.diagnosis?.phase,meta.diagnosis?.issue?.code,meta.dns?.code])
       const current=JSON.stringify([s.siteId,s.self?.nodeId,s.account])
-      if(owner&&owner!==current){require('./backup').clear();background.forget('backup')}
+      if(owner&&owner!==current){require('./fleet/client').clear();require('./backup').clear();background.forget('backup')}
       owner=current
       const changed=state!==previousState
       previousState=state
@@ -294,12 +350,17 @@ async function handle(op,value){
     review.finish(value.action==='approve')
     return {ok:true}
   }
+  if(op==="fleet"&&configured&&visible()&&!screenLocked){
+    await verifyLogin()
+    return require("./fleet/client").handle(value,authWindow,confirm,site.server,copy)
+  }
   if(op==="backup"&&configured){
     await verifyLogin()
     const run=()=>require("./backup").handle(value,authWindow,confirm,dialog,win)
     if(value.op==='status'&&!value.login)return background.session('backup',300000,run,!value.passive)
     try{return await run()}finally{background.forget('backup')}
   }
+  if(op==='mini'&&configured&&visible()){await trayAction('mini');return {ok:true}}
   if(op==='context'&&configured){dashboard=!!value.dashboard;background.context(value);return {ok:true}}
   if(op==='pair'&&configured){
     if(value.op==='primaryStatus')return !screenLocked&&!sleeping&&await background.master()||{error:'暂时无法确认主设备。'}
@@ -311,6 +372,31 @@ async function handle(op,value){
   if(!configured){
     if(!['settings','setting','uninstall','checkUpdates','installUpdate','cancelUpdate'].includes(op))
       return {error:'请先选择设备配对、账号登录或服务器配置。'}
+  }
+  if(op==='resetSettings'){
+    if(!Object.hasOwn(categories,value))throw Error('Invalid input')
+    const note={general:'不改变系统启动项。',identity:'仅恢复登录方式，保留登录和设备。',network:'不改变私网 DNS 和无人值守连接。',automation:'停止自动探测及历史写入，原始探测恢复保留 24 小时，超期数据将自动清理。',app:'关闭自动更新。'}[value]
+    if(!await confirm('恢复此分类的默认设置？',note))return {cancel:true}
+    return saveSettings(Object.fromEntries(categories[value].map(k=>[k,factory[k]])))
+  }
+  if(op==='storageDetails'){
+    if(screenLocked||!visible())return {error:'请解锁后查看。'}
+    const s=await net.status()
+    if(!s.self?.nodeId)return {error:'等待本机接入。'}
+    return automatic.check(op,s)
+  }
+  if(op==='clearHistory'){
+    if(screenLocked||!visible())return {error:'请解锁并打开客户端。'}
+    const s=await net.status()
+    if(!s.self?.nodeId)return {error:'请先连接本机网络。'}
+    if(!await confirm('清除本机全部监测历史？','将永久删除当前系统用户所有站点的流量、探测、在线记录、统计和事件。保留账号、设备与收藏。已开启的记录将继续采集。'))return {cancel:true}
+    try{await background.clearHistory(s);background.wake();return {ok:true}}
+    catch{return {error:'未确认清除成功，请检查后台服务后重试。'}}
+  }
+  if(op==='copySite'){
+    const text={host:new URL(site.server).hostname,identity:new URL(site.issuer).hostname,pin:site.fingerprint}
+    if(!Object.hasOwn(text,value)||!text[value])throw Error('Invalid input')
+    copy(text[value]);return {ok:true}
   }
   if(op==='linkRestored'){background.wake();return {ok:true}}
   if(op==='closeIdentity'){authWindow.close();return {ok:true}}
@@ -339,8 +425,17 @@ async function handle(op,value){
     }
     return updateRequest
   }
+  if(op==='repair'||op==='recheck'){
+    if(!configured||changing||sleeping||screenLocked||!visible())return {ok:false}
+    const s=await net.status()
+    if(s.state!=='Running'||!s.self?.nodeId||s.self.nodeId!==value?.owner||s.siteId!==value?.site)return {ok:false}
+    const result=await automatic.check(op,s)
+    background.wake()
+    return result
+  }
   if(op==='exportReport'){
-    const summary=tools.report(await net.status(),app.getVersion(),watchdog.history())
+    const s=await net.status()
+    const summary=tools.report(s,app.getVersion(),watchdog.history(),background.view(s))
     const result=await dialog.showSaveDialog(win,{defaultPath:'IsletLink-diagnostics-'+Date.now()+'.json'})
     if(result.canceled)return {cancel:true}
     try{await fs.promises.writeFile(result.filePath,JSON.stringify(summary,null,2),{flag:'wx',mode:0o600});return {ok:true}}
@@ -355,24 +450,14 @@ async function handle(op,value){
       return {error:'无法修改系统启动项，请检查系统权限。'}
     }
     if(!Object.hasOwn(preferences,value.key)||(value.key==='theme'?!themes.includes(value.enabled):!policy.valid(value.key,value.enabled)))throw Error('Invalid input')
-    const next={...preferences,[value.key]:value.enabled}
-    if(!next.autoCheck)next.autoDownload=false
-    if(!next.autoDownload)next.scheduledInstall=false
-    fs.writeFileSync(prefFile,JSON.stringify(next),{mode:0o600})
-    Object.assign(preferences,next)
-    if(Object.hasOwn(policy.defaults,value.key)||value.key==='autoRefresh'){
-      await background?.configure(value.key)
-      watchdog?.wake()
-    }
-    if(value.key==='theme')nativeTheme.themeSource=next.theme
-    return {ok:true}
+    return saveSettings({[value.key]:value.enabled})
   }
   if(op==='clearIdentity'){
     if(!await confirm('清除应用内登录会话？','下次访问账号中心时需重新登录。已注册设备的网络连接不受影响。'))return {cancel:true}
     background.invalidate()
     stopPolling()
     pairs.clear()
-    require("./backup").clear()
+    require('./fleet/client').clear();require("./backup").clear()
     await authWindow.clear(management.logout)
     background.invalidate()
     return {ok:true}
@@ -389,7 +474,7 @@ async function handle(op,value){
     const result=await (op==='testService'?net.service(value):op==='testConnection'?background.test(value):net.checkDNS(value))
     if(op==='testService')watchdog.record(result.code==='connected'?'TCP 连接成功':'TCP 未建立连接')
     if(op==='testConnection')watchdog.record(result.error?'探测未完成':result.received?'收到私网应答':'私网探测无应答')
-    if(op==='diagnoseDNS')watchdog.record(result.code==='ok'?'系统 DNS 匹配':result.code==='partial'?'DNS 只返回部分地址':'DNS 需检查')
+    if(op==='diagnoseDNS')watchdog.record(['ok','ipv4','ipv6'].includes(result.code)?'系统 DNS 匹配':result.code==='partial'?'DNS 只返回部分地址':'DNS 需检查')
     return result
   }
   if(op==='dns'||op==='unattended'){
@@ -417,7 +502,7 @@ async function handle(op,value){
     return {text,hasUser}
   }
   if(op==='downloadClient'){
-    if(!['linux','win32'].includes(value)||transfer||updateRequest)return {error:'请检查平台或等待当前下载结束。'}
+    if(!['linux','win32','android'].includes(value)||transfer||updateRequest)return {error:'请检查平台或等待当前下载结束。'}
     const controller=transfer=new AbortController()
     const timeout=setTimeout(()=>controller.abort(),300000)
     let file
@@ -439,8 +524,8 @@ async function handle(op,value){
     }
   }
   if(op==='installer'){
-    const file=value==='Windows'?'PerceptLeap-Net-Setup-x64.exe':'perceptleap-net_amd64.deb'
-    for(const folder of [app.getPath('downloads'),app.getPath('desktop')]){
+    const file=value==='Android'?'IsletLink-Android-'+app.getVersion()+'-arm64.apk':value==='Windows'?'PerceptLeap-Net-Setup-x64.exe':'perceptleap-net_amd64.deb'
+    for(const folder of [app.getPath('downloads'),app.getPath('desktop'),path.join(app.getPath('downloads'),'IsletLink-'+app.getVersion())]){
       const source=path.join(folder,file)
       if(fs.statSync(source,{throwIfNoEntry:false})?.isFile()){
         shell.showItemInFolder(source)
@@ -454,7 +539,10 @@ async function handle(op,value){
     if(!value||typeof value!=='string')throw Error('Invalid input')
     if(!require('./network').listDevices(s).some(n=>n?.addresses?.includes(value)||n?.dns===value)){
       const result=await management.handle({action:'list'})
-      if(!result.devices?.some(n=>n.addresses.includes(value)))throw Error('Invalid input')
+      if(!result.devices?.some(n=>n.addresses.includes(value))){
+        const managed=await require('./fleet/client').handle({op:'list',passive:true},authWindow,confirm,site.server,copy)
+        if(!managed.servers?.some(s=>s.ips.includes(value)))throw Error('Invalid input')
+      }
     }
     copy(value)
   }else if(['login','connect','account','disconnect'].includes(op))await change(op,value)
@@ -526,9 +614,12 @@ else app.whenReady().then(async()=>{
       fs.writeFileSync(path.join(app.getPath('userData'),'startup-initialized'),'1')
     }catch{}
   }
-  win=new BrowserWindow({show:!(autostart&&configured&&preferences.silentStart),width:1040,height:728,minWidth:800,minHeight:580,icon,autoHideMenuBar:true,
+  const layoutFile=path.join(app.getPath('userData'),'window.json')
+  const layout=shellUI.restored(screen,layoutFile)
+  win=new BrowserWindow({show:!(autostart&&configured&&preferences.silentStart),...layout.bounds,icon,autoHideMenuBar:true,
     backgroundColor:nativeTheme.shouldUseDarkColors?'#111315':'#f6f7f9',webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,preload:path.join(__dirname,'preload.js')}})
-  app.on('before-quit',()=>{stopPolling();quitting=true;transfer?.abort();background?.stop()})
+  shellUI.remember(win,layoutFile,layout.maximized&&!autostart)
+  app.on('before-quit',()=>{setSearch(false);stopPolling();quitting=true;transfer?.abort();background?.stop()})
   if(configured){
     const {engine,binary,watchSession}=require('./engine')
     const auth=require('./auth')
@@ -548,7 +639,9 @@ else app.whenReady().then(async()=>{
     trayBase=icon
     tray=new Tray(icon.resize({width:24,height:24}))
     updateTray({state:'NoState'})
-    tray.on('click',()=>trayAction('open','show'))
+    mini=shellUI.flyout({electron:require('electron'),tray,read:()=>{net.invalidate();return net.status()},act:trayAction,locked:()=>screenLocked||sleeping||quitting})
+    tray.on('click',()=>trayAction('mini'))
+    if(preferences.globalSearch&&!setSearch(true))preferences.globalSearch=false
     app.on('second-instance',()=>trayAction('open','show'))
     win.on('close',e=>{if(!quitting&&app.isPackaged&&preferences.keepTray){e.preventDefault();win.hide()}})
     watchdog=background
@@ -561,9 +654,9 @@ else app.whenReady().then(async()=>{
       watchdog.wake()
       if(visible()&&(!preferences.autoRefresh||reason))win.webContents.send('network-resume')
     }
-    powerMonitor.on('suspend',()=>{sleeping=true})
+    powerMonitor.on('suspend',()=>{sleeping=true;mini?.hide()})
     powerMonitor.on('resume',()=>{sleeping=false;wake('系统唤醒')})
-    powerMonitor.on('lock-screen',()=>{screenLocked=true;background.lock(true)})
+    powerMonitor.on('lock-screen',()=>{screenLocked=true;if(!win.isDestroyed())win.webContents.send('hide-pair-code');mini?.hide();background.lock(true)})
     powerMonitor.on('unlock-screen',()=>{screenLocked=false;background.lock(false);wake('桌面解锁')})
     win.on('show',()=>wake())
     win.on('restore',()=>wake())

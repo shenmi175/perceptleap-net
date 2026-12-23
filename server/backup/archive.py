@@ -97,6 +97,8 @@ def snapshot(work,pin,files=None):
                 require(pages*page_size<=remaining)
                 with contextlib.closing(sqlite3.connect(target)) as dest:
                     db.backup(dest,pages=128,progress=lambda s,l,t: progress(s,l,t) if t*page_size<=remaining else require(False))
+                    if name=='devices/data/pairing.db':
+                        dest.executescript('PRAGMA secure_delete=ON; DROP TABLE IF EXISTS invitations; DROP TABLE IF EXISTS receipts;')
             else:
                 require(0<path.stat().st_size<=min(remaining,M))
                 with os.fdopen(os.open(path,os.O_RDONLY|os.O_NOFOLLOW),'rb') as src:

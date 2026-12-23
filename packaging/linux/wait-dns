@@ -1,0 +1,14 @@
+#!/bin/sh
+# Only retry the resolver when this host actually uses its managed file.
+case "$(readlink -m /etc/resolv.conf)" in
+ /run/systemd/resolve/*)
+    [ -s /etc/resolv.conf ] && exit 0
+    systemctl is-enabled --quiet systemd-resolved.service || exit 0
+    sleep 12
+    systemctl --no-block start systemd-resolved.service || true
+    for i in 1 2 3 4 5; do
+        [ -s /etc/resolv.conf ] && break
+        sleep 1
+    done ;;
+esac
+exit 0

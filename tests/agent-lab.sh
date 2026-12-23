@@ -8,8 +8,8 @@ name=islet-$(cat /proc/sys/kernel/random/uuid)
 base=python:3.10-slim-bookworm
 work=$(mktemp -d)
 cleanup(){
-  docker rm -f "$name-control" "$name-owner" "$name-guest" "$name-app" "$name-storage" "$name-target" >/dev/null 2>&1 || true
-  docker volume rm "$name-app-state" "$name-storage-state" >/dev/null 2>&1 || true
+  docker rm -f "$name-fleet" "$name-control" "$name-owner" "$name-guest" "$name-app" "$name-storage" "$name-target" "$name-server" >/dev/null 2>&1 || true
+  docker volume rm "$name-app-state" "$name-storage-state" "$name-server-state" >/dev/null 2>&1 || true
   docker network rm "$name" >/dev/null || true
   rm -rf "$work"
 }
@@ -54,7 +54,7 @@ else:
     raise AssertionError("Stale plan accepted")
 manage(cmd,"rollback",folder)
 PY
-image=isletlink/agent:0.2.0
+image=isletlink/agent:0.4.1
 common+=(-v "$work/ca.crt:/lab.crt:ro" -e SSL_CERT_FILE=/lab.crt -e TS_NO_LOGS_NO_SUPPORT=true)
 client(){
   local node=$1 id=$2
@@ -80,6 +80,14 @@ agent(){
 }
 client owner 1
 client guest 2
+if [[ ${ISLET_FLEET_LAB:-0} == 1 ]];then
+  source tests/fleet-lab.sh
+  exit 0
+fi
+if [[ ${ISLET_SERVER_LAB:-0} == 1 ]]; then
+  source tests/server-lab.sh
+  exit 0
+fi
 for role in app storage; do
   mkdir "$work/$role-creds"
   hs preauthkeys create --tags "tag:islet-$role" -e 5m >"$work/$role-creds/auth.key"

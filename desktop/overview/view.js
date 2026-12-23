@@ -5,11 +5,11 @@ const overview=(()=>{
    ['relay','中继','relay'],['offline','离线设备','offline']
  ]
  const pageSize=5
- let pageIndex=0,minutes=1,stamp,scope,points=[],cursor=null,testing=null
+ let pageIndex=0,minutes=5,stamp,scope,ids=[],testing=null
  const tests=new Map()
  const connected=()=>data.state==='Running'&&data.self?.online!==false&&!data.stale
  const mapped=()=>connected()?[...data.peers||[],...data.shared||[]].map(manager.merge):[]
- const matches=(n,key)=>key==='all'||(key==='offline'?!n.online:n.online&&(key==='online'||key===(n.path||'unknown')))
+ const matches=(n,key)=>key==='all'||(key==='issue'?problem(n):key==='pins'?shortcuts.pinned(n):false)||(key==='offline'?!n.online:n.online&&(key==='online'||key===(n.path||'unknown')))
  const clock=ms=>new Date(ms).toTimeString().slice(0,8)
  const format=v=>{
    if(v==null)return '—'
@@ -29,7 +29,7 @@ const overview=(()=>{
  }
  function sample(s,counters,meta){
    const id=s.state==='Running'&&s.self?.nodeId&&s.self.online!==false?JSON.stringify([s.siteId,s.self?.nodeId,s.account]):null
-   if(id!==scope){reach.reset();leave();scope=id;tests.clear();cursor=null;testing=null;pageIndex=0;filter.value='all'}
+   if(id!==scope){reach.reset();leave();scope=id;tests.clear();ids=[];board.reset();testing=null;pageIndex=0;filter.value='all'}
    reach.sample(s)
    const valid=r=>!s.stale&&[...s.peers||[],...s.shared||[]].some(n=>n.online&&n.nodeId===r.nodeId&&n.ip===r.ip)
    if(testing&&!valid(testing))testing=null
@@ -37,89 +37,24 @@ const overview=(()=>{
    stamp=Date.now()
    if(meta?.agent)history.points.splice(0,history.points.length,...(meta.traffic||[]))
    else history.sample(id?s:{},counters,stamp)
-   automatic.clear()
    for(const {id,points} of meta?.samples||[]){
      const t=points.at(-1)
      if(!t||!valid({nodeId:id,ip:t.ip}))continue
-     automatic.set(id,points)
      if(stamp-t.time<60000&&(!tests.has(id)||tests.get(id).time<t.time))tests.set(id,t)
    }
  }
- function chart(){
-   const windowMs=minutes*60000
-   const last=history.points.at(-1)
-   points=history.points.filter(p=>p.time>=stamp-windowMs)
-   $('#rx').textContent=format(last?.down)
-   $('#tx').textContent=format(last?.up)
-   if(minutes===1440){
-     $('.overview-grid').classList.remove('idle')
-     points=insights.hourly()
-     return
-   }
-   const peak=Math.max(1,...points.map(p=>Math.max(p.down,p.up)))
-   const max=2**Math.ceil(Math.log2(peak))
-   const area=$('#series')
-   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
-   svg.setAttribute('viewBox','0 0 500 100')
-   svg.setAttribute('preserveAspectRatio','none')
-   svg.setAttribute('aria-hidden','true')
-   const x=p=>500*(1-(stamp-p.time)/windowMs)
-   let paths=''
-   for(const k of ['up','down']){
-     let prev=null
-     const segments=[]
-     for(const p of points){
-       if(p[k]==null){prev=null;continue}
-       if(!prev||p.time-prev.time>12000)segments.push([])
-       segments.at(-1).push([x(p),98-94*p[k]/max])
-       prev=p
-     }
-     for(const group of segments){
-       const d='M'+group.join(' L')
-       paths+='<path class="'+k+'" opacity=".10" d="'+d+' V100 H'+group[0][0]+' Z"/>'
-       paths+='<path class="'+k+' stroke" vector-effect="non-scaling-stroke" d="'+d+(group.length===1?'h-2':'')+'"/>'
-     }
-   }
-   svg.innerHTML=paths
-   area.replaceChildren(svg,el('small',peak>1?format(max):'','ceiling'),el('small',minutes+' 分钟前','start'),el('small','当前','end'))
-   const msg=$('#plotHint')
-   msg.textContent=!connected()?'连接网络后显示流量':last?.down==null?'等待下一次采样':
-     points.every(p=>!p.down&&!p.up)?'暂无流量':''
-   msg.hidden=!msg.textContent
-   $('.overview-grid').classList.toggle('idle',!!msg.textContent)
-   inspect(cursor)
- }
- function inspect(pos){
-   cursor=pos
-   const tip=$('#reading')
-   const available=points.filter(p=>p.down!==null)
-   tip.hidden=pos===null||!available.length
-   if(tip.hidden)return
-   const p=available.reduce((a,b)=>Math.abs(a.time-pos)<Math.abs(b.time-pos)?a:b)
-   if(Math.abs(p.time-pos)>(minutes===1440?3600000:12000)){tip.hidden=true;return}
-   const rate=minutes===1440?v=>(v/1048576).toFixed(2)+' MiB':format
-   tip.textContent=clock(p.time)+'　↓ '+rate(p.down)+'　↑ '+rate(p.up)
-   tip.style.left=Math.max(0,Math.min($('#plot').clientWidth-tip.offsetWidth,
-     $('#plot').clientWidth*(1-(stamp-p.time)/(minutes*60000))-tip.offsetWidth/2))+'px'
- }
- const plot=$('#plot')
- plot.onpointermove=e=>inspect(stamp-(plot.getBoundingClientRect().right-e.clientX)/plot.clientWidth*minutes*60000)
- plot.onpointerleave=plot.onblur=()=>inspect(null)
- plot.onkeydown=e=>{
-   if(e.key==='Escape')inspect(null)
-   if(!['ArrowLeft','ArrowRight'].includes(e.key))return
-   e.preventDefault()
-   const times=points.filter(p=>p.down!==null).map(p=>p.time)
-   if(!times.length)return
-   inspect(e.key==='ArrowLeft'?times.findLast(t=>t<(cursor??Infinity))??times[0]:
-     times.find(t=>t>(cursor??0))??times.at(-1))
+ const board=networkBoard(format,clock)
+ function problem(n){
+   const q=insights.state().samples?.find(x=>x.id===n.nodeId)?.quality
+   return n.online&&['slow','loss','unanswered'].includes(q?.state)
  }
  for(const b of $('#period').children)b.onclick=()=>{
    minutes=Number(b.dataset.minutes)
    for(const sibling of $('#period').children)sibling.setAttribute('aria-pressed',String(b===sibling))
-   cursor=null
-   chart()
+   board.reset()
+   if(view==='overview')draw()
  }
+ $('#sparkMode').onchange=()=>draw()
  function openNode(n){
    page('home')
    if(n.nodeId!==data.self?.nodeId){
@@ -136,8 +71,7 @@ const overview=(()=>{
    state.className='badge '+$('#state').className
    const facts=$('#localFacts')
    facts.replaceChildren()
-   for(const [label,value] of [['设备',self.name],['私网 IP',self.ip],['私网 DNS',connected()?
-     (!data.magicDNS?'站点未启用':data.dnsEnabled?'已启用':'本机未启用'):'—']]){
+   for(const [label,value] of [['本机',self.name],['私网 IP',self.ip]]){
      const row=el('div')
      const text=el('strong',value||'—')
      text.title=text.textContent
@@ -149,8 +83,14 @@ const overview=(()=>{
    action.onclick=()=>connected()?openNode(self):page('home')
  }
  const select=$('#qualityTarget'),toggle=$('#monitor')
- const automatic=new Map()
- select.onchange=()=>{draw();automation.context()}
+
+ function choose(next){
+   if(next.length>3){notify('每次最多对比 3 台设备');draw();return}
+   if(next[0]!==monitor?.id||next.length!==1)leave()
+   ids=next;board.reset();draw();automation.context()
+ }
+ select.onchange=()=>choose(select.value?[select.value]:[])
+ $('#resetSeries').onclick=()=>choose([])
  let monitor=null,optionsKey=''
  function leave(){
    monitor=null
@@ -160,43 +100,33 @@ const overview=(()=>{
    if(document.hidden)leave()
    else if(view==='overview')draw()
  })
- const latencyText=ms=>ms==null?'—':(ms<1?'<1':Math.round(ms))+' ms'
  function quality(nodes){
-   const available=nodes.filter(n=>n.online&&n.ip&&n.nodeId)
+   const available=nodes.filter(n=>n.nodeId)
+   ids=ids.filter(id=>available.some(n=>n.nodeId===id))
    const key=JSON.stringify(available.map(n=>[n.nodeId,n.name,n.ip]))
    if(key!==optionsKey){
      optionsKey=key
-     const old=select.value
-     select.replaceChildren(...available.map(n=>new Option(n.name+' · '+n.ip,n.nodeId)))
-     if(!available.length)select.append(new Option('暂无在线设备',''))
-     if(available.some(n=>n.nodeId===old))select.value=old
+     select.replaceChildren(new Option('选择节点',''),...available.map(n=>new Option(n.name+' · '+n.ip,n.nodeId)))
    }
-   const n=available.find(n=>n.nodeId===select.value)
-   if(monitor&&(!n||monitor.id!==n.nodeId||monitor.ip!==n.ip))leave()
-   select.disabled=!n||!!monitor
-   toggle.disabled=!monitor&&(!n||!!testing)
+   select.value=ids.length===1?ids[0]:''
+   let n=available.find(n=>n.nodeId===select.value)
    const meta=insights.state()
-   if(monitor&&(meta.unavailable||meta.paused))leave()
-   toggle.textContent=monitor?'停止临时检测':'临时检测'
-   toggle.title='每 10 秒检测一次，离开页面停止'
-   toggle.disabled=!monitor&&(toggle.disabled||!!meta.unavailable||!!meta.paused)
+   if(monitor&&n&&!n.online){ids=[];select.value="";n=null}
+   if(monitor&&(!n?.online||monitor.id!==n.nodeId||monitor.ip!==n.ip||meta.unavailable||meta.paused))leave()
+   toggle.textContent=monitor?'停止检测':'临时检测'
+   toggle.title='选择一个在线节点后每 10 秒检测，离开页面停止'
+   toggle.disabled=!monitor&&(!n?.online||!n.ip||!!testing||!!meta.unavailable||!!meta.paused)
+   toggle.hidden=!n?.online
+   $('#resetSeries').setAttribute('aria-pressed',String(!ids.length))
+   $('#compareLegend').replaceChildren(...ids.map((id,i)=>{
+     const chip=button(available.find(x=>x.nodeId===id).name+' ×',()=>choose(ids.filter(v=>v!==id)))
+     chip.title='取消对比';chip.style.color=['var(--accent)','var(--blue)','var(--warning)'][i];return chip
+   }))
+   const mode=meta.unavailable?'监测服务不可用':meta.paused?'检测暂停':monitor?'每 10 秒检测':n&&automation.smart(n.nodeId)?'后台监测中':''
+   board.render({nodes,ids,meta,minutes,history,connected:connected(),mode})
    automation.summary(n)
+   insights.availability(n||available.find(x=>x.nodeId===ids[0]),nodes)
    queueMicrotask(automation.context)
-   insights.availability(n,nodes)
-   const note=$('#qualityNote')
-   const points=automatic.get(n?.nodeId)||[]
-   const stats=meta.samples?.find(p=>p.id===n?.nodeId)?.quality
-   insights.trend(n,points)
-   $('#qualityStats').hidden=!stats?.sent
-   const mode=meta.paused?'监测暂停':monitor?'每 10 秒检测 · 离开页面停止':automation.smart(n?.nodeId)?'后台监测中':''
-   if(!stats?.sent){
-     note.textContent=meta.unavailable?'检测服务不可用':meta.paused?'已暂停主动检测':!n?'暂无在线设备':mode?mode+' · 等待采样':'尚未检测 · 可在设置中开启后台监测'
-     return
-   }
-   $('#qualityLatency').textContent=latencyText(stats.ms)
-   $('#qualityLoss').textContent=Math.round(stats.loss)+'%'
-   $('#qualityPath').textContent=n.route||'待确认'
-   note.textContent=[mode,'近 5 分钟应答 '+stats.received+'/'+stats.sent,clock(stats.time)+' 更新'].filter(Boolean).join(' · ')
  }
  toggle.onclick=()=>{
    if(monitor){leave();draw();return}
@@ -247,9 +177,13 @@ const overview=(()=>{
      box.append(el('p',data.stale?'等待引擎同步，暂不判断对端离线':!connected()?'连接后查看设备路径':nodes.length?'没有符合筛选条件的设备':'暂无可见对端','no-path'))
      return
    }
-   const origin=el('div',null,'origin')
+   const origin=button('',()=>openNode(data.self),'origin')
+   origin.title='查看本机详情'
    origin.append(icon('laptop'),el('strong','本机'))
    const tree=el('div',null,'tree')
+   const header=el('div',null,'node-head')
+   header.append(...['','设备','路径','接收 / 发送','延迟 / 丢包','近 5 分钟'].map(x=>el('span',x)))
+   tree.append(header)
    box.append(origin,tree)
    for(const n of rows.slice(pageIndex*pageSize,(pageIndex+1)*pageSize)){
      const row=el('div',null,'branch')
@@ -259,9 +193,20 @@ const overview=(()=>{
      name.append(el('strong',n.name),el('small',n.ip||n.os||'暂无地址'))
      target.append(icon(n.role||n.type==='server'?'server':n.type==='mobile'?'phone':'laptop'),name)
      target.title=n.name+' · 查看详情'
-     const route=el('span',!n.online?'离线':n.route||'路径待确认','badge'+(n.online?' online':''))
-     route.title=n.online&&!n.route?'在线，尚无活动路径':route.textContent
+     const route=button(!n.online?'离线':n.route||'路径未确认',()=>{
+       if(monitor)return
+       select.value=n.nodeId
+       select.onchange()
+       $('.quality').scrollIntoView({block:'nearest'})
+       select.focus({preventScroll:true})
+     },'badge'+(n.online?' online':''))
+     route.disabled=!!monitor
+     route.dataset.focus='quality-'+n.nodeId
+     route.setAttribute('aria-label',n.name+(n.online?' · 查看链路质量':' · 查看离线历史'))
+     route.title=n.idle&&n.route?n.route+'，当前没有活动路径':n.online?'查看 '+n.name+' 的链路质量':'查看离线历史'
      row.dataset.path=n.online?n.path:'offline'
+     if(n.path==='relay'&&n.online)route.title='经过中继 · '+(n.route||'中继站点待确认')+' · 点击查看链路'
+     row.title='勾选对比 · 点击设备名称查看详情'
      const meta=insights.state()
      const speed=meta.agent?meta.rates?.[n.nodeId]:history.rate(n.nodeId)
      const rates=el('div',null,'node-rate')
@@ -282,15 +227,30 @@ const overview=(()=>{
        }
        cell.append(b)
      }else cell.append(el('small','—'))
-     row.append(target,route,rates,cell)
+     const pin=el('input')
+     pin.type='checkbox';pin.checked=ids.includes(n.nodeId);pin.disabled=!n.nodeId
+     pin.setAttribute('aria-label','对比 '+n.name)
+     pin.dataset.focus='compare-'+n.nodeId
+     pin.onchange=()=>choose(pin.checked?[...ids,n.nodeId]:ids.filter(id=>id!==n.nodeId))
+     pin.dataset.focus='compare-'+n.nodeId
+     row.classList.toggle('selected',pin.checked)
+     row.classList.toggle('fault',!!problem(n))
+     row.style.setProperty('--weight',Math.min(5,1+Math.log10(1+((speed?.down||0)+(speed?.up||0))/1024))+'px')
+     const sample=meta.samples?.find(x=>x.id===n.nodeId)?.quality
+     if(!test&&sample?.sent&&cell.firstElementChild&&n.online&&!testing){
+       cell.firstElementChild.textContent=(sample.ms==null?'无响应':Math.round(sample.ms)+' ms')+' · '+Math.round(sample.loss)+'%'
+       cell.firstElementChild.title='近 5 分钟 · '+clock(sample.time)+' · 点击重新测试'
+     }
+     row.append(pin,target,route,rates,cell,board.spark(n.nodeId))
      tree.append(row)
    }
-   if(focused)Array.from(box.querySelectorAll('button')).find(b=>b.dataset.focus===focused)?.focus({preventScroll:true})
+   if(focused)Array.from(box.querySelectorAll('button,input')).find(b=>b.dataset.focus===focused)?.focus({preventScroll:true})
  }
  function draw(){
    const nodes=mapped()
    for(const [id,test] of tests)if(Date.now()-test.time>60000||!nodes.some(n=>n.online&&n.nodeId===id&&n.ip===test.ip))tests.delete(id)
-   $('#overviewStamp').textContent=stamp?'':'正在读取…'
+   const at=insights.state().sampleAt||stamp
+   $('#overviewStamp').textContent=at?(Date.now()-at>15000?'上次采样 ':'采样 ')+clock(at):'正在读取…'
    insights.events()
    for(const b of metrics.children){
      const key=b.dataset.kind
@@ -302,17 +262,20 @@ const overview=(()=>{
    current.setAttribute('aria-label',connected()?'在线 '+nodes.filter(n=>n.online).length+' 台，共 '+nodes.length+' 台':'在线状态未知')
    const problem=reach.problem(),attention=$('#attention')
    const issue=nodes.find(n=>n.nodeId===problem?.id&&n.ip===problem.ip)
-   const failed=nodes.find(n=>{const t=tests.get(n.nodeId);return t&&(t.error||!t.received)})
+   const failures=new Set((insights.state().samples||[]).filter(x=>x.quality?.state==='unanswered').map(x=>x.id))
+   const failed=nodes.find(n=>n.online&&failures.has(n.nodeId))
    const target=issue||failed
-   attention.hidden=connected()&&!data.hasWarnings&&!target
+   attention.hidden=!target
    if(!attention.hidden){
-     const label=target?target.name+(issue?' · TCP '+problem.port+' 未连接，请检查服务与访问规则':' · 私网未响应，请检查对端网络'):$('#state').textContent+' · 查看连接状态与恢复记录'
+     const label=target?target.name+(issue?' · TCP '+problem.port+' 未连接，请检查服务与访问规则':' · 连续两轮无应答，请检查对端网络'):$('#state').textContent+' · 查看连接状态与恢复记录'
+     attention.title=label
      attention.replaceChildren(el('span',label),button(target?'查看设备':'诊断与帮助',()=>{
        if(target)openNode(target)
        else{section('support');page('settings')}
      },'link'))
    }
-   chart();local();quality(nodes);topology(nodes)
+   local();quality(nodes);topology(nodes)
+   $('.route-key').hidden=!nodes.length||!$('#branches').classList.contains('map')
  }
  filter.onchange=()=>{pageIndex=0;draw()}
  $('#prevPath').onclick=()=>{pageIndex--;draw()}
@@ -322,5 +285,5 @@ const overview=(()=>{
    b.disabled=true
    try{await refresh()}finally{b.disabled=false}
  }
- return {monitoring:()=>!!monitor,sample,draw,leave,probe,result:resultFor,probing:id=>id?testing?.nodeId===id:!!testing}
+ return {clearHistory(){tests.clear();history.sample({},[]);reach.reset();board.reset()},selection:()=>({minutes,compare:ids}),monitoring:()=>!!monitor,sample,draw,leave,probe,result:resultFor,probing:id=>id?testing?.nodeId===id:!!testing}
 })()

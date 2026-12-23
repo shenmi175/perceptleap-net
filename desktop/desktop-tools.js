@@ -36,9 +36,16 @@ function badge(image,nativeImage,s){
  }
  return nativeImage.createFromBitmap(pixels,{width:32,height:32})
 }
-function report(s,version,events){
+function report(s,version,events,meta={}){
+ const d=meta.diagnosis||{}
+ const allow=(value,list)=>list.includes(value)?value:'unknown'
+ const count=n=>Number.isSafeInteger(n)&&n>=0?n:0
+ const health={phase:allow(d.phase,['checking','repairing','limited','clear']),
+   issue:allow(d.issue?.code,['','resolver','dns','missing','partial','conflict','offline','control','relay','expired','engine','route','firewall']),
+   dns:allow(meta.dns?.code,['ok','ipv4','ipv6','missing','partial','conflict','disabled']),
+   attempts:count(d.issue?.attempts),recoveryRequests:count(meta.service?.recoveries)}
  const nodes=[...s.peers||[],...s.shared||[]]
- return {version,platform:process.platform,state:['Running','Starting','NeedsLogin','Stopped','NoState','NeedsMachineAuth'].includes(s.state)?s.state:'Unknown',
+ return {version,health,platform:process.platform,state:['Running','Starting','NeedsLogin','Stopped','NoState','NeedsMachineAuth'].includes(s.state)?s.state:'Unknown',
    stale:!!s.stale,warnings:!!s.hasWarnings,dns:!!s.dnsEnabled,devices:nodes.length,online:nodes.filter(n=>n.online).length,
    direct:nodes.filter(n=>n.path==='direct').length,relay:nodes.filter(n=>n.path==='relay').length,recoveryEvents:events.length}
 }

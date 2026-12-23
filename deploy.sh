@@ -39,7 +39,7 @@ if [[ $mode == check ]]; then
         cat server/http.conf server/https.conf | checksum /etc/nginx/conf.d/perceptleap-net.conf
         checksum "$devices/compose.yaml" < server/devices/compose.yaml
         checksum /etc/nginx/isletlink/devices-net.conf < server/devices/location.conf
-        for file in server/devices/{discovery,http,inventory,main,pairing,session}.mjs; do checksum "$devices/app/${file##*/}" < "$file"; done
+        for file in server/devices/{fleet,policy,discovery,http,inventory,main,pairing,session}.mjs; do checksum "$devices/app/${file##*/}" < "$file"; done
     } | remote 'sha256sum -c -'
     pin=$(remote 'set -eo pipefail; openssl pkey -in /opt/isletlink-devices/data/site-key.pem -pubout -outform DER | sha256sum | cut -d" " -f1')
     [[ $pin =~ ^[0-9a-f]{64}$ ]]
@@ -74,10 +74,19 @@ if [[ $mode == control || $mode == all ]]; then
             echo "Control backup: $backup"
         fi
         tar --no-same-owner -xf -
-        bash install.sh'
+        bash install.sh
+        if test -n "${backup:-}"; then
+            touch "$backup/.completed"
+            find . -maxdepth 2 -type f -path "./backup-control.????????/.completed" -printf "%T@ %h\n" |
+              sort -rn | tail -n +4 | cut -d" " -f2 | while read -r old; do
+                case "$old" in ./backup-control.????????)
+                  test ! -L "$old" && test -f "$old/.completed" && rm -rf -- "$old";;
+                esac
+              done
+        fi'
 fi
 if [[ $mode == devices || $mode == all ]]; then
-    (cd server/devices && tar -cf - install.sh compose.yaml location.conf package.json package-lock.json node_modules backup.mjs discovery.mjs http.mjs inventory.mjs main.mjs pairing.mjs session.mjs) |
+    (cd server/devices && tar -cf - install.sh compose.yaml location.conf package.json package-lock.json node_modules fleet.mjs policy.mjs backup.mjs discovery.mjs http.mjs inventory.mjs main.mjs pairing.mjs session.mjs) |
         remote 'set -eu; install -d -m700 /opt/isletlink-devices; cd /opt/isletlink-devices
         stage=$(mktemp -d ./stage.XXXXXXXX)
         tar -C "$stage" --no-same-owner -xf -

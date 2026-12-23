@@ -12,7 +12,7 @@ export function headscale(base,key){
   return async (path,method='GET',body={})=>{
     const res=await fetch(base+'/api/v1/'+path,{
       method,headers:{authorization:'Bearer '+key,'content-type':'application/json'},
-      body:method==='POST'?JSON.stringify(body):undefined,redirect:'error',signal:AbortSignal.timeout(7000)
+      body:['POST','PUT'].includes(method)?JSON.stringify(body):undefined,redirect:'error',signal:AbortSignal.timeout(7000)
     })
     ensure(res.ok,502,'controller')
     return res.json()

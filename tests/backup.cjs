@@ -4,7 +4,7 @@ const path=require('node:path')
 const fs=require('node:fs')
 ;(async()=>{
  const profile=fs.mkdtempSync(path.resolve('.cache/prefs-'))
- const app=await _electron.launch({executablePath:process.env.ELECTRON,args:['--no-sandbox','--user-data-dir='+profile,path.resolve('desktop')],
+ const app=await _electron.launch({executablePath:require('./electron-runtime')(),args:['--no-sandbox','--user-data-dir='+profile,path.resolve('desktop')],
    env:{...process.env,PLNET_TEST_SOCKET:path.join(profile,'unavailable.sock')}})
  try{
   const p=await app.firstWindow()

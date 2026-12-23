@@ -15,7 +15,7 @@ function verifySite(raw,network,nonce,pin){
   const config=fromInput(data)
   if(config.issuer!=='https://'+data.identity)throw Error('issuer')
   if(!pin&&!data.enrolled)throw Error('first')
-  return {...config,fingerprint,enrolled:data.enrolled}
+  return {...config,fingerprint,enrolled:data.enrolled,pairVersion:data.capabilities?.pair??1}
 }
 async function request(url){
   const res=await fetch(url,{redirect:'error',credentials:'omit',signal:AbortSignal.timeout(8000)})

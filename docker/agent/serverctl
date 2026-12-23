@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+umask 077
+image=isletlink/agent:0.4.1
+key=credentials/server/auth.key
+compose(){ docker compose --env-file .env -f compose.server.yaml "$@"; }
+validate(){
+  compose config -q
+  # Validate exactly the configuration Compose will use, without running the engine.
+  compose config --format json | python3 -c '
+import json,sys,subprocess,re
+cfg=json.load(sys.stdin)
+env=cfg["services"]["agent"]["environment"]
+if not re.fullmatch("[a-z][a-z0-9-]{0,46}",env["NODE_NAME"]):sys.exit("Invalid NODE_NAME")
+network=cfg["networks"]["backend"]["name"]
+if network in {"host","bridge","none"} or not re.fullmatch("[a-zA-Z0-9][a-zA-Z0-9_.-]*",network):sys.exit("Use a user-defined Docker network")
+subprocess.run(["docker","network","inspect",network],check=True,stdout=subprocess.DEVNULL)
+subprocess.run(["docker","run","--rm","--network=none","--pull=never","--read-only","--cap-drop=ALL","--security-opt=no-new-privileges:true",
+ *[x for k,v in env.items() for x in ("-e",k+"="+str(v))],cfg["services"]["agent"]["image"],"validate"],check=True)'
+}
+# Never mix a shell's Compose overrides into a server identity.
+unset CONTROL_URL NODE_NAME APP_NETWORK TCP_SERVICES COMPOSE_PROJECT_NAME
+prepare(){
+  [[ $EUID == 0 && $(uname -sm) == 'Linux x86_64' ]] || { echo 'Run as root on Linux amd64.' >&2; exit 2; }
+  [[ $# == 3 || $# == 4 ]] || exit 2
+  local origin=$1 node=$2 net=$3 mappings=${4:-}
+  [[ $origin =~ ^https://[a-z0-9.-]+(:[0-9]+)?$ && $node =~ ^[a-z]([a-z0-9-]{0,45}[a-z0-9])?$ && $net =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$ && $mappings =~ ^[a-z0-9,:=-]*$ ]] || exit 2
+  case "$net" in host|bridge|none) echo 'Use a dedicated Docker network' >&2; exit 2;; esac
+  for pkg in python3 flock docker; do command -v "$pkg" >/dev/null || { echo "Missing $pkg" >&2; exit 2; }; done
+  docker compose version
+  docker info >/dev/null
+  exec 8>.install.lock
+  flock -n 8 || exit 1
+  if [[ -e .env || -L .env ]]; then
+    if [[ -L .env ]] || ! printf 'CONTROL_URL=%s\nNODE_NAME=%s\nAPP_NETWORK=%s\nTCP_SERVICES=%s\n' "$origin" "$node" "$net" "$mappings" | cmp -s .env -; then
+      echo 'Configuration differs. Existing installation left unchanged.' >&2; exit 1
+    fi
+  else
+    ./serverctl init "$@"
+  fi
+  ./serverctl load
+  if ! docker network inspect "$net" >/dev/null 2>&1; then
+    docker network create --driver bridge "$net" >/dev/null
+  fi
+  validate
+  echo 'Compose ready. Use ./serverctl join for first enrollment or ./serverctl up for an existing identity.'
+}
+case ${1:-help} in
+  prepare|deploy)
+    mode=$1; shift
+    prepare "$@"
+    if [[ $mode == deploy ]]; then
+      if [[ -n $(compose ps -aq agent) ]]; then
+        ./serverctl status || echo 'Existing container detected. Check ./serverctl logs before restarting.' >&2
+      elif docker volume inspect "islet-server-${2}_state" >/dev/null 2>&1; then
+        echo 'A state volume exists. Inspect it before using ./serverctl up.' >&2
+        exit 1
+      else
+        ./serverctl join
+      fi
+    fi
+    ;;
+  load)
+    sha256sum -c SHA256SUMS
+    docker load -i isletlink-agent.tar
+    docker image inspect "$image" --format '{{.Id}}'
+    ;;
+  init)
+    [[ $# == 4 || $# == 5 ]] || { echo 'init HTTPS_ORIGIN NAME NETWORK [PORT=alias:port,...]' >&2; exit 2; }
+    [[ $2 =~ ^https://[a-z0-9.-]+(:[0-9]+)?$ && $3 =~ ^[a-z][a-z0-9-]*$ && $4 =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ && ${5:-} =~ ^[a-z0-9,:=-]*$ ]] || exit 2
+    (set -C; printf 'CONTROL_URL=%s\nNODE_NAME=%s\nAPP_NETWORK=%s\nTCP_SERVICES=%s\n' "$2" "$3" "$4" "${5:-}" >.env)
+    echo "Required Headscale tag: tag:islet-server-$3"
+    ;;
+  validate) validate ;;
+  join)
+    validate
+    read -rsp "IsletLink code: " code
+    echo
+    [[ $code =~ ^isl1-[0-9a-f]{64}$ ]] || { echo "Invalid code" >&2; exit 2; }
+    printf "%s" "$code" | ./serverctl enroll
+    ;;
+  enroll|up)
+    exec 9>.serverctl.lock
+    flock -n 9
+    install -d -m700 credentials
+    install -d -o 65532 -g 65532 -m700 credentials/server
+    validate
+    if [[ $1 == enroll ]]; then
+      [[ ! -t 0 && ! -e $key && ! -L $key ]] || { echo 'Pipe a new single-use key to enroll' >&2; exit 1; }
+      [[ -z $(compose ps -aq agent) ]] || { echo 'Use up for an existing node' >&2; exit 1; }
+      trap 'rm -f -- "$key"' EXIT
+      (set -C; head -c 4097 >"$key")
+      [[ -s "$key" && $(stat -c %s "$key") -le 4096 ]] || exit 1
+      chown 65532:65532 "$key"; chmod 400 "$key"
+    fi
+    compose up -d --wait --wait-timeout 100
+    compose exec -T agent python /opt/islet/agent.py status
+    ;;
+  status|check) compose exec -T agent python /opt/islet/agent.py "$1" ;;
+  logs) compose logs --tail=40 agent ;;
+  down) compose down ;;
+  *) echo 'serverctl deploy|prepare HTTPS_ORIGIN NAME NETWORK [PORT=alias:port,...] | load | init HTTPS_ORIGIN NAME NETWORK [PORT=alias:port,...] | validate | join | enroll < auth.key | up | status | check | logs | down'
+    [[ ${1:-help} == help ]] ;;
+esac

@@ -33,3 +33,5 @@ server/devices/data/
 
 *.ilb
 !agent/update-public.pem
+
+/report/

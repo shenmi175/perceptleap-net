@@ -9,7 +9,7 @@ const {generate,proof,publicKey,parsePair}=require('./pair-keys')
 const discovery=require('./discovery')
 const site=require('./site')
 const store=name=>path.join(app.getPath('userData'),name+'.bin')
-const errors={primary:'本机授权已被撤销或转移，请核对主设备。',owner:'无法核实主设备身份，请确认设备在线且未过期。',match:'数字不匹配，请重新核对新电脑上的六位数字。',controller:'控制端未完成注册，请检查设备列表后重新配对。',replay:'请求已处理，请刷新状态。',code:'配对码错误、已使用或已过期。',limit:'尝试次数过多，请稍后重试。',ended:'配对已结束，请重新生成配对码。',
+const errors={primary:'本机授权已被撤销或转移，请核对主设备。',owner:'无法核实主设备身份，请确认设备在线且未过期。',match:'数字不匹配，请重新核对新设备上的六位数字。',controller:'控制端未完成注册，请检查设备列表后重新配对。',replay:'请求已处理，请刷新状态。',code:'配对码错误、已使用或已过期。',limit:'尝试次数过多，请稍后重试。',ended:'配对已结束，请重新生成配对码。',
   incomplete:'配对链接缺少 # 后的临时码。请重新复制完整链接，或分开输入编号和配对码。',
   dns:'找不到组网域名，请检查 DNS 和网络连接。',timeout:'连接组网服务器超时，请检查网络或代理设置。',unreachable:'无法连接组网服务器，请检查 HTTPS 连接和代理设置。',
   mismatch:'站点签名或指纹不匹配，已停止配对。',proof:'配对签名验证失败，请同步系统时间后重新生成配对码。',
@@ -54,7 +54,7 @@ async function reserve(input,reviewPair,progress=()=>{}){
  const key=generate()
  const result=await post(config.server,{action:'reserve',number,code,proof:proof(key,config.server,{op:'reserve',number})})
  if(!/^[0-9a-f]{48}$/.test(result.ticket)||!Number.isSafeInteger(result.until))throw Error('failed')
- save('pair-claim',{key,number,server:config.server,fingerprint:config.fingerprint,ticket:result.ticket,until:result.until})
+ save('pair-claim',{key,number,server:config.server,fingerprint:config.fingerprint,ticket:result.ticket,until:result.until,pairVersion:config.pairVersion})
  return config
 }
 function masterKey(id){
@@ -102,7 +102,7 @@ function pairing(win,net,auth,verifyLogin,confirm,reviewPair){
    }else unlocked()
    if(op==='unsetPrimary'&&!await confirm('取消本机的主设备资格？','待处理的配对会失效，已接入的设备保留。'))return {cancel:true}
    if(op==='approve'){
-     if(typeof match!=='string'||!/^\d{6}$/.test(match))return {error:'请填写新电脑上的六位数字。'}
+     if(typeof match!=='string'||!/^\d{6}$/.test(match))return {error:'请填写新设备上的六位数字。'}
      if(!await reviewPair(null,match))return {cancel:true}
      unlocked()
    }
@@ -116,12 +116,14 @@ function pairing(win,net,auth,verifyLogin,confirm,reviewPair){
      // inspect that account's assignment or initiate a transfer.
      return call({action:op,id,pub:publicKey(key)})
    }
+   if(result.reserved)link=null
    if(result.ok&&['cancel','approve','reject','unsetPrimary'].includes(op))link=null
    if(result.ok&&op==='unsetPrimary'){forget('pair-primary');session=null}
    if(result.ok&&op==='issue'){
      const host=new URL(site.server).hostname
      result.target=result.number+'@'+host
      link={text:'isletlink://pair/'+host+'/'+result.number+'/'+site.fingerprint+'#'+result.code,until:result.until}
+     if(/^[a-f0-9]{64}$/.test(site.fingerprint))result.qr=require('./qr')(link.text)
    }
    return result
  }
@@ -133,6 +135,10 @@ function pairing(win,net,auth,verifyLogin,confirm,reviewPair){
    }
    const {key,ticket,number}=c
    const cmd={ticket,op}
+   if(op==='attach'&&c.pairVersion>=2&&c.attached){
+     const check=await guest('poll')
+     if(check.match||check.state!=='pending')return check
+   }
    if(op==='attach'){
      await verifyLogin()
      const s=await net.status()
@@ -143,7 +149,8 @@ function pairing(win,net,auth,verifyLogin,confirm,reviewPair){
      const url=s.auth||await net.action('connect',null,s)||(await net.status()).auth
      const authId=url?.split('/').pop()
      if(!authId||!/^hskey-authreq-[\w-]{24}$/.test(authId))throw Error('failed')
-     Object.assign(cmd,{authId,name:os.hostname().replace(/[^\p{L}\p{N}_.-]/gu,'-').slice(0,64)||'Computer',os:process.platform})
+     Object.assign(cmd,{authId,retry:c.pairVersion>=2,name:os.hostname().replace(/[^\p{L}\p{N}_.-]/gu,'-').slice(0,64)||'Computer',os:process.platform})
+     if(c.pairVersion>=2)save('pair-claim',{...c,attached:true})
    }
    const r=await post(site.server,{number,ticket,action:op,proof:proof(key,site.server,cmd)})
    if(op==='withdraw'||['approved','rejected','failed'].includes(r.state))forget('pair-claim')

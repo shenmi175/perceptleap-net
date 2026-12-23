@@ -1,4 +1,21 @@
 # IsletLink | 屿连
+
+[Linux 服务器接入](docker/agent/SERVER.md) · Agent 0.4.1 支持 GitHub 在线安装、离线安装和 Docker Compose 分步部署。桌面 0.27.1 试用版在统一设备列表管理服务、健康和端口授权。
+
+0.26.0 试用版加入[桌面扫码配对、接入恢复与跨平台交付](docs/cross-platform-026.md)。
+
+[Android 手机试用版与构建说明](mobile/android/README.md)
+
+0.24.2 试用版固定本机连接卡片布局，过滤切换时迟到的连接状态。设备列表显示当前路径，探测结果、延迟和时间在设备详情查看。
+
+0.24.1 试用版将网络健康详情和图表游标读数改为浮层，保留概览布局与滚动位置。
+
+0.24.0 试用版加入[网络健康卡、节点对比和同步时间轴](docs/ux-06.md)。
+
+0.23.0 试用版更新[设备工作区、网络概览、快捷搜索和托盘浮窗](docs/ux-05.md)。
+
+0.22.0 试用版加入[网络自愈与诊断](docs/p0-09-health.md)。
+
 0.21.0 试用版重点更新[桌面布局、后台调度和可视化](docs/ux-04.md)。
 
 0.20.0 试用版新增[独立后台服务、监测统计与本机接口](docs/inf-02.md)。
@@ -91,7 +108,7 @@ cp config.example.json local.json
 
 ## 3. 构建和安装
 
-回到仓库根目录。客户端构建不依赖 local.json 或 configure.py。构建环境需要 Go 1.24 或更高版本、Node.js 22、bash、curl、zip、unzip、dpkg-deb、GNU 核心工具和支持 MSI 解包的 7z。构建会从上游下载固定版本的依赖并校验哈希。
+回到仓库根目录。客户端构建不依赖 local.json 或 configure.py。构建环境需要 Go 1.24 或更高版本、Node.js 22、bash、curl、zip、unzip、dpkg-deb、flock（util-linux）、GNU 核心工具和支持 MSI 解包的 7z。构建会从上游下载固定版本的依赖并校验哈希。
 
 ```bash
 node --test tests/*.test.js
@@ -100,6 +117,8 @@ bash tests/migrate.sh
 ./build.sh
 (cd dist && sha256sum -c SHA256SUMS)
 ```
+
+同一工作区的桌面构建会排队执行。每个平台打包结束或构建出错时，脚本自动删除本次解压目录。若断电或强制结束进程，下次构建会清理 `.cache/desktop-staging/` 中遗留的临时构建目录。依赖缓存和 `dist/` 中的成品会保留。
 
 将 `dist/` 中对应平台的安装包交付给用户，按上文完成首台初始化。用户点击「登录并注册设备」，在应用内确认本机。同一台电脑的应用内登录和账号中心共用独立浏览器会话，可在设置中清除。设备注册与网页登录分别到期。
 

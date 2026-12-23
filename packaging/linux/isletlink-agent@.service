@@ -2,6 +2,7 @@
 Description=IsletLink network monitoring (%i)
 After=perceptleap-net.service
 Wants=perceptleap-net.service
+Wants=isletlink-dns@%i.path
 ConditionPathExists=/var/lib/perceptleap-net-owner
 [Service]
 User=%i

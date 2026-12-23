@@ -17,7 +17,34 @@ export function pairing(request,file,origin,now=Date.now){
     CREATE TABLE IF NOT EXISTS audit(at INTEGER, actor TEXT, event TEXT, node TEXT);
     CREATE TABLE IF NOT EXISTS used(nonce TEXT PRIMARY KEY, expiry INTEGER)`)
   const master=sub=>db.prepare('SELECT * FROM masters WHERE subject=?').get(sub)
+  // Only hashes of the temporary code and guest ticket reach disk. A
+  // registering row is a write barrier, never a request to repeat registration.
+  db.exec(`PRAGMA secure_delete=ON;
+    CREATE TABLE IF NOT EXISTS invitations(number TEXT PRIMARY KEY, payload TEXT, expiry INTEGER);
+    CREATE TABLE IF NOT EXISTS receipts(ticket TEXT PRIMARY KEY, number TEXT, guest TEXT, expiry INTEGER)`)
   const invites=new Map(),attempts=new Map()
+  function save(number,item){
+    db.prepare('INSERT OR REPLACE INTO invitations VALUES (?,?,?)').run(number,JSON.stringify(item),item.until)
+    invites.set(number,item)
+  }
+  function drop(number){
+    db.prepare('DELETE FROM invitations WHERE number=?').run(number)
+    invites.delete(number)
+  }
+  for(const row of db.prepare('SELECT * FROM invitations').all()){
+    const item=JSON.parse(row.payload)
+    if(item.until<=now()||master(item.subject)?.number!==row.number){drop(row.number);continue}
+    if(item.result==='registering')item.result='uncertain'
+    invites.set(row.number,item)
+  }
+  function prune(){
+    clean()
+    db.prepare('DELETE FROM receipts WHERE expiry<=?').run(now())
+    db.prepare('DELETE FROM used WHERE expiry<=?').run(now())
+    db.prepare('DELETE FROM audit WHERE at<?').run(now()-90*86400000)
+  }
+  prune()
+  if(file!==':memory:')setInterval(prune,60000).unref()
   function audit(sub,event,node=''){
     const actor=hash(sub).slice(0,16)
     db.prepare('INSERT INTO audit VALUES (?,?,?,?)').run(now(),actor,event,node)
@@ -41,7 +68,7 @@ export function pairing(request,file,origin,now=Date.now){
     return cmd
   }
   function clean(){
-    for(const [k,v] of invites)if(now()>=v.until){invites.delete(k);audit(v.subject,'timeout',v.owner)}
+    for(const [k,v] of invites)if(now()>=v.until){if(v.result==='registering')continue;drop(k);if(!v.result)audit(v.subject,'timeout',v.owner)}
     for(const [k,v] of attempts)if(now()>=v.until)attempts.delete(k)
   }
   function guest(body,ip){
@@ -54,33 +81,42 @@ export function pairing(request,file,origin,now=Date.now){
       attempts.set(ip,bucket)
       ensure(item&&!item.guest,403,'code')
       if(typeof body.code!=='string'||hash(body.code)!==item.digest){
-        if(++item.failures>=5){invites.delete(body.number);audit(item.subject,'locked',item.owner)}
+        if(++item.failures>=5){drop(body.number);audit(item.subject,'locked',item.owner)}else save(body.number,item)
         ensure(false,403,'code')
       }
       const claim=signed(body.proof,null,false)
       ensure(claim.op==='reserve'&&claim.number===body.number)
       item.guest=body.proof.pub
       delete item.digest
-      item.ticket=token()
-      return {ok:true,ticket:item.ticket,until:item.until}
+      const ticket=token()
+      item.ticket=hash(ticket)
+      save(body.number,item)
+      return {ok:true,ticket,until:item.until}
     }
-    ensure(item?.guest&&item.ticket===body.ticket,410,'ended')
-    const cmd=signed(body.proof,item.guest,false)
-    ensure(cmd.ticket===item.ticket&&cmd.op===body.action)
+    ensure(typeof body.ticket==='string'&&typeof body.number==='string',410,'ended')
+    const ticket=hash(body.ticket)
+    const receipt=body.action==='poll'&&db.prepare('SELECT * FROM receipts WHERE ticket=? AND number=? AND expiry>?').get(ticket,body.number,now())
+    ensure(receipt||(item?.guest&&item.ticket===ticket),410,'ended')
+    const cmd=signed(body.proof,receipt?receipt.guest:item.guest,false)
+    ensure(cmd.ticket===body.ticket&&cmd.op===body.action)
+    if(receipt)return {ok:true,state:'approved',until:receipt.expiry}
     if(cmd.op==='withdraw'){
       ensure(!item.result,409,'ended')
-      invites.delete(body.number)
+      drop(body.number)
       audit(item.subject,'withdrawn',item.owner)
       return {ok:true}
     }
     if(cmd.op==='attach'){
+      if(cmd.retry===true&&item.authId&&!item.result&&item.authId===cmd.authId&&item.os===cmd.os&&item.name===cmd.name)
+        return {ok:true,state:'pending',match:item.match,until:item.until}
       ensure(!item.authId&&!item.result&&typeof cmd.authId==='string'&&/^hskey-authreq-[\w-]{24}$/.test(cmd.authId))
-      ensure(typeof cmd.name==='string'&&/^[\p{L}\p{N}_.-]{1,64}$/u.test(cmd.name)&&['linux','win32'].includes(cmd.os))
+      ensure(typeof cmd.name==='string'&&/^[\p{L}\p{N}_.-]{1,64}$/u.test(cmd.name)&&['linux','win32','android'].includes(cmd.os))
       item.authId=cmd.authId
       item.name=cmd.name
       item.os=cmd.os
       item.match=digits()
       item.ref=token()
+      save(body.number,item)
       audit(item.subject,'requested',item.owner)
     }
     return {ok:true,state:item.result||'pending',match:item.result?undefined:item.match,until:item.until}
@@ -117,14 +153,14 @@ export function pairing(request,file,origin,now=Date.now){
       const number=String(randomInt(100000000,1000000000))
       db.prepare('INSERT INTO masters VALUES (?,?,?,?,?) ON CONFLICT(subject) DO UPDATE SET id=excluded.id,machine=excluded.machine,pub=excluded.pub,number=excluded.number')
         .run(sub,cmd.id,n.machineKey,body.proof.pub,number)
-      if(m)invites.delete(m.number)
+      if(m)drop(m.number)
       audit(sub,'primary-set',cmd.id)
       return {ok:true,primary:true,number}
     }
     ensure(cmd.id===m.id,403,'primary')
     if(cmd.op==='unsetPrimary'){
       db.prepare('DELETE FROM masters WHERE subject=?').run(sub)
-      invites.delete(m.number)
+      drop(m.number)
       audit(sub,'primary-revoked',m.id)
       return {ok:true}
     }
@@ -136,11 +172,11 @@ export function pairing(request,file,origin,now=Date.now){
       if(!item)return {ok:true,state:'ended'}
       ensure(!cmd.invite||cmd.invite===item.invite,410,'ended')
       const {ref,name,os,until,result,nodeId}=item
-      return {ok:true,state:result||(ref?'requested':'waiting'),ref,name,os,until,nodeId}
+      return {ok:true,reserved:!!item.guest,state:result||(ref?'requested':'waiting'),ref,name,os,until,nodeId}
     }
     if(cmd.op==='cancel'){
       ensure(item&&cmd.ref===item.invite&&!item.result,410,'ended')
-      invites.delete(m.number)
+      drop(m.number)
       audit(sub,'cancelled',m.id)
       return {ok:true}
     }
@@ -149,18 +185,20 @@ export function pairing(request,file,origin,now=Date.now){
     if(cmd.op==='issue'){
       ensure(invites.size<2048,429,'limit')
       const invite=token(),value=code(),until=now()+300000
-      invites.set(m.number,{invite,subject:sub,owner:m.id,digest:hash(value),until,failures:0})
+      save(m.number,{invite,subject:sub,owner:m.id,digest:hash(value),until,failures:0})
       audit(sub,'issued',m.id)
       return {ok:true,number:m.number,invite,code:value,until}
     }
     ensure(['approve','reject'].includes(cmd.op)&&item?.ref&&item.ref===cmd.ref&&!item.result&&now()<item.until,410,'ended')
     if(cmd.op==='reject'){
       item.result='rejected'
+      save(m.number,item)
       audit(sub,'rejected',m.id)
       return {ok:true}
     }
     if(cmd.match!==item.match){
       if(++item.failures>=5){item.result='rejected';audit(sub,'locked',m.id)}
+      save(m.number,item)
       ensure(false,403,'match')
     }
     const {users}=await request('user')
@@ -168,15 +206,19 @@ export function pairing(request,file,origin,now=Date.now){
     ensure(n.user.name&&matches.length===1&&String(matches[0].id)===String(n.user.id),403,'owner')
     ensure(invites.get(m.number)===item&&!item.result&&now()<item.until,410,'ended')
     item.result='registering'
+    save(m.number,item)
     audit(sub,'approving',m.id)
     try{
       const {node}=await request('auth/register','POST',{user:n.user.name,authId:item.authId})
       ensure(personal(node,sub)&&String(node.user.id)===String(n.user.id),502,'owner')
       item.nodeId=String(node.id)
       item.result='approved'
+      item.until=now()+300000
+      save(m.number,item)
+      db.prepare('INSERT OR REPLACE INTO receipts VALUES (?,?,?,?)').run(item.ticket,m.number,item.guest,item.until)
       audit(sub,'approved',item.nodeId)
       return {ok:true,nodeId:item.nodeId}
-    }catch(e){item.result='failed';audit(sub,'failed',m.id);throw e}
+    }catch(e){item.result='uncertain';save(m.number,item);audit(sub,'failed',m.id);throw e}
   }
   let queue=Promise.resolve()
   function enqueue(...args){

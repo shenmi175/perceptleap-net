@@ -56,8 +56,6 @@ section{border:1px solid var(--line);background:var(--panel);border-radius:16px}
 #toggle{width:45px;height:25px;padding:3px;justify-content:flex-start;border:0;background:var(--off);border-radius:15px}
 #toggle:before{content:"";background:white;width:19px;height:19px;border-radius:50%}
 #toggle[aria-checked=true]{background:var(--solid);justify-content:flex-end}
-#step{margin-top:19px;padding-top:17px;border-top:1px solid var(--line);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-#step p{margin-right:auto;color:var(--muted)}
 #step button{font-size:13px}
 .toolbar{gap:10px;margin:30px 0 15px}
 #count{font-size:13px;background:var(--fill);color:var(--muted);border-radius:6px;padding:1px 7px}
@@ -96,7 +94,6 @@ dialog::backdrop{background:#080911ad;backdrop-filter:blur(3px)}
 .preferences input:before{content:"";display:block;width:18px;height:18px;background:white;border-radius:50%}
 .preferences input:checked:before{transform:translateX(18px)}
 
-#step .link{margin-left:auto}
 #content .ip{justify-content:flex-end;text-align:right}
 .ip i{flex-shrink:0}
 .dns-result:empty{display:none}
@@ -206,3 +203,7 @@ button.ip.copied,.copied i{color:var(--success)}
 #backupPanel .schedule input{appearance:auto;border-radius:8px;width:auto;height:38px;color:var(--ink);background:var(--fill);padding:6px 10px;cursor:text}
 #backupPanel input[type=password]{flex:1;min-width:160px}
 #backupPanel .schedule input:before{display:none}
+.pair-codes{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:16px}
+.pair-codes canvas{width:196px;max-width:100%;height:auto;image-rendering:pixelated;border-radius:8px}
+.pair-codes>div{min-width:0;flex:1 1 195px;display:grid;gap:8px}
+.pair-codes code{overflow-wrap:anywhere;user-select:all}

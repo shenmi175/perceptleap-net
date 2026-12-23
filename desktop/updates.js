@@ -27,7 +27,7 @@ function verify(body,current,platform,key=publicKey){
   const data=Buffer.from(payload,'base64')
   if(!crypto.verify(null,data,key,Buffer.from(signature,'base64')))throw Error('Invalid signature')
   const {name,version,assets}=JSON.parse(data)
-  const file=files[platform],asset=assets?.[file]
+  const file=platform==='android'?'IsletLink-Android-'+version+'-arm64.apk':files[platform],asset=assets?.[file]
   if(name!=='perceptleap-net'||!file||!Number.isSafeInteger(asset?.size)||asset.size<=0||
     asset.size>850*1024*1024||!/^[a-f0-9]{64}$/.test(asset.sha256))throw Error('Invalid manifest')
   return {available:compare(current,version),latest:version,file,size:asset.size,sha256:asset.sha256}
@@ -44,7 +44,7 @@ async function check(current,platform=process.platform,signal=AbortSignal.timeou
 }
 async function download(release,dir,signal,progress,get,platform=process.platform,routes){
   const {latest,file,size,sha256}=release
-  if(!release.available||file!==files[platform])throw Error('Wrong platform')
+  if(!release.available||file!==(platform==='android'?'IsletLink-Android-'+latest+'-arm64.apk':files[platform]))throw Error('Wrong platform')
   const url=base+'download/v'+latest+'/'+file
   async function save(res){
     const root=await fs.promises.mkdtemp(path.join(dir,'perceptleap-update-'))

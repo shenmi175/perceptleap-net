@@ -61,9 +61,11 @@ func quality(rows []sample, now int64) obj {
 		result["ms"] = sum / float64(rx)
 		result["peak"] = peak
 	}
-	if rx == 0 {
+	if misses := failures(rows, now); misses >= 2 {
 		result["state"] = "unanswered"
-	} else if sent >= 6 && (sent-rx)*10 >= sent {
+	} else if misses == 1 {
+		result["state"] = "unconfirmed"
+	} else if sent >= 6 && (sent-rx)*10 >= sent && len(rows) >= 2 && rows[len(rows)-1].Received < rows[len(rows)-1].Sent && rows[len(rows)-2].Received < rows[len(rows)-2].Sent {
 		result["state"] = "loss"
 	} else if sent >= 6 && sum > 200*float64(rx) {
 		result["state"] = "slow"
@@ -84,7 +86,7 @@ func (a *agent) health(now int64) string {
 	if !s.Live {
 		return "recovering"
 	}
-	if d, ok := a.dns.(map[string]any); ok && d["code"] != "disabled" && d["code"] != "ok" {
+	if d, ok := a.dns.(map[string]any); ok && d["code"] != "disabled" && !matched(d["code"]) {
 		return "dns"
 	}
 	if len(s.Status.Health) > 0 {
@@ -92,7 +94,7 @@ func (a *agent) health(now int64) string {
 	}
 	for _, r := range a.samples {
 		q := quality(r, now)
-		if q["sent"].(int) >= 6 && q["state"] != "ok" {
+		if q["sent"].(int) >= 6 && q["state"] != "ok" && q["state"] != "unconfirmed" {
 			return "degraded"
 		}
 	}
@@ -191,11 +193,22 @@ func (d store) trends(scope, key string, now int64, hours int) obj {
 	return obj{"traffic": traffic, "quality": quality, "since": now - int64(hours)*3600000}
 }
 func (a *agent) insights(meta obj, now int64) {
-	var pages int
-	a.db.QueryRow("PRAGMA page_count").Scan(&pages)
+	var pages, free int
+	if a.db.QueryRow("SELECT page_count,freelist_count FROM pragma_page_count,pragma_freelist_count").Scan(&pages, &free) == nil {
+		meta["storage"] = obj{"used": (pages - free) * 4096, "allocated": pages * 4096, "limit": 64 << 20}
+	}
+	meta["policy"] = a.opts
+	meta["battery"] = a.battery
+	meta["live"] = a.s.Live
+	if a.opts.AutoDNS && a.s.Live && a.s.Prefs.CorpDNS && a.lastDNS > 0 {
+		meta["nextDNS"] = a.lastDNS + a.dnsInterval(a.s)
+	}
+	meta["resolving"] = a.resolving
 	meta["target"] = a.focus.Overview
 	meta["rates"] = a.rates
+	a.dashboard(meta, now)
 	meta["health"] = a.health(now)
+	meta["diagnosis"] = a.diagnosis(now)
 	meta["manual"] = a.manual(now)
 	meta["paused"] = a.locked || a.systemLocked
 	meta["service"] = obj{"started": a.started, "bytes": pages * 4096, "recoveries": a.recoveries, "sample": a.at, "lastRecovery": a.lastRecovery}

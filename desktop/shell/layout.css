@@ -1,0 +1,146 @@
+/* Shared dimensions are CSS pixels. Keep OS scaling enabled. */
+:root{--control:36px;--space:clamp(16px,2.6vw,28px);--corner:12px;--motion:140ms;--soft-line:color-mix(in srgb,var(--line) 70%,transparent)}
+.appbar{padding-inline:var(--space);gap:18px}
+.appbar nav{gap:8px}
+.appbar #profile{margin-left:0;max-width:148px}
+.appbar #commandOpen{margin-left:auto;border:1px solid var(--line);background:var(--bg);border-radius:9px;height:32px;font-size:12px;color:var(--muted)}
+#commandOpen:hover{background:var(--fill)}
+kbd{font:inherit}
+#workspace .network-list{padding:var(--space);padding-top:20px}
+#workspace #card{padding:14px 16px;border-radius:var(--corner);gap:16px}
+#card .identity h2{font-size:17px}
+#step .healthMessage p{flex:1}
+#workspace .filters{margin:22px 0 10px;gap:8px;align-items:center}
+#workspace .filters .toolbar{margin-right:auto}
+#workspace .filters .search{max-width:340px;min-width:130px;flex:1;height:var(--control)}
+.search:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+#workspace .filters button:not(#resetFilter){height:var(--control);font-size:13px;padding-inline:12px}
+#workspace .filters #refresh{background:none;border:0;padding-inline:7px;color:var(--muted)}
+#workspace #refresh:hover{color:var(--ink)}
+#workspace .filters [data-open]{color:white;background:var(--solid);border-color:transparent}
+#workspace #list{border-radius:var(--corner);padding:5px 6px}
+#list .peer{min-height:60px;position:relative;border-radius:8px}
+#list .peer+.peer:before{content:"";position:absolute;left:10px;right:10px;top:-1px;height:1px;background:var(--soft-line)}
+#list .peer:is(:hover,:focus-within,:has(.rowname[aria-pressed=true])):before,
+#list .peer:is(:hover,:focus-within,:has(.rowname[aria-pressed=true]))+.peer:before{opacity:0}
+#list .rowname strong{font-size:14px}
+#list .rowname small{font-size:12px;margin-top:2px}
+@media(hover:hover){
+ #list .peer:not(:hover,:focus-within) .pin[aria-pressed=false]{opacity:0}
+}
+#workspace #inspector{padding:20px var(--space);scrollbar-gutter:stable}
+#info .device-heading{margin:20px 0}
+#info .detail{border-color:var(--soft-line)}
+#info #reach{padding:12px 0 0;margin:0;background:none;border-radius:0}
+#reach .line{justify-content:space-between}
+#reach .line .link{background:var(--tint);border-radius:8px;padding:6px 12px}
+#reach #peerReach:empty+button{margin:0;width:100%}
+#info .advanced{margin-top:10px}
+#info summary:hover{color:var(--ink)}
+#overview .overview-inner{padding-inline:var(--space);max-width:1440px}
+#overview section,#healthPanel,.preferences{border-radius:var(--corner)}
+#overview .overview-heading h1{font-size:20px}
+#healthDetails .local,#localFacts{display:flex;align-items:center;flex-direction:row;flex-wrap:wrap;gap:16px}
+#healthDetails #localFacts div{gap:8px;border:0;min-width:0}
+#healthDetails #localFacts strong{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:22ch}
+#healthChecks{gap:12px}
+#metrics button[aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--accent)}
+#metrics button[aria-pressed=true] span{font-weight:650}
+#metrics button strong{font-size:21px}
+#overview .paths>.line{flex-wrap:wrap;gap:7px}
+#layoutToggle{margin-left:auto}
+#overview .paths #pathFilter{margin-left:2px}
+.paths #pathPages:not([hidden])~#layoutToggle{margin-left:4px}
+#overview .origin{border:0;font-size:14px}
+#overview .origin:hover{outline:1px solid var(--accent)}
+#overview .branch .badge{width:fit-content;max-width:100%;font-size:13px;text-align:left;justify-self:start;border:0;background:var(--panel);padding:5px 8px}
+#overview .branch .badge:disabled{opacity:1}
+#overview .branch .badge:enabled:hover{background:var(--tint);text-decoration:underline}
+#branches:not(.map) .origin,#branches:not(.map) .branch:before,#branches:not(.map) .branch:after,#branches:not(.map) .tree:before{display:none}
+#branches:not(.map) .tree{margin-left:0}
+#branches:not(.map) .branch{padding-left:0;min-height:52px;border-top:1px solid var(--soft-line)}
+#branches .branch[data-path=relay] .badge{color:var(--blue)}
+#branches.map .branch[data-path=relay]:before{border-color:var(--blue)}
+#branches.map .branch[data-path=offline]:before,#branches.map .branch[data-path=unknown]:before{border-color:var(--off);border-top-style:dotted}
+#branches.map .branch .badge{justify-self:center}
+.route-key{display:flex;gap:20px;justify-content:center;color:var(--muted);font-size:12px}
+.route-key span:before{content:'';display:inline-block;width:16px;vertical-align:middle;border-top:2px solid var(--accent);margin-right:6px}
+.route-key span:nth-child(2):before{border-top:2px dashed var(--blue)}
+.route-key span:last-child:before{border-top:2px dotted var(--off)}
+#overview .overview-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+#overview .overview-grid section{min-width:0;padding:13px 16px}
+#overview .qualityGrid{display:block}
+.recent #recentEvents{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:14px}
+#monitorSettings{font-size:13px;padding-left:0}
+#overview .quality>.line{gap:6px}
+#overview #qualityTarget{max-width:50%}
+#qualityStats small{font-size:12px}
+#qualityStats strong{font-size:15px}
+#plot.inspecting:after{content:'';position:absolute;left:var(--cursor);top:0;bottom:0;pointer-events:none;border-left:1px dashed var(--muted)}
+#reading{z-index:2}
+#trafficPeak{font-size:12px;color:var(--muted)}
+#series{background:linear-gradient(transparent 49%,var(--soft-line) 50%,transparent 51%)}
+#overview .idle #plot{height:24px}
+#overview .idle #plotHint{left:0;transform:translateY(-50%);padding:0;white-space:nowrap;font-size:12px}
+#latencyPlot .selectedPoint{outline:2px solid var(--ink);outline-offset:1px}
+#settings .settings-body{max-width:940px;width:100%;justify-self:center}
+#settings .preferences :is(label,div)>span small{line-height:1.6;max-width:55ch}
+#settings .preferences label>span{font-weight:500}
+#settings .preferences small{font-weight:400}
+#commands{align-self:flex-start;margin:12vh auto 0;width:min(560px,90vw);padding:0;border-radius:16px}
+#commands .line{padding:10px 16px;gap:10px;border-bottom:1px solid var(--line)}
+#commands input{flex:1;border:0;background:none;outline:none;font-size:16px}
+#commands .line:focus-within{border-color:var(--accent)}
+#commandList{overflow:auto;max-height:48vh;padding:6px}
+#commandList [role=option]{display:flex;align-items:center;gap:10px;padding:10px 14px;cursor:pointer;border-radius:9px}
+#commandList strong{font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#commandList small{margin-left:auto;color:var(--muted);max-width:55%;overflow-wrap:anywhere}
+#commandList [aria-selected=true]{background:var(--tint);color:var(--accent)}
+#commandList p,#commands footer{padding:12px 18px;color:var(--muted)}
+#commands footer{border-top:1px solid var(--line);font-size:12px}
+:focus-visible{outline-offset:1px}
+@container(max-width:680px){
+ #workspace .filters .toolbar{flex-basis:100%}
+ #workspace .filters .search{max-width:none}
+ #workspace .filters{margin-top:15px}
+ #workspace #card{column-gap:10px}
+ #list .peer{grid-template-columns:minmax(0,1fr) 54px auto 28px 30px}
+}
+@container(max-width:510px){
+ #workspace .filters [data-open]{font-size:0;gap:0}
+ #workspace .filters button:not(#resetFilter){padding-inline:9px}
+ #list .peer .ip{min-width:0}
+}
+@media(max-width:940px){
+ .appbar{gap:10px;padding-inline:16px}
+ .appbar nav{gap:3px}
+ .appbar #profile{max-width:114px}
+ .appbar #commandOpen kbd{display:none}
+ #overview .overview-grid{grid-template-columns:minmax(0,1fr)}
+ #overview .quality>.line h3{width:auto}
+}
+@media(max-width:760px){
+ .appbar .brand span,.appbar nav i{display:none}
+ #overview .paths{overflow:visible}
+ #branches{min-width:0}
+ #branches:not(.map) .branch{grid-template-columns:minmax(110px,1fr) minmax(65px,100px) 116px}
+ #branches:not(.map) .node-rate{display:none}
+ #overview .overview-inner{padding-inline:14px}
+ .recent #recentEvents{grid-template-columns:1fr}
+}
+@media(max-width:570px){
+ .appbar .brand{display:none}
+ .appbar #profile{max-width:65px}
+ .appbar nav button{padding-inline:5px}
+ #branches:not(.map) .branch{grid-template-columns:minmax(0,1fr) auto}
+ #branches:not(.map) .probe-cell{grid-column:2;grid-row:1 / span 2}
+ #branches:not(.map) .badge{grid-column:1;grid-row:2}
+}
+@media(prefers-reduced-motion:no-preference){
+ button,.pin,.preferences input:before{transition:background var(--motion),color var(--motion),opacity var(--motion),transform var(--motion)}
+ #inspector:not([hidden]),dialog[open],#healthDetails:popover-open{animation:reveal var(--motion) ease-out}
+ #refresh:disabled i{animation:turn 1s linear infinite}
+ .copied i{animation:reveal var(--motion) ease-out}
+ @keyframes reveal{from{opacity:.25;transform:translateY(3px)}to{opacity:1;transform:none}}
+ @keyframes turn{to{transform:rotate(360deg)}}
+}

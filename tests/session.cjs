@@ -4,7 +4,7 @@ const assert=require('node:assert/strict')
 const fs=require('node:fs')
 ;(async()=>{
  const profile=fs.mkdtempSync(path.resolve('.cache/session-test-'))
- const app=await _electron.launch({executablePath:process.env.ELECTRON,
+ const app=await _electron.launch({executablePath:require('./electron-runtime')(),
    args:['--no-sandbox','--user-data-dir='+profile,path.resolve('desktop')],
    env:{...process.env,PLNET_TEST_SOCKET:profile+'/no.sock'}})
  try{
@@ -33,7 +33,7 @@ const fs=require('node:fs')
      if(BrowserWindow.getAllWindows().length!==1)throw Error('unexpected popup')
      return cookies.length
    },set)
-   await page.click('[data-page=settings]')
+   await page.click('[data-page=settings]');await page.click('[data-section=identity]')
    await page.click('#account')
    await page.waitForSelector('#identityPanel[open]')
    await app.evaluate(async({BrowserWindow})=>{

@@ -89,6 +89,6 @@ docker compose exec -T server ak shell -c 'import sys;MODE="apply";exec(sys.stdi
 
 控制台需要短期管理密钥。在另一个终端执行 `./.local/hs apikeys create -e 8h`，服务器地址填 `http://127.0.0.1:18782`。仅在本机控制台中使用该密钥。
 
-上线前备份控制端数据库、私钥、OIDC 凭据、设备服务 data 和 secrets。设备脚本在 /opt/isletlink-devices/backup-devices.* 保存停机数据快照、原应用和路由，更新失败时尝试恢复原应用及路由，保留当前数据。控制端在 /opt/perceptleap-net/backup-control.* 备份已有 Compose、配置和 Nginx 站点文件，必要时手工恢复后重新创建容器并测试 Nginx。脚本不会自动回滚数据库或身份服务。将备份加密保存到独立介质，定期清理旧快照和 stage.* 目录。
+上线前备份控制端数据库、私钥、OIDC 凭据、设备服务 data 和 secrets。设备脚本在 /opt/isletlink-devices/backup-devices.* 保存停机数据快照、原应用和路由，更新失败时尝试恢复原应用及路由，保留当前数据。控制端在 /opt/perceptleap-net/backup-control.* 备份已有 Compose、配置和 Nginx 站点文件，必要时手工恢复后重新创建容器并测试 Nginx。脚本不会自动回滚数据库或身份服务。将备份加密保存到独立介质，成功更新时保留最近两份已有完成标记的设备服务快照和三份带完成标记的控制端快照，已成功部署的设备服务暂存目录会自动清除。失败目录和没有完成标记的历史文件须人工核查。
 
 在本地用 `bash tests/deploy.sh` 检查模板渲染和模拟部署回滚。用 `node --test tests/*.test.js` 验证客户端逻辑。设备服务的集成测试见[开发说明](devices/README.md)。

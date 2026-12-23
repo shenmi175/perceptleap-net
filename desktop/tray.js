@@ -1,13 +1,17 @@
 // Keep native menu construction independent of Electron and the engine.
 const separator=()=>({type:'separator'})
 const label=value=>String(value).replace(/[\r\n\t]/g,' ').replaceAll('&','&&')
+function trayStatus(s){
+  const on=s.state==='Running'
+  return on?(s.self?.online===false?'等待网络恢复':s.stale?'等待控制端同步':s.hasWarnings?'已连接 · 查看网络健康':'已连接'):
+    s.auth?'等待确认':({Stopped:'已断开',NeedsLogin:'未登录',Starting:'正在连接',NoState:'正在启动',Foreign:'其他网络',NeedsMachineAuth:'等待批准'})[s.state]||'服务不可用'
+}
 function menuModel(s,version,installed,run){
   const on=s.state==='Running'
-  const status=on?(s.self?.online===false?'等待网络恢复':s.stale?'等待控制端同步':s.hasWarnings?'连接异常':'已连接'):
-    s.auth?'等待确认':({Stopped:'已断开',NeedsLogin:'未登录',Starting:'正在连接',NoState:'正在启动',Foreign:'其他网络',NeedsMachineAuth:'等待批准'})[s.state]||'服务不可用'
+  const status=trayStatus(s)
   const item=(label,action,value)=>({label,click:()=>run(action,value)})
   const open=(text,page)=>item(text,'open',page)
-  const items=[open('打开 IsletLink | 屿连','show'),{label:status+'   ·   v'+version,enabled:false}]
+  const items=[open('打开 IsletLink | 屿连','show'),item('快速访问','mini'),{label:status+'   ·   v'+version,enabled:false}]
   if(installed)items.push(item('重启桌面以使用 v'+installed,'restart',installed))
   items.push(separator())
   if(on||s.state==='Starting')items.push(item(on?'断开连接':'取消连接','disconnect'))
@@ -31,4 +35,4 @@ function menuModel(s,version,installed,run){
     ...(on?[{label:process.platform==='win32'&&!s.unattended?'退出桌面后可能断开组网':'退出桌面后仍保持组网',enabled:false}]:[]),item('退出桌面程序','quit'))
   return {tooltip:'IsletLink | 屿连 · '+status+' · v'+version,items}
 }
-module.exports={menuModel}
+module.exports={menuModel,trayStatus}

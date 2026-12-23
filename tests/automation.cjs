@@ -39,7 +39,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
  try{
  for(let i=0;i<100&&!fs.existsSync(root);i++)await new Promise(r=>setTimeout(r,50))
  assert(fs.existsSync(root))
- const app=await _electron.launch({executablePath:process.env.ELECTRON,args:['--no-sandbox','--autostart','--user-data-dir='+profile,profile],
+ const app=await _electron.launch({executablePath:require('./electron-runtime')(),args:['--no-sandbox','--autostart','--user-data-dir='+profile,profile],
    env:{...process.env,PLNET_TEST_SOCKET:profile+'/unused.sock'}})
  try{
    const p=await app.firstWindow()
@@ -73,7 +73,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
    await p.selectOption('#installHour','07')
    await p.click('#autoCheck')
    await p.waitForFunction(()=>!document.querySelector('#autoCheck').disabled)
-   assert.equal(await p.isChecked('#autoDownload'),false)
+   assert.equal(await p.isChecked('#autoDownload'),true)
    assert.equal(await p.isVisible('#installHour'),false)
    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].hide())
 
@@ -87,12 +87,23 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].show())
    await p.click('[data-page=overview]')
    await p.waitForSelector('#qualityLatency:text("17 ms")')
+   await p.selectOption("#qualityTarget","2")
    await p.waitForSelector('#qualityHistory:text("17 ms")')
    await p.click('[data-page=settings]')
    await p.click('[data-section=automation]')
    await p.click('#history')
    await p.waitForFunction(()=>!document.querySelector('#history').disabled)
    assert(!fs.existsSync(path.join(profile,'network-history.json')))
+   await p.waitForFunction(()=>document.querySelector('#diskMeter').hasAttribute('value'))
+   assert(await p.isVisible('#eraseHistory'))
+   await p.click('#diskBreakdown summary')
+   await p.waitForSelector('#diskItems span:text("流量与索引")')
+   await p.click('#diskBreakdown summary')
+   await p.click('#eraseHistory')
+   await p.waitForFunction(()=>document.querySelector('#eraseHistory').disabled===false)
+   await app.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:1})})
+   await p.click('#eraseHistory')
+   await p.waitForSelector('#toast:text("已清除本机监测历史")')
    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(800,580))
    for(const zoom of [1,1.25,1.5]){
      await app.evaluate(({BrowserWindow},v)=>BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(v),zoom)

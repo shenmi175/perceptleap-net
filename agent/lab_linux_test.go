@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func TestLab(t *testing.T) {
@@ -68,28 +69,47 @@ func TestRecoveryRechecksIntent(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.observe(s, 1000)
-	a.recover(ctx, s, 1000)
-	a.recover(ctx, s, 8999)
-	if a.retry != 0 {
+	check := func(t int64) { a.s = s; a.track(t); a.repair(ctx, s, t) }
+	check(1000)
+	check(8999)
+	if a.issue.Next != 0 {
 		t.Fatal("before grace")
 	}
-	a.recover(ctx, s, 9000)
-	if a.retry != 24000 || a.events[0].Label != "已请求重新绑定网络接口" {
+	check(9000)
+	if a.issue.Next != 24000 || a.events[0].Label != "已请求重新绑定网络接口" {
 		t.Fatal("first retry")
 	}
 	count := len(a.events)
-	a.recover(ctx, s, 23999)
+	check(23999)
 	if count != len(a.events) {
 		t.Fatal("too soon")
 	}
 	want = false
-	a.recover(ctx, s, 24000)
-	if len(a.events) != count || a.retry != 54000 {
+	check(24000)
+	if len(a.events) != count || a.issue.Next != 54000 {
 		t.Fatal("ignored stop or backoff")
 	}
 	s.Prefs.WantRunning = false
-	a.recover(ctx, s, 24001)
-	if a.retry != 0 || a.delay != 15000 {
+	check(24001)
+	if a.issue.Next != 0 || a.issue.Attempts != 0 {
 		t.Fatal("reset")
+	}
+}
+
+func TestLiveResolver(t *testing.T) {
+	if os.Getenv("ISLET_DNS_LIVE") != "yes" {
+		t.Skip()
+	}
+	e := engine{siteFile: "/etc/perceptleap-net/site.json", fetch: localAPI("/run/perceptleap-net/engine.sock")}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	s, err := e.read(ctx)
+	if err != nil || !s.Live {
+		t.Fatal("network unavailable")
+	}
+	code := diagnose(ctx, s)
+	t.Log(code)
+	if !matched(code) {
+		t.Fatal("DNS mismatch")
 	}
 }

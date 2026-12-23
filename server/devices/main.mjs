@@ -1,3 +1,4 @@
+import {fleet} from './fleet.mjs'
 import {backups} from './backup.mjs'
 import {pairing} from './pairing.mjs'
 import {discovery} from './discovery.mjs'
@@ -23,4 +24,4 @@ const pairs=pairing(controller,'/data/pairing.db',origin)
 const manage=inventory(controller,'/data/devices.db')
 const site=discovery(origin,issuer,'/data')
 console.info('IsletLink SHA256 '+site.fingerprint)
-api(origin,auth,manage,site,pairs,rotation,backups(secret)).listen(8080,'0.0.0.0')
+api(origin,auth,manage,site,pairs,rotation,backups(secret),fleet(controller,'/data/devices.db',secret)).listen(8080,'0.0.0.0')

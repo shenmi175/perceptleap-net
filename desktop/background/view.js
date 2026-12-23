@@ -5,10 +5,11 @@ const automation=(()=>{
  const input=k=>document.getElementById(k)
  const checked=k=>input(k).checked
  function dependencies(){
-   for(const [key,parent] of Object.entries({silentStart:'startup',targets:'smart',interval:'smart',
-     retention:'history',autoDownload:'autoCheck',scheduledInstall:'autoDownload',installHour:'scheduledInstall'})){
-     input(key).closest('label').hidden=!checked(parent)
+   for(const [key,parent] of Object.entries(settingsView.parent)){
+     const control=input(parent)
+     input(key).closest('label').hidden=!control.checked||control.closest('label').hidden
    }
+   input('updatePolicy').textContent=!checked('autoCheck')&&checked('autoDownload')?'重新开启将恢复自动下载'+(checked('scheduledInstall')?'和安装提醒':'')+'。':checked('autoCheck')&&!checked('autoDownload')&&checked('scheduledInstall')?'恢复下载后将恢复安装提醒。':''
    input('smartHint').textContent=checked('smart')?'自动检测设备连接质量':'关闭时只读取已有状态'
  }
  function message(msg){
@@ -29,16 +30,15 @@ const automation=(()=>{
    for(const key of fields){
      const control=input(key),attr=control.type==='checkbox'?'checked':'value'
      if(prefs[key]!==undefined)control[attr]=prefs[key]
-     let previous=control[attr]
+     prefs[key]=control[attr]
      control.onchange=async()=>{
        control.disabled=true
        const r=await network.call('setting',{key,enabled:control[attr]}).catch(()=>({error:'设置保存失败'}))
        control.disabled=false
-       if(r.error){control[attr]=previous;notify(r.error)}
+       if(r.error){control[attr]=prefs[key];notify(r.error)}
        else{
-         previous=control[attr]
-         if(!checked('autoCheck'))input('autoDownload').checked=false
-         if(!checked('autoDownload'))input('scheduledInstall').checked=false
+         prefs[key]=control[attr]
+         if(r.pending)notify('偏好已保存，等待后台服务同步')
          if(configured)refresh()
        }
        dependencies()
@@ -51,7 +51,7 @@ const automation=(()=>{
  }
  function context(){
    if(!configured||!data.self?.nodeId){last='';return}
-   const value={dashboard:view==='overview',owner:data.self.nodeId,site:data.siteId,pins:shortcuts.pins(),
+   const value={dashboard:view==='overview',...(view==='overview'?overview.selection():{}),owner:data.self.nodeId,site:data.siteId,pins:shortcuts.pins(),
      historyNode:view==='overview'?input('availabilityNode').value:null,detail:view==='home'?detailRef?.nodeId:null,overview:view==='overview'?input('qualityTarget').value:null,
      manual:view==='overview'&&overview.monitoring()}
    const key=JSON.stringify(value)
@@ -74,8 +74,6 @@ const automation=(()=>{
    }))
    input('resourceState').textContent=current.migrationError?'旧历史未能迁移，原文件已保留。':current.failed?'历史记录无法写入，请检查本机磁盘和权限。':
      (current.slow?'已降低后台频率':'正常频率')+' · '+({free:'非计费网络',metered:'按流量计费',unknown:'网络费用未知'}[current.cost]||'等待网络信息')
-   const dns=current.dns
-   input('dnsCheckState').textContent=dns?'最近检查 '+new Date(dns.time).toLocaleTimeString()+' · '+(dns.code==='ok'?'匹配':'请在本机详情核对 DNS'):'连接或引擎报告异常时核对本机私网域名。系统 DNS 配置异常时，查询可能离开私网。'
    const changed=meta&&lastRevision!==undefined&&lastRevision!==meta.revision
    lastRevision=meta?.revision
    return changed

@@ -52,7 +52,7 @@ const shortcuts=(()=>{
      Number(!!b.online)-Number(!!a.online)
  }
  function activity(n){
-   if(n.online)return n.path==='direct'?'直连':n.path==='relay'?'中继':''
+   if(n.online)return n.path==='direct'?'直连':n.path==='relay'?'中继':n.route||'路径未确认'
    if(n.online==null||!n.seen||!Number.isFinite(Number(n.seen)))return ''
    const m=Math.max(0,Math.floor((Date.now()-n.seen)/60000))
    if(m>=43200)return "最后在线 "+new Date(n.seen).toLocaleDateString()

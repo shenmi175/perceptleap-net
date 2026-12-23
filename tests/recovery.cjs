@@ -5,7 +5,7 @@ const assert=require('node:assert/strict')
 ;(async()=>{
  const profile=fs.mkdtempSync(path.resolve('.cache/recovery-'))
  fs.writeFileSync(path.join(profile,'preferences.json'),JSON.stringify({autoRefresh:false}))
- const app=await _electron.launch({executablePath:process.env.ELECTRON,
+ const app=await _electron.launch({executablePath:require('./electron-runtime')(),
    args:['--no-sandbox','--user-data-dir='+profile,path.resolve('desktop')],
    env:{...process.env,PLNET_TEST_SOCKET:path.join(profile,'missing.sock')}})
  try{
@@ -16,7 +16,8 @@ const assert=require('node:assert/strict')
      globalThis.commands=[]
      globalThis.snapshot={state:'NoState',peers:[]}
      ipcMain.removeHandler('net')
-     ipcMain.handle('net',(_,op)=>{
+     ipcMain.handle('net',(_,op,v)=>{
+       if(op==='backup'&&v.passive&&v.op==='status')return {denied:true}
        globalThis.commands.push(op)
        if(op==='status')return globalThis.snapshot
        if(op==='pair')return {ok:true,primary:true,number:'123456789',rotation:{state:'healthy',checkedAt:Date.now()/1000,expiresAt:Date.now()/1000+86400*65.5}}
@@ -43,12 +44,15 @@ const assert=require('node:assert/strict')
    await p.click('[data-page=settings]')
    await p.click('[data-section=identity]')
    await p.waitForSelector('#nodeRemaining:text("剩余 3 天")')
+   await p.click('[data-section=servers]')
    await p.waitForSelector('#rotationRemaining:text("剩余 65 天")')
+   await p.click('[data-section=identity]')
+   assert.equal(await p.isVisible('#backupPanel'),false)
    await p.click('#peerExpiry summary')
    await p.waitForSelector('#peerDeadlines strong:text("剩余 2 小时")')
    await p.setViewportSize({width:800,height:580})
    await p.locator('#peerExpiry summary').scrollIntoViewIfNeeded()
-   assert(await p.locator('.expiry').evaluate(e=>e.scrollWidth<=e.clientWidth))
+   assert(await p.locator('#identity .expiry').evaluate(e=>e.scrollWidth<=e.clientWidth))
    await p.screenshot({path:profile+'/countdown.png'})
    console.log('Countdown OK',profile)
    await p.click('[data-section=network]')
@@ -60,10 +64,13 @@ const assert=require('node:assert/strict')
      draw()
    })
    await p.waitForSelector('#backgroundStatus:text("Windows")')
-   assert.equal(await p.locator('#events li').count(),4)
    assert(await p.locator('#network').evaluate(e=>e.scrollWidth<=e.clientWidth))
    await p.evaluate(()=>{data.unattended=true;draw()})
    await p.waitForSelector('#backgroundStatus:text("已启用无人值守")')
+   await p.click("[data-section=support]")
+   await p.selectOption("#eventFilter","all")
+   await p.waitForSelector("#events li")
+   assert.equal(await p.locator("#events li").count(),4)
    await p.screenshot({path:profile+'/diagnostics.png'})
    await p.evaluate(()=>{windows=false;document.querySelector('#unattendedRow').hidden=true;draw()})
    await p.setViewportSize({width:1040,height:728})

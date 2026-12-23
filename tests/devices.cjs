@@ -5,7 +5,7 @@ const assert=require('node:assert/strict')
 ;(async()=>{
  const profile=fs.mkdtempSync(path.resolve('.cache/recovery-'))
  fs.writeFileSync(path.join(profile,'preferences.json'),JSON.stringify({autoRefresh:false}))
- const app=await _electron.launch({executablePath:process.env.ELECTRON,
+ const app=await _electron.launch({executablePath:require('./electron-runtime')(),
    args:['--no-sandbox','--user-data-dir='+profile,path.resolve('desktop')],
    env:{...process.env,PLNET_TEST_SOCKET:path.join(profile,'missing.sock')}})
  try{

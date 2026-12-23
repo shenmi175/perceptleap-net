@@ -36,7 +36,10 @@ function request(body,socket=endpoint){
  })
 }
 const keys=['smart','history','autoRecover','autoDNS','batterySaver','meteredSaver','autoCheck','autoDownload','targets','retention','interval']
-function policy(p){return Object.fromEntries(keys.map(key=>[key,p[key]]))}
+function policy(p){
+ const active={...p,autoDownload:!!p.autoCheck&&!!p.autoDownload}
+ return Object.fromEntries(keys.map(key=>[key,active[key]]))
+}
 async function take(selected,source=cache){
  if(!fs.existsSync(source))return
  if(!Object.values(updates.files).includes(selected.file))throw Error('file')
@@ -69,7 +72,7 @@ function client({p,file,version,notify,install,focused,call=request}){
    try{result=await call({op:'configure',policy:next,rows})}
    catch(e){if(!rows)throw e; invalid=true;result=await call({op:'configure',policy:next})}
    if(!result.ok)throw Error('configuration')
-   if(!invalid)fs.rmSync(file,{force:true})
+   if(next.history&&!invalid)fs.rmSync(file,{force:true})
    migrationError=invalid
    prefs=key
  }
@@ -114,12 +117,12 @@ function client({p,file,version,notify,install,focused,call=request}){
    })().catch(()=>{error=true;prefs='';contextKey='';meta={};events=[]}).finally(()=>{pending=null})
    return pending
  }
- return {read,configure,async wait(){
+ return {read,configure,check:(op,s)=>call({op,site:s.siteId,owner:s.self.nodeId}),async wait(){
    if(stopped||!Number.isSafeInteger(meta.sequence))return false
    const r=await call({op:'wait',after:meta.sequence})
    return r.revision!==meta.sequence
  },history:()=>events,context(c,visible){
-   context={site:c.site,owner:c.owner,pins:c.pins?.slice(0,1024),historyNode:c.historyNode,detail:c.detail,overview:c.overview,manual:!!c.manual,dashboard:!!c.dashboard}
+   context={site:c.site,owner:c.owner,pins:c.pins?.slice(0,1024),compare:c.compare,minutes:c.minutes,historyNode:c.historyNode,detail:c.detail,overview:c.overview,manual:!!c.manual,dashboard:!!c.dashboard}
    sendContext(visible)
  },view(s){
    if(error)return {unavailable:true}
@@ -132,6 +135,13 @@ function client({p,file,version,notify,install,focused,call=request}){
  cancel(){call({op:'cancel'}).catch(()=>{})},
  close(){sendContext(false);stopped=true},
  take:r=>r.sha256===ready?take(r):undefined,
- change(){last='';ready='';prefs='';return configure().catch(()=>{error=true})}}
+ async clearHistory(s){
+   if(pending)await pending
+   const result=await call({op:'clearHistory',site:s.siteId,owner:s.self.nodeId})
+   if(!result.ok)throw Error('clear')
+   meta={};events=[];migrationError=false
+   fs.rmSync(file,{force:true})
+ },
+ change(){last='';ready='';prefs='';return configure().then(()=>true).catch(()=>{error=true;return false})}}
 }
 module.exports={client,request,take,policy}

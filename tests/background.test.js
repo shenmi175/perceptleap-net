@@ -91,3 +91,17 @@ test('a damaged legacy history file cannot disable monitoring or be silently dis
    assert.equal(fs.readFileSync(file,'utf8'),raw)
  }
 })
+test('disabled parent keeps child preferences but blocks automatic downloads',()=>{
+ const p={...defaults,autoDownload:true,scheduledInstall:true}
+ assert.equal(policy(p).autoDownload,false)
+ assert.equal(p.autoDownload,true)
+ p.autoCheck=true
+ assert.equal(policy(p).autoDownload,true)
+})
+test('pausing history does not delete unmigrated data',async t=>{
+ const file=path.join(temp(t),'network-history.json')
+ fs.writeFileSync(file,'[]')
+ const agent=client({p:defaults,file,call:async()=>({ok:true})})
+ await agent.configure()
+ assert.equal(fs.readFileSync(file,'utf8'),'[]')
+})

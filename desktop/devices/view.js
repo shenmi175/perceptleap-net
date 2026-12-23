@@ -41,7 +41,7 @@ const manager=(()=>{
    for(const r of records.values()){
      if(!known.has(r.id))nodes.push({nodeId:r.id,remote:true,addresses:r.addresses,ip:r.addresses.find(a=>!a.includes(':'))||r.addresses[0]})
    }
-   return nodes.map(merge)
+   return fleet.merge(nodes.map(merge))
  }
  function current(id){
    if(!id)return
@@ -66,6 +66,7 @@ const manager=(()=>{
      return
    }
    if(!r.devices||!r.writable)drafts.clear()
+   if(r.devices||r.login)fleet.sync(force)
    loaded=r.devices?checked:0
    records=new Map((r.devices||[]).map(n=>[n.id,n]))
    if(r.devices)for(const id of drafts.keys())if(!records.has(id))drafts.delete(id)

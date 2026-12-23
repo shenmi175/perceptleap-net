@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -33,36 +34,47 @@ type point struct {
 	Up   *float64 `json:"up"`
 }
 type agent struct {
-	rates                 map[string]obj
-	revision              uint64
-	changes               chan struct{}
-	spans                 map[string]span
-	started, lastRecovery int64
-	recoveries            int
+	routes                         map[string]routeEvidence
+	resolverAt                     int64
+	resolverOK                     bool
+	board                          dashboard
+	pendingScope                   string
+	pendingUntil                   int64
+	pendingCheck                   bool
+	issue                          incident
+	announced, checkDNS, resolving bool
+	requested                      string
+	manualAfter, restartAfter      int64
+	rates                          map[string]obj
+	revision                       uint64
+	changes                        chan struct{}
+	spans                          map[string]span
+	started, lastRecovery          int64
+	recoveries                     int
 
 	sync.Mutex
-	workers                                                 sync.WaitGroup
-	systemLocked                                            bool
-	engine                                                  engine
-	dir                                                     string
-	db                                                      store
-	opts                                                    options
-	pins                                                    []string
-	focus                                                   focus
-	s                                                       snapshot
-	at, lastPrune, missing, retry, delay, lastCost, lastDNS int64
-	slow, locked, battery, failed                           bool
-	cost, links                                             string
-	dns                                                     any
-	events                                                  []event
-	traffic                                                 []point
-	samples                                                 map[string][]sample
-	last                                                    map[string]int64
-	busy                                                    bool
-	cancel                                                  context.CancelFunc
-	generation                                              int
-	updates                                                 updater
-	wake                                                    chan struct{}
+	workers                          sync.WaitGroup
+	systemLocked                     bool
+	engine                           engine
+	dir                              string
+	db                               store
+	opts                             options
+	pins                             []string
+	focus                            focus
+	s                                snapshot
+	at, lastPrune, lastCost, lastDNS int64
+	slow, locked, battery, failed    bool
+	cost, links                      string
+	dns                              any
+	events                           []event
+	traffic                          []point
+	samples                          map[string][]sample
+	last                             map[string]int64
+	busy                             bool
+	cancel                           context.CancelFunc
+	generation                       int
+	updates                          updater
+	wake                             chan struct{}
 }
 
 func newAgent(e engine, db store, dir string) *agent {
@@ -72,26 +84,28 @@ func newAgent(e engine, db store, dir string) *agent {
 	if db.get("policy", &p) && p.valid() {
 		a.opts = p
 	}
+	a.db.get("dns-restart-after", &a.restartAfter)
 	a.reset()
-	if !a.opts.History {
-		a.check(db.clear())
-	}
 	return a
 }
 func (a *agent) reset() {
+	a.routes = nil
 	a.generation++
 	if a.cancel != nil {
 		a.cancel()
 	}
 	a.traffic = nil
+	a.board = dashboard{}
+	a.resolverAt = 0
 	a.events = nil
 	a.samples = map[string][]sample{}
 	a.last = map[string]int64{}
 	a.pins = nil
 	a.focus = focus{}
-	a.missing = 0
-	a.retry = 0
-	a.delay = 15000
+	a.issue = incident{}
+	a.announced = false
+	a.requested = ""
+	a.checkDNS = false
 	a.lastDNS = 0
 	a.dns = nil
 }
@@ -131,6 +145,7 @@ func (a *agent) observe(s snapshot, now int64) {
 	}
 	a.s = s
 	a.occupancy(s, now)
+	a.observePaths(s, now)
 	a.changed()
 	a.at = now
 	if s.Scope == "" {
@@ -154,7 +169,11 @@ func (a *agent) observe(s snapshot, now int64) {
 			a.samples = map[string][]sample{}
 			a.last = map[string]int64{}
 			a.traffic = nil
+			a.board = dashboard{}
 			a.dns = nil
+			a.lastDNS = 0
+			a.checkDNS = false
+			a.requested = ""
 		}
 	}
 	me := s.Status.Self
@@ -185,8 +204,7 @@ func (a *agent) observe(s snapshot, now int64) {
 		}
 		if n.Online != before.Online {
 			a.record(now, "节点 "+short(id)+map[bool]string{true: " 上线", false: " 离线"}[n.Online])
-		} else if n.Online && n.path() != before.path() {
-			a.record(now, "节点 "+short(id)+" · "+map[string]string{"direct": "直连", "relay": "中继", "unknown": "路径待确认"}[n.path()])
+
 		}
 		if n.RxBytes >= before.RxBytes && n.TxBytes >= before.TxBytes && elapsed > 0 && elapsed < 60000 {
 			if elapsed <= 12000 {
@@ -217,6 +235,7 @@ func (a *agent) observe(s snapshot, now int64) {
 		v.Down = &d
 		v.Up = &u
 	}
+	a.capture(now, elapsed, v)
 	a.traffic = append(a.traffic, v)
 	for len(a.traffic) > 100 || a.traffic[0].Time < now-300000 {
 		a.traffic = a.traffic[1:]
@@ -230,6 +249,18 @@ func (a *agent) next(now int64) *node {
 	visible := f.Visible && now < f.Until
 	if a.manual(now) {
 		if n := a.s.Nodes[f.Overview]; n != nil && n.Online && n.ip() != "" && now-a.last[n.ID] >= 10000 {
+			return n
+		}
+	}
+	// One bounded confirmation after a failed round, including an explicit
+	// one-shot check. Pause while locked, disconnected or no longer eligible.
+	for id, rows := range a.samples {
+		if failures(rows, now) != 1 {
+			continue
+		}
+		last := rows[len(rows)-1]
+		n := a.s.Nodes[id]
+		if n != nil && n.Online && n.ip() == last.IP && now-last.Time >= 15000 && now-last.Time < 60000 && a.last[id] <= last.Time {
 			return n
 		}
 	}
@@ -257,14 +288,10 @@ func (a *agent) next(now int64) *node {
 		} else {
 			if visible && f.Detail == id {
 				delay = 10
-			} else if visible && f.Overview == id {
+			} else if visible && (f.Overview == id || slices.Contains(a.board.Compare, id)) {
 				delay = 15
 			}
-			rows := a.samples[id]
-			l := len(rows)
-			if l > 0 && rows[l-1].Received == 0 && (l == 1 || rows[l-2].Received != 0) {
-				delay = min(15, delay)
-			}
+
 		}
 		if now-a.last[id] >= int64(delay)*1000 && (best == nil || a.last[id] < a.last[best.ID] || a.last[id] == a.last[best.ID] && id < best.ID) {
 			best = n
@@ -296,63 +323,12 @@ func (a *agent) probe(ctx context.Context, id string, automatic bool) (sample, e
 	if e != nil || gen != a.generation || a.systemLocked || a.locked || !a.s.Live || current == nil || !current.Online || current.ip() != r.IP {
 		return sample{}, errors.New("changed")
 	}
-	rows := append(a.samples[id], r)
-	if len(rows) > 30 {
-		rows = rows[len(rows)-30:]
-	}
-	a.samples[id] = rows
-	a.changed()
-	if r.Received == 0 {
-		a.record(r.Time, "节点 "+short(id)+" · 私网无响应")
-	}
+	a.saveProbe(id, r)
 	if a.opts.History {
 		a.check(a.db.add(s.key(n), r, n.path()))
 		a.check(a.db.aggregate(hash(s.Scope), r.Time, 0, 0, r))
 	}
 	return r, nil
-}
-func (a *agent) eligible(s snapshot, t int64) bool {
-	me := s.Status.Self
-	return a.opts.AutoRecover && me != nil && s.Owner != "" && s.Status.BackendState == "Running" && s.Prefs.WantRunning && !me.Online && (me.KeyExpiry == nil || me.KeyExpiry.IsZero() || me.KeyExpiry.UnixMilli() > t)
-}
-func (a *agent) recover(ctx context.Context, s snapshot, t int64) {
-	a.Lock()
-	if !a.eligible(s, t) {
-		a.missing = 0
-		a.delay = 15000
-		a.retry = 0
-		a.Unlock()
-		return
-	}
-	if a.missing == 0 {
-		a.missing = t
-	}
-	if t-a.missing < 8000 || t < a.retry {
-		a.Unlock()
-		return
-	}
-	a.retry = t + a.delay
-	a.delay = min(a.delay*2, 300000)
-	a.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
-	fresh, e := a.engine.read(ctx)
-	a.Lock()
-	ok := e == nil && fresh.Scope == s.Scope && a.eligible(fresh, t)
-	a.Unlock()
-	if !ok {
-		return
-	}
-	err := a.engine.command(ctx, "debug", "rebind").Run()
-	a.Lock()
-	defer a.Unlock()
-	if err != nil {
-		a.record(t, "重新绑定失败，稍后重试")
-	} else {
-		a.lastRecovery = t
-		a.recoveries++
-		a.record(t, "已请求重新绑定网络接口")
-	}
 }
 func (a *agent) tick(ctx context.Context) {
 	s, err := a.engine.read(ctx)
@@ -379,9 +355,30 @@ func (a *agent) tick(ctx context.Context) {
 		a.battery = b
 	}
 	a.slow = a.opts.BatterySaver && a.battery || a.opts.MeteredSaver && a.cost != "free"
+	resumed := a.at != 0 && (now-a.at > 20000 || now < a.at)
+	if changed || resumed {
+		a.routes = nil
+	}
 	a.observe(s, now)
-	if changed {
-		a.record(now, "网络接口变化")
+	if !s.Live || !s.Prefs.CorpDNS {
+		a.resolverAt = 0
+	} else if changed || resumed || a.resolverAt == 0 || now-a.resolverAt >= 30000 {
+		a.resolverOK = resolverReady()
+		a.resolverAt = now
+	}
+	if changed || resumed {
+		if resumed {
+			a.record(now, "采集恢复，重新检查网络")
+		} else {
+			a.record(now, "网络接口变化")
+		}
+		a.samples = map[string][]sample{}
+		a.last = map[string]int64{}
+		a.generation++
+		if a.cancel != nil {
+			a.cancel()
+		}
+		a.dns = nil
 		a.lastDNS = 0
 	}
 	if now-a.lastPrune >= 60000 || now < a.lastPrune {
@@ -392,25 +389,8 @@ func (a *agent) tick(ctx context.Context) {
 		a.locked = false
 	}
 	target := a.next(now)
-	if a.opts.AutoDNS && s.Live && !a.systemLocked && !a.locked && (a.lastDNS == 0 || len(s.Status.Health) > 0 && now-a.lastDNS >= 300000) {
-		a.lastDNS = now
-		g := a.generation
-		a.workers.Add(1)
-		go func() {
-			defer a.workers.Done()
-			c, cancel := context.WithTimeout(ctx, 4*time.Second)
-			defer cancel()
-			code := diagnose(c, s)
-			a.Lock()
-			defer a.Unlock()
-			if a.generation == g && a.opts.AutoDNS {
-				a.dns = map[string]any{"code": code, "time": now}
-			}
-		}()
-	}
-	if !a.opts.AutoDNS {
-		a.dns = nil
-	}
+	a.scheduleDNS(ctx, s, now)
+	a.track(now)
 	if a.engine.siteFile != "" {
 		a.updateTick(ctx, now)
 	}
@@ -420,7 +400,7 @@ func (a *agent) tick(ctx context.Context) {
 		go func() { defer a.workers.Done(); a.probe(ctx, target.ID, true) }()
 	}
 	if err == nil {
-		a.recover(ctx, s, now)
+		a.repair(ctx, s, now)
 	}
 }
 func (a *agent) loop(ctx context.Context) {

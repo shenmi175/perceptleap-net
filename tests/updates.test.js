@@ -94,3 +94,12 @@ test('interrupted download retries with a fresh file, never retries corrupt byte
  assert.deepEqual(fs.readFileSync(output),content)
  assert.equal(fs.readdirSync(dir).length,1)
 })
+
+test('Android uses a signed, version-specific APK entry',()=>{
+ const file='IsletLink-Android-0.26.0-arm64.apk'
+ const raw=Buffer.from(JSON.stringify({name:'perceptleap-net',version:'0.26.0',assets:{[file]:{size:123,sha256:'a'.repeat(64)}}}))
+ const body=JSON.stringify({payload:raw.toString('base64'),signature:sign(null,raw,privateKey).toString('base64')})
+ assert.equal(verify(body,'0.25.0','android',publicKey).file,file)
+ assert.throws(()=>verify(body,'0.25.0','linux',publicKey))
+ assert.throws(()=>verify(JSON.stringify(signed),'0.25.0','android',publicKey))
+})

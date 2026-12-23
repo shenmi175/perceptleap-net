@@ -5,6 +5,26 @@ cd "$(dirname "$0")"
 if [[ -e .configured ]]; then echo "Build only from the repository root" >&2; exit 1; fi
 version=$(node -p "require('./desktop/package.json').version")
 mkdir -p dist .cache
+# The installers and Agent binaries share output paths. Hold the lock through
+# cleanup so a second build cannot reclaim a live staging directory.
+staging="$PWD/.cache/desktop-staging"
+mkdir -p "$staging"
+[[ ! -L "$staging" ]] || exit 1
+exec 9<"$staging"
+flock 9
+work=
+cleanup_build() {
+    if [[ -n "$work" ]]; then
+        rm -rf -- "$work"
+        work=
+    fi
+}
+trap cleanup_build EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+# Recover only our own temporary directories after power loss or SIGKILL.
+find "$staging" -mindepth 1 -maxdepth 1 -type d -name 'build.??????' -exec rm -rf -- {} +
 sha256sum -c packaging/hashes
 case "${PLATFORM:-}" in win32) agent/build.sh windows;;linux) agent/build.sh linux;;*) agent/build.sh linux windows;;esac
 while read -r hash file; do
@@ -14,15 +34,21 @@ while read -r hash file; do
         curl -fLSs --retry 3 "https://github.com/electron/electron/releases/download/v45.8.1/$file" -o ".cache/$file"
     fi
     echo "$hash  .cache/$file" | sha256sum -c -
-    work=$(mktemp -d "$PWD/.cache/build.XXXXXX")
+    work=$(mktemp -d "$staging/build.XXXXXX")
     dest=$work/opt/perceptleap-net
     mkdir -p "$dest/resources/app"
     unzip -qo ".cache/$file" -d "$dest"
+    mkdir -p "$dest/resources/app/shell"
+    mkdir -p "$dest/resources/app/settings"
+    cp -r desktop/fleet "$dest/resources/app/"
+    cp -r desktop/vendor desktop/qr.js "$dest/resources/app/"
+    cp desktop/settings/{view.js,style.css} "$dest/resources/app/settings/"
+    cp desktop/shell/{window.js,mini-preload.js,mini.html,mini.js,mini.css,commands.js,layout.css} "$dest/resources/app/shell/"
     mkdir -p "$dest/resources/app/devices"
     mkdir -p "$dest/resources/app/overview"
     mkdir -p "$dest/resources/app/background"
     cp desktop/background/{policy,scheduler,agent,runtime,pair-watch,view}.js "$dest/resources/app/background/"
-    cp desktop/overview/{traffic.js,quality.js,probe.js,insights.js,insights.css,view.js,style.css} "$dest/resources/app/overview/"
+    cp desktop/overview/{events.js,board.js,board.css,traffic.js,quality.js,probe.js,health.js,insights.js,insights.css,view.js,style.css} "$dest/resources/app/overview/"
     cp desktop/devices/{shortcuts.js,client.js,view.js,controls.js,service.js,reach.js,style.css} "$dest/resources/app/devices/"
     cp desktop/{backup.js,backup-view.js,lifetime.js,auth.js,sessions.js,discovery.js,pair-keys.js,pairing.js,pair-view.js,setup.js,engine.js,index.html,main.js,network.js,package.json,preload.js,render.js,site.js,style.css,tray.js,workspace.css,desktop-tools.js,update-route.js,updates.js,icon.png,update-public.pem} "$dest/resources/app/"
     if [[ "$file" == *win32* ]]; then
@@ -52,7 +78,8 @@ while read -r hash file; do
         install -m644 agent/NOTICES.txt "$dest/engine/agent-NOTICES.txt"
         install -m755 .cache/agent/isletlink-agent "$dest/engine/"
         install -Dm644 packaging/linux/isletlink-agent@.service "$work/lib/systemd/system/isletlink-agent@.service"
-        install -m755 packaging/linux/{agent-control,authorize,launch,configure,import-site} "$dest/"
+        install -m644 packaging/linux/isletlink-dns@.{path,service} "$work/lib/systemd/system/"
+        install -m755 packaging/linux/{agent-control,wait-dns,authorize,launch,configure,import-site} "$dest/"
         install -m755 packaging/linux/{preinst,postinst,prerm,postrm} "$work/DEBIAN/"
         install -Dm644 packaging/linux/perceptleap-net.service "$work/lib/systemd/system/perceptleap-net.service"
         install -Dm644 desktop/icon.png "$work/usr/share/icons/hicolor/256x256/apps/perceptleap-net.png"
@@ -77,5 +104,6 @@ ENTRY
         chmod 755 "$work"
         dpkg-deb --root-owner-group -Zgzip -z2 --build "$work" dist/perceptleap-net_amd64.deb
     fi
+    cleanup_build
 done < desktop/checksums
 (cd dist && shopt -s nullglob && files=(*.deb *.exe) && (( ${#files[@]} )) && sha256sum "${files[@]}" > SHA256SUMS)

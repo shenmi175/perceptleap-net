@@ -22,7 +22,7 @@ export function discovery(origin,issuer,directory){
     fingerprint,
     describe(nonce){
       ensure(typeof nonce==='string'&&/^[a-f0-9]{64}$/.test(nonce))
-      const payload=JSON.stringify({version:1,network,identity,enrolled,nonce})
+      const payload=JSON.stringify({version:1,network,identity,enrolled,nonce,capabilities:{pair:2,android:true,receiptSeconds:300}})
       return {payload,key:der.toString('base64'),signature:sign(null,Buffer.from(payload),key).toString('base64')}
     },
     enroll(pin,id,devices){

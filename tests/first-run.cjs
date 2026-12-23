@@ -7,7 +7,7 @@ if(!process.versions.electron){
  fs.cpSync(path.resolve('desktop'),profile,{recursive:true})
  fs.writeFileSync(path.join(profile,'package.json'),JSON.stringify({name:'test-first-run',main:'start.cjs'}))
  fs.writeFileSync(path.join(profile,'start.cjs'),'require('+JSON.stringify(__filename)+')')
- const result=spawnSync(process.env.ELECTRON,['--no-sandbox','--user-data-dir='+profile,profile],{stdio:'inherit',timeout:30000})
+ const result=spawnSync(require('./electron-runtime')(),['--no-sandbox','--user-data-dir='+profile,profile],{stdio:'inherit',timeout:30000})
  process.exit(result.status??1)
 }
 const {app,dialog}=require('electron')

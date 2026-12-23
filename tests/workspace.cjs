@@ -5,7 +5,7 @@ const assert=require('node:assert/strict')
 ;(async()=>{
  const profile=fs.mkdtempSync(path.resolve('.cache/desktop-ux-'))
  fs.writeFileSync(path.join(profile,'preferences.json'),JSON.stringify({autoRefresh:false,theme:'dark'}))
- const app=await _electron.launch({executablePath:process.env.ELECTRON,
+ const app=await _electron.launch({executablePath:require('./electron-runtime')(),
    args:['--no-sandbox','--user-data-dir='+profile,path.resolve('desktop')],
    env:{...process.env,PLNET_TEST_SOCKET:path.join(profile,'missing.sock')}})
  try{
@@ -35,7 +35,7 @@ const assert=require('node:assert/strict')
    for(const id of [2,4,3]){
      const row='.peer[data-id="'+id+'"]'
      assert.deepEqual(await p.locator(row+' button').evaluateAll(buttons=>buttons.map(b=>b.classList[0])),
-       ['pin','rowname','ip','more'])
+       ['rowname','ip','pin','more'])
      await p.click(row+' .more')
      assert.deepEqual(await p.locator('#quick button').allTextContents(),['复制 IP 地址','复制私网域名','查看设备详情'])
      await p.keyboard.press('Escape')

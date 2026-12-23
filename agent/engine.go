@@ -139,7 +139,7 @@ func (e engine) command(ctx context.Context, args ...string) *exec.Cmd {
 	if e.socket != "" {
 		args = append([]string{"--socket=" + e.socket}, args...)
 	}
-	c := exec.CommandContext(ctx, e.cli, args...)
+	c := backgroundCommand(ctx, e.cli, args...)
 	c.Env = append(os.Environ(), "TS_NO_LOGS_NO_SUPPORT=true")
 	return c
 }
@@ -188,18 +188,60 @@ func diagnose(ctx context.Context, s snapshot) string {
 	if err != nil || len(ips) == 0 {
 		return "missing"
 	}
-	expected := map[string]bool{}
-	for _, ip := range s.Status.Self.TailscaleIPs {
-		expected[ip] = true
+	// An assigned address is not necessarily published in MagicDNS.
+	// Compare partial results against the tunnel's own resolver, never a public fallback.
+	private := &net.Resolver{PreferGo: true, Dial: func(c context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(c, network, "100.100.100.100:53")
+	}}
+	return dnsMatch(s.Status.Self.TailscaleIPs, ips, func() ([]string, error) { return private.LookupHost(ctx, name+".") })
+}
+
+func dnsMatch(assigned, system []string, published func() ([]string, error)) string {
+	parse := func(values []string) map[netip.Addr]bool {
+		set := map[netip.Addr]bool{}
+		for _, v := range values {
+			if a, e := netip.ParseAddr(v); e == nil {
+				set[a.Unmap()] = true
+			}
+		}
+		return set
 	}
-	for _, ip := range ips {
-		if !expected[ip] {
+	valid, actual := parse(assigned), parse(system)
+	if len(actual) == 0 {
+		return "missing"
+	}
+	for ip := range actual {
+		if !valid[ip] {
 			return "conflict"
 		}
-		delete(expected, ip)
 	}
-	if len(expected) > 0 {
+	if len(valid) == len(actual) {
+		return "ok"
+	}
+	answers, err := published()
+	if err != nil {
 		return "partial"
 	}
-	return "ok"
+	records := parse(answers)
+	if len(records) == 0 {
+		return "partial"
+	}
+	for ip := range records {
+		if !valid[ip] {
+			return "conflict"
+		}
+		if !actual[ip] {
+			return "partial"
+		}
+	}
+	if len(records) != len(actual) || len(records) != 1 {
+		return "partial"
+	}
+	for ip := range records {
+		if ip.Is4() {
+			return "ipv4"
+		}
+	}
+	return "ipv6"
 }
+func matched(code any) bool { return code == "ok" || code == "ipv4" || code == "ipv6" }

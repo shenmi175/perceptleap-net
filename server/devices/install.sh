@@ -78,6 +78,10 @@ echo "Site public key fingerprint (SHA256)"
 openssl pkey -in data/site-key.pem -pubout -outform DER | sha256sum
 # Only retire marked rollbacks from completed deployments.
 touch "$backup/.completed"
+# The previous application and database are in the separate rollback directory.
+if [[ $stage =~ ^\./stage\.[a-zA-Z0-9]{8}$ && ! -L $stage && ! -e $stage/failed-app ]]; then
+    rm -rf -- "$stage"
+fi
 mapfile -t completed < <(find ./backup-devices.???????? -maxdepth 1 -name .completed -type f -printf '%T@ %h\n' | sort -rn | cut -d' ' -f2)
 for old in "${completed[@]:2}"; do
     [[ $old =~ ^\./backup-devices\.[a-zA-Z0-9]{8}$ && -f $old/.completed ]] && rm -rf -- "$old"

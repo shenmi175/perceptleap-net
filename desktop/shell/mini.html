@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self';connect-src 'none';object-src 'none'">
+<title>屿连 · 快速访问</title>
+<link rel="stylesheet" href="../style.css"><link rel="stylesheet" href="mini.css">
+<body>
+<header><img src="../icon.png" alt="" width="26"><strong>屿连</strong><span id="connection"></span><button id="switch" disabled>连接</button></header>
+<div id="self"></div>
+<label><input type="search" id="query" placeholder="查找设备或 IP" aria-label="查找设备或 IP"></label>
+<div id="rows" aria-label="点击设备复制地址"></div>
+<footer><button id="home" class="link">我的网络</button><button id="overview" class="link">网络概览</button><span id="message" role="status">点击复制 IP</span></footer>
+<script src="mini.js"></script>
+</body></html>

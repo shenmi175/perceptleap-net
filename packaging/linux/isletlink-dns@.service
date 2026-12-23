@@ -1,0 +1,15 @@
+[Unit]
+Description=Verify IsletLink DNS failure before restarting the engine
+StartLimitIntervalSec=1800
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+ExecStart=/opt/perceptleap-net/engine/isletlink-agent dns-repair %i
+ProtectSystem=strict
+ReadWritePaths=/var/lib/perceptleap-net
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX

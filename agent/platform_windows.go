@@ -7,15 +7,23 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 	"golang.org/x/sys/windows/svc"
+
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
 const pipe = `\\.\pipe\IsletLink.Agent.v1`
+
+func backgroundCommand(ctx context.Context, name string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	return cmd
+}
 
 type service struct{}
 
@@ -92,7 +100,7 @@ func resources(ctx context.Context) (string, bool) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	exe := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-	b, _ := exec.CommandContext(ctx, exe, "-NoProfile", "-NonInteractive", "-Command", `Add-Type -AssemblyName System.Windows.Forms;[Windows.Forms.SystemInformation]::PowerStatus.PowerLineStatus.ToString();[Windows.Networking.Connectivity.NetworkInformation,Windows.Networking.Connectivity,ContentType=WindowsRuntime]::GetInternetConnectionProfile().GetConnectionCost().NetworkCostType.ToString()`).Output()
+	b, _ := backgroundCommand(ctx, exe, "-NoProfile", "-NonInteractive", "-Command", `Add-Type -AssemblyName System.Windows.Forms;[Windows.Forms.SystemInformation]::PowerStatus.PowerLineStatus.ToString();[Windows.Networking.Connectivity.NetworkInformation,Windows.Networking.Connectivity,ContentType=WindowsRuntime]::GetInternetConnectionProfile().GetConnectionCost().NetworkCostType.ToString()`).Output()
 	text := string(b)
 	cost := "unknown"
 	if strings.Contains(text, "Unrestricted") {
@@ -107,3 +115,41 @@ func connect(endpoint string) (net.Conn, error) {
 	return winio.DialPipe(endpoint, &d)
 }
 func watchLock(context.Context) {} // SCM supplies session change notifications.
+
+func resolverReady() bool {
+	manager, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
+	if err != nil {
+		return false
+	}
+	defer windows.CloseServiceHandle(manager)
+	name, _ := windows.UTF16PtrFromString("Dnscache")
+	handle, err := windows.OpenService(manager, name, windows.SERVICE_QUERY_STATUS)
+	if err != nil {
+		return false
+	}
+	defer windows.CloseServiceHandle(handle)
+	var state windows.SERVICE_STATUS
+	return windows.QueryServiceStatus(handle, &state) == nil && state.CurrentState == windows.SERVICE_RUNNING
+}
+
+// Restart only the bundled service. Never change adapter DNS or reset the host network.
+func restartDNS(ctx context.Context) error {
+	exe := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\Tailscale`, registry.QUERY_VALUE)
+	if err != nil {
+		return err
+	}
+	defer key.Close()
+	image, _, err := key.GetStringValue("ImagePath")
+	if err != nil || !strings.EqualFold(image, `"`+filepath.Join(filepath.Dir(self), "tailscaled.exe")+`"`) {
+		return os.ErrPermission
+	}
+	return backgroundCommand(ctx, exe, "-NoProfile", "-NonInteractive", "-Command", `$ErrorActionPreference='Stop'
+ if ((Get-Service Dnscache).Status -ne 'Running') { exit 1 }
+ if ((Get-Service Tailscale).Status -ne 'Running') { exit 1 }
+ Restart-Service -Name Tailscale`).Run()
+}

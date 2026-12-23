@@ -3,6 +3,7 @@ const https=require('node:https')
 const {server,fingerprint}=require('../site')
 const base=server+'/_islet/devices/'
 const messages={
+  fleetAdmin:'仅服务器管理员可管理服务。',
   unsupported:'服务器未支持自动备份。',backupAdmin:'仅服务器备份管理员可查看。',backupFailed:'备份服务暂不可用或校验失败，请刷新。',
   primary:'仅已验证的主设备可以执行此操作。',owner:'请用本机所属账号重新登录，并确认本机在线。',match:'核对数字不匹配，请查看新设备上的六位数字。',ended:'配对已结束，请重新生成。',
   proof:'设备签名无效，请校准系统时间或重新设置主设备。',reauth:'需要重新登录并验证身份。',replay:'请求已处理，请刷新。',
@@ -28,7 +29,7 @@ async function request(partition,command){
         let result
         try{result=JSON.parse(body)}catch{}
         if(res.statusCode===200&&(result?.ok||Array.isArray(result?.devices)))return resolve(result)
-        resolve({temporary:res.statusCode>=500||res.statusCode===429,error:messages[result?.error]||'设备管理服务暂不可用，请稍后刷新。'})
+        resolve({denied:result?.error==="backupAdmin"||result?.error==="forbidden",temporary:res.statusCode>=500||res.statusCode===429,error:(command.action==='fleet'&&({unsupported:'请先升级设备服务。',policy:'现有网络策略无法安全合并，请在控制端核对。',invalid:'请检查服务器名称、服务端口和授权设备。',duplicate:'名称已被使用，请检查现有服务器或待接入记录。'})[result?.error])||messages[result?.error]||'设备管理服务暂不可用，请稍后刷新。'})
       })
     })
     req.on('error',reject)

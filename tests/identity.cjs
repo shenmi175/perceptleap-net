@@ -6,7 +6,7 @@ const fs=require('node:fs')
  assert.ok(process.argv[2]&&process.env.PLNET_TEST_SITE,'Specify a test socket and PLNET_TEST_SITE')
  const {issuer}=require('../desktop/site').parse(process.env.PLNET_TEST_SITE)
  const profile=fs.mkdtempSync(path.resolve('.cache/auth-check-'))
- const app=await _electron.launch({executablePath:process.env.ELECTRON,args:['--no-sandbox','--user-data-dir='+profile,path.resolve('desktop')],
+ const app=await _electron.launch({executablePath:require('./electron-runtime')(),args:['--no-sandbox','--user-data-dir='+profile,path.resolve('desktop')],
    env:{...process.env,PLNET_TEST_SOCKET:process.argv[2]}})
  try{
   const p=await app.firstWindow()

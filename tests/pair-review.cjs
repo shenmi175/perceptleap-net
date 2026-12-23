@@ -19,7 +19,7 @@ const assert=require('node:assert/strict')
    require('electron').dialog.showMessageBox=async()=>({response:0})
    require(src+'/main')
  `)
- const app=await _electron.launch({executablePath:process.env.ELECTRON,args:['--no-sandbox','--user-data-dir='+profile,profile]})
+ const app=await _electron.launch({executablePath:require('./electron-runtime')(),args:['--no-sandbox','--user-data-dir='+profile,profile]})
  try{
    const p=await app.firstWindow()
    p.setDefaultTimeout(10000)

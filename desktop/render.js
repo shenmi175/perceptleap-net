@@ -70,7 +70,7 @@ function showRotation(r){
  drawExpiry()
 }
 function drawExpiry(){
- if(view!=='settings'||$('#identity').hidden)return
+ if(view!=='settings'||($('#identity').hidden&&$('#servers').hidden))return
  const now=Date.now()
  const format=at=>new Date(at).toLocaleString('zh-CN',{hour12:false})
  function display(value,label,badge){
@@ -82,6 +82,7 @@ function drawExpiry(){
  display(manager.merge(data.self||{}).expiry,$('#nodeExpiry'),$('#nodeRemaining'))
  const row=$('#rotationRow')
  row.hidden=rotationOwner!==data.self?.nodeId||!rotationInfo||data.state!=='Running'
+ $('#siteAdmin').hidden=row.hidden
  if(!row.hidden){
    display(rotationInfo.expiresAt*1000,$('#rotationState'),$('#rotationRemaining'))
    const health=$('#rotationHealth')
@@ -107,69 +108,96 @@ let backupSync
 function syncSettings(){
  if(view!=='settings'||document.hidden)return
  if(!$('#identity').hidden){pairView.status();showSessions()}
- if(!$('#servers').hidden)backupSync?.()
+ if(!$('#servers').hidden){pairView.status();backupSync?.()}
 }
 network.onSync(syncSettings)
 function diagnostics(){
  const box=$('#events')
- const entries=data.events||[]
+ const entries=settingsView.events(groupedEvents(data.events||[]))
  box.replaceChildren(...entries.map(({event,at,elapsed})=>{
    const row=el('li')
    row.append(el('time',new Date(at).toLocaleTimeString('zh-CN',{hour12:false})),el('span',event))
    if(elapsed!=null)row.append(el('small','+'+(elapsed/1000).toFixed(1)+' 秒'))
    return row
  }))
- if(!entries.length)box.append(el('li','暂无记录'))
- const tray=$('#keepTray').checked?'关闭窗口会保留托盘。':'关闭窗口会退出桌面，后台服务继续运行。'
- $('#trayBehavior').textContent=tray+' 主动断开后，切网或唤醒不会自动连接。'
+ if(!entries.length)box.append(el('li',$('#eventFilter').value==='problem'?'近期没有异常记录':'暂无匹配记录'))
+ const tray=$('#keepTray').checked?'':'关闭窗口会退出桌面，后台服务继续运行。'
+ $('#trayBehavior').textContent=tray
 }
 
-$('#diagnose').onclick=()=>page('overview')
+$('#diagnose').onclick=()=>networkHealth.open()
 $('#exportReport').onclick=async()=>{
  const r=await network.call('exportReport')
  if(!r.cancel)notify(r.ok?'已保存脱敏诊断报告':r.error||'保存失败')
+}
+// Keep action nodes and keyboard focus across peer, event and traffic updates.
+let localActionsKey='',switching=''
+function renderLocalActions(self,health){
+ const step=$('#step'),auth=!!data.auth
+ const key=JSON.stringify([data.siteId,self.nodeId,self.ip,data.state,auth,health.text,data.error])
+ if(localActionsKey===key)return
+ localActionsKey=key
+ const actions=document.createDocumentFragment()
+ const info=()=>{if(data.self)details(data.self)}
+ if(data.state==='Running'){
+   if(self.ip){
+     const ip=copy(self.ip)
+     ip.title=self.ip
+     ip.firstChild.replaceWith(el('span',self.ip))
+     actions.append(ip)
+   }else actions.append(el('span','等待分配'))
+   actions.append(button('本机详情',info,'link'))
+   if(health.text){
+     const line=el('div',null,'healthMessage')
+     line.title=health.text
+     line.append(el('p',health.text),button('查看详情',networkHealth.open,'link'))
+     actions.append(line)
+   }
+ }else if(auth||data.state==='NeedsLogin'){
+   const login=button(auth?'继续登录':'登录并注册设备',()=>perform('login'),'primary')
+   login.title='使用已有账号登录并确认本机'
+   actions.append(login,button('设备配对',pairView.retry,'link'))
+   if(auth)actions.append(button('复制登录链接',()=>perform('copyLogin'),'link'))
+ }else if(data.state==='Stopped'||data.state==='Starting'){
+   const starting=data.state==='Starting'
+   actions.append(button(starting?'停止连接':'重新连接',()=>$('#toggle').click(),'link'))
+   if(self.nodeId)actions.append(button('本机详情',info,'link'))
+ }else{
+   const reason=data.error||(data.state==='Foreign'?'请先检查已有的网络账户。':'正在同步连接状态…')
+   const message=el('p',reason)
+   message.title=reason
+   actions.append(message)
+ }
+ step.replaceChildren(actions)
 }
 function draw(){
  const on=data.state==='Running',self=data.self||{},auth=data.auth
  const state=$('#state'),toggle=$('#toggle')
  drawExpiry()
- state.textContent=auth?'等待确认设备':labels[data.state]||'引擎不可用'
+ const health=networkHealth.model(data,automation.saved())
+ const label=switching||(auth?'等待确认设备':on?health.state:labels[data.state]||'引擎不可用')
+ if(state.textContent!==label)state.textContent=label
  $('#dns').checked=!!data.dnsEnabled
  $('#unattended').checked=!!data.unattended
  for(const key of ['dns','unattended'])$('#'+key).disabled=busy||!on
  $('#backgroundStatus').textContent=windows?(data.unattended?'已启用无人值守，退出桌面或注销后仍可组网。':'当前连接依赖 Windows 用户会话。退出桌面或注销可能断开组网。'):'Ubuntu 系统服务独立运行，退出桌面或注销后仍可组网。'
  diagnostics()
- if(on&&data.hasWarnings)state.textContent='已连接 · 检查网络'
- if(on&&data.stale)state.textContent='等待控制端同步'
- if(on&&self.online===false)state.textContent='等待网络恢复'
- state.className=auth||on&&(!self.online||data.hasWarnings||data.stale)?'wait':on?'online':''
- $('#healthHint').textContent=state.textContent+(on&&data.stale?' · 等待控制端同步，检查本机互联网连接':on&&data.hasWarnings?' · 请检查 DNS 或恢复记录':on?' · 可在概览测试指定设备':' · 先在我的网络检查连接开关')
- $('#device').textContent=manager.merge(self).name||'本机'
+ const tone=auth?'wait':health.fixing?'repairing':health.title?'wait':on?'online':''
+ if(state.className!==tone)state.className=tone
+ $('#healthHint').textContent=health.text||state.textContent
+ networkHealth.show(data,automation.saved())
+ const name=manager.merge(self).name||'本机'
+ if($('#device').textContent!==name)$('#device').textContent=name
  $('#accountName').textContent=data.account?data.account+' · '+state.textContent:'尚未绑定账号'
  $('#profile span').textContent=data.account||'账号'
  $('#profile').title=data.account?'本机组网账号 · '+data.account+' · '+$('#serverName').textContent:'账号与安全'
  manager.describe()
- $('#system').textContent=(data.account||'此设备')+(self.os?'  ·  '+self.os:'')+(self.version?'  ·  v'+self.version:'')
- toggle.setAttribute('aria-checked',String(on))
+ const system=['本机',self.os].filter(Boolean).join(' · ')
+ if($('#system').textContent!==system)$('#system').textContent=system
+ if(toggle.getAttribute('aria-checked')!==String(on))toggle.setAttribute('aria-checked',String(on))
  toggle.disabled=busy||!['Running','NeedsLogin','Stopped','Starting'].includes(data.state)
  toggle.title=on||data.state==='Starting'?'断开连接':'连接网络'
- const step=$('#step')
- step.replaceChildren()
- if(on){
-   step.append(el('span','本机地址'),self.ip?copy(self.ip):el('span','等待分配'))
-
-   step.append(button('本机详情',()=>details(self),'link'))
-   if(data.hasWarnings)step.append(el('p','网络引擎报告异常，请检查网络和私网 DNS。'))
- }else if(auth||data.state==='NeedsLogin'){
-   step.append(el('p','使用已有账号登录并确认本机。'),
-     button(auth?'继续登录':'登录并注册设备',()=>perform('login'),'primary'))
-   step.append(button('设备配对',pairView.retry,'link'))
-   if(auth)step.append(button('复制登录链接',()=>perform('copyLogin'),'link'))
- }else if(data.state==='Starting'){step.append(el('p','系统服务正在尝试连接。'),button('停止连接',()=>perform('disconnect'),'link'))
- }else if(!toggle.disabled){
-   step.append(el('p','重新连接即可访问网络设备。'),button('重新连接',()=>toggle.click(),'primary'))
- }else step.append(el('p',data.error||(data.state==='Foreign'?'请先检查已有的网络账户。':'正在同步连接状态…')))
- if(data.state==='Stopped'&&self.nodeId)step.append(button('本机详情',()=>details(self),'link'))
+ renderLocalActions(self,health)
  $('#joined')?.update()
  const current=detailRef?.siteId===data.siteId&&manager.current(detailRef?.nodeId)
  if(current)details(current,true)
@@ -185,6 +213,7 @@ $('#resetFilter').onclick=()=>{
  $('#scope').value=$('#filter').value='all';$('#order').value='online';shortcuts.sort();devices()
  $('#filterMenu').hidePopover();$('#filterButton').focus()
 }
+let listKey=''
 function devices(){
  const list=$('#list')
  const focused=document.activeElement.closest('.peer')?.dataset.id
@@ -193,17 +222,23 @@ function devices(){
  queueMicrotask(automation.context)
  const query=$('#find').value.trim().toLowerCase(),filter=$('#filter').value
  const all=manager.list()
- $('#scope').hidden=!data.shared?.length
+ $('#scope').hidden=!all.some(n=>n.role)
  if($('#scope').hidden)$('#scope').value='all'
  const scope=$('#scope').value
  const selected=[$('#scope'),$('#order'),$('#filter')].filter(s=>s.selectedIndex>0)
  $('#filterButton').textContent=selected.length?'筛选 · '+selected.length:'筛选'
+ $('#filterButton').setAttribute('aria-expanded',String($('#filterMenu').matches(':popover-open')))
  $('#filterButton').title=selected.map(s=>s.selectedOptions[0].textContent).join(' · ')||'筛选与排序'
  $('#resetFilter').hidden=!selected.length
- const peers=all.filter(n=>($('#order').value!=='pins'||shortcuts.pinned(n))&&(scope==='all'||(scope==='shared')===!!n.role)&&[n.name,n.note,...(n.addresses||[]),n.os,n.dns,n.nodeId].join(' ').toLowerCase().includes(query)&&
+ const peers=all.filter(n=>($('#order').value!=='pins'||shortcuts.pinned(n))&&(scope==='all'||(scope==='server'?n.role==='server':(scope==='shared')===!!n.role))&&[n.name,n.note,...(n.addresses||[]),n.os,n.dns,n.nodeId].join(' ').toLowerCase().includes(query)&&
     (filter==='all'||(filter==='unknown'?n.online==null:n.online===(filter==='online')))).sort(shortcuts.rank)
  // A filtered-out record must never remain an actionable selection.
  if(detailRef&&detailRef.nodeId!==data.self?.nodeId&&!peers.some(n=>n.nodeId===detailRef.nodeId))hideDetails(false)
+ // Polling updates counters and events independently of the visible inventory.
+ const key=JSON.stringify([data.siteId,data.account,data.self?.nodeId,data.state,data.auth,all.length,
+   peers.map(n=>[n,shortcuts.pinned(n),manager.pending(n),shortcuts.activity(n)])])
+ if(key===listKey)return
+ listKey=key
  if(quick.matches(':popover-open'))quick.hidePopover()
  $('#count').textContent=peers.length
  list.replaceChildren()
@@ -212,16 +247,15 @@ function devices(){
    const glyph=el('div',null,'glyph')
    glyph.append(icon(n.role?'server':/android|ios/i.test(n.os)?'phone':'laptop'))
    const title=el('div')
-   title.append(el('strong',n.name),el('small',n.role?roleLabels[n.role]:n.note||n.os||'个人设备'))
-   title.querySelector('small').append(el('span',reach.summary(n),'reach-summary'))
-   const activity=shortcuts.activity(n)
+   title.append(el('strong',n.name),el('small',n.fleet?fleet.label(n.fleet):n.role?roleLabels[n.role]:n.note||n.os||'个人设备'))
+   const activity=n.fleet&&n.remote?"":shortcuts.activity(n)
    if(activity)title.querySelector('small').append(el('span',' · '+activity,'activity'))
    name.append(glyph,title)
    row.dataset.id=n.nodeId||''
    if(manager.pending(n))title.append(el('small','未保存草稿','draft-mark'))
    name.setAttribute('aria-pressed',String(!!n.nodeId&&detailRef?.nodeId===n.nodeId))
    const ip=n.ip||n.addresses?.[0]
-   row.append(shortcuts.star(n),name,el('span',presence(n),'badge'+(n.online?' online':'')),ip?copy(ip):el('small','未分配'))
+   row.append(name,el('span',presence(n),'badge'+(n.online?' online':'')),ip?copy(ip):el('small','未分配'),shortcuts.star(n))
    attachActions(row,n)
    row.onclick=e=>{if(!e.target.closest('button'))details(n)}
    list.append(row)
@@ -249,23 +283,28 @@ async function refresh(snapshot){
  refreshing=false
  if(queued){queued=false;queueMicrotask(refresh)}
  if(id!==serial||busy)return
+ const before=networkHealth.model(data,automation.saved())
  const updated=automation.sample(meta)
+ settingsView.status(meta||{},next)
+ const healthChanged=JSON.stringify(before)!==JSON.stringify(networkHealth.model(next,meta))
+ annotatePaths(next,meta)
+ if(next.events)next.events=pathEvents(next.events)
  overview.sample(next,traffic,meta)
  queueMicrotask(automation.context)
- $('#deviceStamp').textContent=next.error?'读取失败':next.stale?'等待网络恢复':!$('#autoRefresh').checked?'手动刷新':''
+ $('#deviceStamp').textContent=next.error?'读取失败':next.state==='Running'&&next.stale?'等待网络恢复':''
  $('#refresh').title='上次读取 '+new Date().toLocaleTimeString()
- if(JSON.stringify(next)!==JSON.stringify(data)){
+ if(healthChanged||JSON.stringify(next)!==JSON.stringify(data)){
    const changedIdentity=['siteId','account'].some(k=>data[k]!==next[k])||data.self?.nodeId!==next.self?.nodeId
    const changedOwner=changedIdentity||data.state!==next.state
    data=next
-   if(changedIdentity){backupSync?.clear();if(view==='settings'&&!$('#servers').hidden)backupSync?.()}
+   if(changedIdentity){fleet.clear();commands.close();backupSync?.clear();if(view==='settings'&&!$('#servers').hidden)backupSync?.()}
    if(changedOwner){
      pairView.invalidate();showSessions(true)
      if(view==='settings'&&!$('#identity').hidden)pairView.status()
    }
    manager.sync(false,updated)
    draw()
- }else{manager.sync(false,updated);reach.repaint();if(view==='overview')overview.draw()}
+ }else{networkHealth.show(data,meta);manager.sync(false,updated);reach.repaint();if(view==='overview')overview.draw()}
  if(continuePair&&['NeedsLogin','Stopped','Running'].includes(data.state)){
    continuePair=false
    if(data.state!=='Running')pairView.attach()
@@ -282,13 +321,13 @@ function section(key){
    $('#'+b.dataset.section).hidden=!selected
  }
  $('.settings-body').scrollTop=0
- if(key==='identity')drawExpiry()
+ if(key==='identity'||key==='servers')drawExpiry()
  syncSettings()
 }
 document.querySelectorAll('[data-section]').forEach(b=>b.onclick=()=>section(b.dataset.section))
 function page(key){
  $('#toast').hidden=true
- if(key!=='overview')overview.leave()
+ if(key!=='overview'){$('#healthDetails').hidePopover();$('#eventHistory').hidePopover();overview.leave()}
  view=key
  $('#overview').hidden=key!=='overview'
  $('#settings').hidden=key!=='settings'
@@ -302,19 +341,22 @@ function page(key){
 async function perform(op,value){
  if(busy)return
  busy=true;serial++
- const buttons=[...document.querySelectorAll('button:not(:disabled):not([data-page]):not(#close)')]
+ const buttons=[...document.querySelectorAll('#toggle:not(:disabled),#step button:not(:disabled),#clearIdentity:not(:disabled),#uninstall:not(:disabled),#content button:not(:disabled),#healthLogin:not(:disabled)')]
+ $('#card').setAttribute('aria-busy','true')
  buttons.forEach(b=>b.disabled=true)
- if(['connect','disconnect'].includes(op))$('#state').textContent=op==='connect'?'正在连接':'正在断开'
+ if(['connect','disconnect'].includes(op)){switching=op==='connect'?'正在连接':'正在断开';$('#state').textContent=switching}
  else notify(op==='login'?'正在获取登录链接…':'正在处理，请稍候…')
  const r=await network.call(op,value).catch(()=>({error:'操作失败，请重试。'}))
+ switching=''
+ $('#card').removeAttribute('aria-busy')
  buttons.forEach(b=>b.disabled=false)
  busy=false
  content.querySelector('.feedback')?.remove()
  $('#toast').hidden=true
- if(r.cancel){if(queued)await refresh();return}
+ if(r.cancel){if(queued)await refresh();draw();return}
  if(op==='uninstall'&&!r.error)return
  if(r.error){notify(r.error);await refresh();draw();return}
- if(op==='clearIdentity'){backupSync?.clear();manager.clear();manager.sync();draw();showSessions(true);pairView.invalidate();pairView.status()}
+ if(op==='clearIdentity'){fleet.clear();backupSync?.clear();manager.clear();manager.sync();draw();showSessions(true);pairView.invalidate();pairView.status()}
  if(op==='copyLogin'){notify('已复制登录链接，请在本机浏览器打开，勿转发。');return}
  modal.close()
  if(!['connect','disconnect'].includes(op))notify(({clearIdentity:'已清除应用内登录会话',login:'请核对设备信息并确认登录',connect:'已发起连接',disconnect:'已断开'})[op])
@@ -343,9 +385,11 @@ function openPanel(key){
    setupComputer()
  }
 }
-const roleLabels={shared:'共享设备',app:'共享应用',storage:'共享存储'}
+const roleLabels={server:"服务器",shared:'共享设备',app:'共享应用',storage:'共享存储'}
 const dnsResult={
  ok:'解析正常，返回的地址与设备一致。',
+ ipv4:'IPv4 可用，私网 DNS 未发布 IPv6 地址。',
+ ipv6:'IPv6 可用，私网 DNS 未发布 IPv4 地址。',
  partial:'部分地址未返回，其他地址可用。',
  conflict:'解析到了非预期地址，请检查 DNS 和 hosts 文件。',
  disabled:'私网 DNS 未启用，请检查客户端设置与控制端配置。',
@@ -361,7 +405,7 @@ function details(n,passive=false){
  const local=!!n.nodeId&&n.nodeId===data.self?.nodeId
  const signature=JSON.stringify([n,data.siteId,data.state,data.dnsEnabled,data.magicDNS,manager.status()])
  if(passive&&detailRef?.nodeId===n.nodeId&&detailRef.siteId===data.siteId&&n.online&&manager.pending(n)&&$('#info .device-form input')===document.activeElement)return
- if(detailRef?.signature===signature){if(!passive)$('#inspector').scrollTop=0;return}
+ if(detailRef?.signature===signature){if(!passive)$('#inspector').scrollTop=0;reach.repaint();return}
  const info=$('#info')
  if(detailRef?.nodeId!==n.nodeId)$('#inspector').scrollTop=0
  const previous=detailRef,port=$('#servicePort')
@@ -371,7 +415,7 @@ function details(n,passive=false){
  const heading=el('div',null,'device-heading'),glyph=el('div',null,'computer')
  glyph.append(icon(n.role?'server':n.type==='mobile'?'phone':'laptop'))
  const title=el('div')
- title.append(el('h2',n.name),el('small',[local?'本机':presence(n),n.os,n.version&&'v'+n.version].filter(Boolean).join(' · ')))
+ title.append(el('h2',n.name),el('small',[local?'本机':presence(n),!local&&n.online&&n.route,n.os].filter(Boolean).join(' · ')))
  heading.append(glyph,title)
 
  info.replaceChildren(heading)
@@ -389,22 +433,29 @@ function details(n,passive=false){
    }
    target.append(line)
  }
- if(n.role)field('共享用途',roleLabels[n.role])
+ if(n.fleet)fleet.details(info,n.fleet)
+ else if(n.role)field('共享用途',roleLabels[n.role])
  field('备注',n.note)
+ if(!local&&!n.role&&n.online===false&&n.name){
+   const base=name=>name?.toLowerCase().replace(/-\d+$/,'')
+   const recent=[data.self,...manager.list()].find(other=>other?.online&&other.nodeId!==n.nodeId&&
+     !other.role&&base(other.name)===base(n.name)&&other.ip!==n.ip)
+   if(recent)info.append(el('small','发现名称相近的在线设备 '+recent.name+'。若曾重装，请对照地址、节点 ID 和注册时间，确认后再移除旧记录。'))
+ }
  for(const a of n.addresses||[])field(a.includes(':')?'IPv6':'IPv4',a,true,a.includes(':')&&n.addresses.some(ip=>!ip.includes(':'))?advanced:info)
  field('私网域名',n.dns,true)
- field('连接方式',local?'本机':n.route||'暂无活动路径')
- if(!local)reach.mount(info,n,draftPort)
+ field('客户端版本',n.version,false,advanced)
+ if(!local&&!n.fleet?.pending)reach.mount(info,n,draftPort)
  if(!n.online)field('最近在线',n.seen?new Date(n.seen).toLocaleString():'')
 
  field('组网授权到期',n.expiry?new Date(n.expiry).toLocaleString():'')
  field('注册时间',Date.parse(n.created)>0?new Date(n.created).toLocaleString():'',false,advanced)
- field('节点 ID',n.nodeId,false,advanced)
+ if(!String(n.nodeId).startsWith("pending-"))field('节点 ID',n.nodeId,false,advanced)
  if(advanced.childElementCount>1)info.append(advanced)
  manager.actions(n,info)
 
  if(n.remote||data.state!=='Running'||!n.nodeId)return
- field('私网 DNS',!data.magicDNS?'控制端未启用':data.dnsEnabled?'已启用':'本机未启用')
+ if(local)field('私网 DNS',!data.magicDNS?'控制端未启用':data.dnsEnabled?'已启用':'本机未启用')
  const box=el('div',null,'dns-result')
  box.setAttribute('role','status')
  const test=button('检查系统 DNS',async()=>{
@@ -421,7 +472,7 @@ function details(n,passive=false){
    for(const c of result.checks||[]){
      box.append(el('p','IPv'+c.family+' · 系统'+label[c.system]+' · 引擎'+label[c.engine]))
      if(c.system==='missing'&&c.engine==='ok')box.append(el('p','请检查系统 DNS 分流、缓存或其他 VPN。'))
-     if(c.engine==='missing')box.append(el('p','请核对组网记录与引擎配置。可先使用设备 IP。'))
+     if(c.engine==='missing'&&!['ipv4','ipv6'].includes(result.code))box.append(el('p','请核对组网记录与引擎配置。可先使用设备 IP。'))
    }
  })
  const diag=$('#networkChecks')
@@ -493,6 +544,7 @@ $('#installUpdate').onclick=async()=>{
 $('#uninstall').onclick=()=>perform('uninstall')
 network.onTray(async key=>{
  if($('#identityPanel').open)return
+ if(key==='commands')return commands.open()
  if(key==='error')return notify('托盘操作未完成，请刷新后检查连接状态。')
  if(modal.open||busy)return notify('请先完成当前操作。')
  if(key==='updates'){
@@ -557,32 +609,36 @@ async function initialize(){
  $('#serverName').textContent=prefs.host
  $('#accountName').parentElement.title=prefs.host||''
  $('#version').textContent='版本 '+prefs.version
- for(const key of ['externalBrowser','keepTray','autoRefresh','offline','startup']){
+ for(const key of ['externalBrowser','keepTray','autoRefresh','offline','startup','globalSearch']){
    const input=$('#'+key)
    input.checked=prefs[key]
    input.onchange=async()=>{
      input.disabled=true
-     const r=await network.call('setting',{key,enabled:input.checked})
+     const r=await network.call('setting',{key,enabled:input.checked}).catch(()=>({error:'保存设置失败'}))
      input.disabled=false
-     if(r.error){input.checked=!input.checked;notify(r.error)}
-     else if(key==='autoRefresh'&&input.checked&&prefs.configured)refresh()
+     if(r.error){input.checked=prefs[key];notify(r.error)}
+     else prefs[key]=input.checked
+     if(r.pending)notify('偏好已保存，等待后台服务同步')
+     if(key==='autoRefresh'&&input.checked&&prefs.configured)refresh()
      else if(key==='offline')$('#filter').value=input.checked?'all':'online'
      else if(key==='keepTray')diagnostics()
      automation.dependencies()
    }
  }
+ settingsView.init(prefs)
  setupServers(prefs)
  backupSync=setupBackup(prefs)
  automation.setup(prefs)
  if(prefs.configured===false){
    for(const el of document.querySelectorAll('[data-page=home],[data-page=overview],#profile,[data-section=support],[data-section=automation],[data-section=network],[data-section=identity]'))el.hidden=true
    $('#keepTray').closest('label').hidden=true
+   $('#globalSearch').closest('label').hidden=true;$('#miniOpen').parentElement.hidden=true
    section('servers')
    page('settings')
    $('#loginId').focus()
    return
  }
- section('identity')
+ section('general')
  $('#filter').value=prefs.offline?'all':'online'
  page('home')
  let lastSnapshot=0

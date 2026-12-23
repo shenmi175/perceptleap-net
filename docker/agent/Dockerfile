@@ -3,6 +3,7 @@ COPY isletlink-agent tailscaled tailscale /usr/local/bin/
 COPY NOTICES.txt /usr/share/doc/isletlink-agent/NOTICES.txt
 COPY LICENSE /usr/share/doc/tailscale/LICENSE
 COPY agent.py /opt/islet/agent.py
+COPY fleet.py /opt/islet/fleet.py
 RUN mkdir /state && chown 65532:65532 /state && chmod 700 /state
 USER 65532:65532
 ENV TS_NO_LOGS_NO_SUPPORT=true TS_LOGS_DIR=/tmp PYTHONDONTWRITEBYTECODE=1

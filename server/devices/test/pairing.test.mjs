@@ -4,30 +4,32 @@ import {pairing} from '../pairing.mjs'
 import keys from '../../../desktop/pair-keys.js'
 const origin='https://net.test',subject='https://id.test/me'
 const user={id:'9',name:'alice',provider:'oidc',providerId:subject}
-function lab(){
+function lab(file=':memory:',dropResponse=false){
  const key=keys.generate(),guest=keys.generate(),id='7',calls=[]
  const n={user,id,online:true,machineKey:'A'}
  let offset=0
- const service=pairing(async(path,method,value)=>{
+ const open=()=>pairing(async(path,method,value)=>{
    if(path==='node/7')return {node:n}
    if(path==='user')return {users:[user]}
    assert.equal(path,'auth/register')
    calls.push(value)
+   if(dropResponse)throw Error('lost reply')
    return {node:{user,id:'8'}}
- },':memory:',origin,()=>Date.now()+offset)
+ },file,origin,()=>Date.now()+offset)
+ let service=open()
  const command=(op,fields={},k=key)=>({action:op,proof:keys.proof(k,origin,{op,id,...fields})})
  const run=(op,fields,k)=>service.handle(subject,command(op,fields,k),()=>{})
  function reserve({number,code}){
    return service.guest({number,code,action:'reserve',proof:keys.proof(guest,origin,{number,op:'reserve'})})
  }
- function join(inv){
+ function join(inv,os='win32'){
    const {ticket}=reserve(inv)
    const send=(op,k=guest)=>service.guest({action:op,number:inv.number,ticket,proof:keys.proof(k,origin,
-     {op,ticket,authId:'hskey-authreq-'+'a'.repeat(24),name:'PC',os:'win32'})})
+     {op,ticket,authId:'hskey-authreq-'+'a'.repeat(24),name:'PC',os})})
    const {match}=send('attach')
    return {send,match}
  }
- return {run,service,join,calls,reserve,n,key,command,expire:()=>offset=301000}
+ return {run,service,join,calls,reserve,n,key,command,restart:()=>{service=open()},expire:()=>offset=301000}
 }
 test('step, ownership, online and machine checks, signed management and replay',async()=>{
  const {run,service,n,command,key}=lab()
@@ -114,10 +116,25 @@ test('public pair endpoint cannot run owner commands and management requires log
  const server=api(origin,{subject(){ensure(false,401,'login')}},null,null,service)
  await new Promise(r=>server.listen(0,'127.0.0.1',r))
  t.after(()=>server.close())
- const post=route=>fetch('http://127.0.0.1:'+server.address().port+prefix+route,{method:'POST',
-   headers:{'content-type':'application/json','x-islet-client':'desktop'},body:JSON.stringify({action:'setPrimary'})})
+ const post=(route,client='desktop')=>fetch('http://127.0.0.1:'+server.address().port+prefix+route,{method:'POST',
+   headers:{'content-type':'application/json','x-islet-client':client},body:JSON.stringify({action:'setPrimary'})})
  assert.equal((await post('pair')).status,400)
  assert.equal((await post('v1')).status,401)
+ assert.equal((await post('pair','android')).status,400)
+ for(const r of ['v1','primary'])assert.equal((await post(r,'android')).status,403)
+})
+test('Android pairing needs the same primary approval',async()=>{
+ const {run,join,calls}=lab()
+ await run('setPrimary')
+ const invalid=await run('issue')
+ assert.throws(()=>join(invalid,'other'))
+ const claim=join(await run('issue'),'android')
+ const request=await run('pending')
+ assert.equal(request.os,'android')
+ assert.equal(calls.length,0)
+ await run('approve',{ref:request.ref,match:claim.match})
+ assert.equal(claim.send('poll').state,'approved')
+ assert.equal(calls.length,1)
 })
 test('signed device pairing survives session loss but cannot administer the account',async()=>{
  const {service,command,n,run,join,calls}=lab()
@@ -144,4 +161,45 @@ test('signed device pairing survives session loss but cannot administer the acco
  assert.equal(calls.length,1)
  await run('unsetPrimary')
  await assert.rejects(device('issue'),/primary/)
+})
+
+import {mkdtempSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join as pathJoin} from 'node:path'
+test('restart preserves pending approval and a signed receipt even after reissue',async t=>{
+ const dir=mkdtempSync(pathJoin(tmpdir(),'islet-recovery-'))
+ t.after(()=>rmSync(dir,{recursive:true,force:true}))
+ const {run,join,calls,restart,expire}=lab(pathJoin(dir,'pair.db'))
+ await run('setPrimary')
+ const invite=await run('issue')
+ restart()
+ const guest=join(invite,'android')
+ restart()
+ const {ref}=await run('pending')
+ assert.equal(guest.send('poll').match,guest.match)
+ await run('approve',{ref,match:guest.match})
+ restart()
+ assert.equal((await run('pending')).nodeId,'8')
+ await assert.rejects(run('approve',{ref,match:guest.match}))
+ await run('issue')
+ assert.equal(guest.send('poll').state,'approved')
+ assert.throws(()=>guest.send('poll',keys.generate()))
+ expire()
+ assert.throws(()=>guest.send('poll'))
+ assert.equal(calls.length,1)
+})
+
+test('ambiguous registration is never automatically repeated after restart',async t=>{
+ const dir=mkdtempSync(pathJoin(tmpdir(),'islet-uncertain-'))
+ t.after(()=>rmSync(dir,{recursive:true,force:true}))
+ const {run,join,calls,restart}=lab(pathJoin(dir,'pair.db'),true)
+ await run('setPrimary')
+ const c=join(await run('issue'),'android')
+ const {ref}=await run('pending')
+ await assert.rejects(run('approve',{ref,match:c.match}),/lost reply/)
+ restart()
+ assert.equal(c.send('poll').state,'uncertain')
+ assert.equal((await run('pending')).state,'uncertain')
+ await assert.rejects(run('approve',{ref,match:c.match}))
+ assert.equal(calls.length,1)
 })

@@ -95,3 +95,17 @@ cat /opt/isletlink-devices/secrets/rotation.json
 ```
 
 如需暂停，执行 `systemctl disable --now isletlink-rotation.timer`。不要中途停止正在换发的 service。站点签名密钥、身份提供方凭据、用户设备授权均不纳入自动换发。
+
+## 托管 Docker 服务器
+
+桌面和 Agent 均访问本站 HTTPS。普通账号不可列出或编辑整站服务器。设备服务从 secrets/fleet-admin 读取单独指定的 OIDC 主体 SHA256 十六进制摘要，文件缺失时禁用管理。服务端已按同一主体完成备份管理员核验且确需兼任时，由运维在设备服务目录执行以下命令。该授权独立生效，撤销时移除 fleet-admin 文件。请勿覆盖已有授权。
+
+```sh
+test ! -e secrets/fleet-admin && install -m400 -o65432 -g65432 secrets/backup-admin secrets/fleet-admin
+```
+
+首次部署和代码更新执行仓库根目录的 ./deploy.sh devices。设备服务支持数据库模式的 Headscale 0.29.8 和本项目默认 JSON 策略。每台服务器有独立的 tag:islet-server-名称，授权采用设备的实际私网地址。请勿并发编辑控制端策略。发现不兼容的手工规则时需人工核对，释放地址前先撤销授权。不要把管理密钥发给客户端。
+
+服务登记与上报凭据摘要随 devices.db 保存。异机恢复后需重新指定管理员并核对节点及授权。Agent 仅主动请求 /_islet/devices/agent，响应不会下发命令或更改转发目标。初次注册除外，健康上报不需要 Headscale 管理密钥。服务器受理入网但 Agent 尚未完成注册时，应先检查 Agent 日志、预授权密钥与控制端标签，不要重复使用旧码。
+
+参考 [Agent 操作说明](../../docker/agent/SERVER.md)。运行 ISLET_FLEET_LAB=1 bash tests/agent-lab.sh 可在隔离 Docker 网络中联调，需先构建 0.4.0 镜像，安装设备服务依赖并缓存测试镜像。

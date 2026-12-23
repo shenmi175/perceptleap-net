@@ -83,3 +83,13 @@
 #overview #localFacts div{padding-block:3px}
 @media(max-height:760px){#overview #plot{height:78px}.overview-grid section{padding-block:12px}#qualityBars{height:46px}#metrics button{padding-block:9px}}
 @media(max-width:640px){#overview .overview-grid{grid-template-columns:minmax(0,1fr)}#overview .rates{gap:10px;flex-wrap:wrap}}
+
+#healthPanel{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:0 18px}
+#healthChecks{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));padding:12px 0;border-block:1px solid var(--line)}
+#healthChecks span,#healthInfo{color:var(--muted);font-size:13px}
+#healthChecks strong{display:block;font-size:14px;margin-top:5px}
+#healthDescription{margin:14px 0 4px;line-height:1.55}
+#healthDetails .line{flex-wrap:wrap;margin:10px 0 14px;gap:10px}
+#step .healthMessage{flex-basis:100%;display:flex;align-items:center;gap:8px;line-height:1.6}
+#step .healthMessage button{flex-shrink:0}
+#state.repairing{color:var(--accent)}

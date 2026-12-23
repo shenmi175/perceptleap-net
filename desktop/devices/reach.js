@@ -11,10 +11,6 @@ const reach=(()=>{
  function current(n){
    return eligible(data,n)?overview.result(n):null
  }
- function summary(n){
-   const t=current(n)
-   return t?' · 私网'+label(t):''
- }
  function reset(){service=pending=null;clearTimeout(expires)}
  function sample(s){
    const valid=r=>!r||[...s.peers||[],...s.shared||[]].some(n=>eligible(s,n)&&n.nodeId===r.id&&n.ip===r.ip)
@@ -27,9 +23,9 @@ const reach=(()=>{
      const test=current(n)
      const check=$('#checkPeer')
      check.disabled=!eligible(data,n)||overview.probing()
-     check.textContent=overview.probing(n?.nodeId)?'检测中…':test?'重新检测':'检测私网'
+     check.textContent=overview.probing(n?.nodeId)?'检测中…':test?'重新检测':'测试连接'
      const status=$('#peerReach')
-     status.textContent=label(test)+(test?.received?' · '+(test.ms<1?'<1':Math.round(test.ms))+' ms':'')
+     status.textContent=test?'私网'+label(test)+(test?.received?' · '+(test.ms<1?'<1':Math.round(test.ms))+' ms':''):''
      status.dataset.ok=!!test?.received
      $('#reachTime').textContent=test?stamp(test.time)+(test.error?' · '+test.error:' · 收到 '+test.received+'/'+test.sent+' 次应答'):''
      const port=$('#servicePort')
@@ -47,11 +43,6 @@ const reach=(()=>{
      }
      if(test&&!test.received)$('#reachTime').textContent+=' · 请确认对端连接及访问策略'
    }
-   const byId=new Map(manager.list().map(n=>[n.nodeId,n]))
-   for(const row of document.querySelectorAll('.peer .reach-summary')){
-     const n=byId.get(row.closest('.peer').dataset.id)
-     row.textContent=summary(n)
-   }
  }
  function mount(info,n,draft){
    if(!eligible(data,n))return
@@ -61,7 +52,7 @@ const reach=(()=>{
    status.id='peerReach';time.id='reachTime'
    const check=button('检测私网',()=>overview.probe(n),'link')
    check.id='checkPeer'
-   head.append(el('span','私网'),status,check)
+   head.append(status,check)
    const line=el('div',null,'tcp-line'),port=el('input'),result=el('small')
    port.id='servicePort';port.type='number';port.min=1;port.max=65535;port.required=true
    port.placeholder='服务端口';port.setAttribute('aria-label','TCP 服务端口')
@@ -94,5 +85,5 @@ const reach=(()=>{
    repaint()
    if(draft?.focused)port.focus({preventScroll:true})
  }
- return {mount,repaint,sample,reset,summary,problem:()=>service&&service.code!=='connected'?service:null}
+ return {mount,repaint,sample,reset,problem:()=>service&&service.code!=='connected'?service:null}
 })()
