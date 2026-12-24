@@ -2,6 +2,8 @@
 
 面向 Android 8.0 及以上的 ARM64 手机。原生 Java 界面使用 Android VpnService 和内嵌 Go 网络引擎。手机作为普通终端访问私网服务，不提供主设备授权、服务器管理、文件同步或出口节点。引擎启用 ShieldsUp，阻止其他节点主动连接手机。手机上的浏览器或业务应用可主动访问策略允许的私网地址。
 
+[获取 Android ARM64 安装包](https://github.com/shenmi175/perceptleap-net/releases/tag/v0.34.0) · [主设备配对](../../docs/pairing.md)
+
 ## 接入
 
 1. 只需将签名 APK 传到手机并安装。首次连接需允许系统 VPN 请求，其他 VPN 可能与屿连互斥。

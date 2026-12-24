@@ -1,13 +1,13 @@
 # 屿连桌面配对
 
-适用于屿连桌面和 Android 0.30.0、Docker Agent 0.6.0。请先更新[设备服务](../server/devices/README.md)。
+适用于桌面、Android 与 Linux 原生 Agent 0.34.0、Docker Agent 0.6.0。请先更新[设备服务](../server/devices/README.md)。
 
 ## 配对
 
 首次部署时先验证站点公钥，使用已有账号登录。在「设置 → 账号与安全」指定主设备。设置和更换主设备需要重新验证身份。
 
 1. 在已解锁并在线的主设备打开「我的网络 → 添加设备」。保留窗口。只把组网码交给自己操作的新设备。
-2. 新电脑或 Android 输入完整组网码，例如 `net.example.org/ABCD-EFGH-2345`。Android 也可扫描同一邀请的二维码。[服务器](../docker/agent/SERVER.md) 在安装目录运行 `./serverctl join`，输入组网码并回车。系统首次安装、摄像头或 VPN 授权可能另有提示。
+2. 新电脑或 Android 输入完整组网码，例如 `net.example.org/ABCD-EFGH-2345`。Android 也可扫描同一邀请的二维码。[原生服务器](../native/README.md)运行 `sudo isletctl join app-one`，[Docker Agent](../docker/agent/SERVER.md) 在安装目录运行 `./serverctl join`，输入组网码并回车。系统首次安装、摄像头或 VPN 授权可能另有提示。
 3. 主设备核对设备名称、类型和服务映射，点击「允许加入」。设备名称由申请方上报，只批准自己刚发起的请求。批准服务器时会验证主设备所属账号的管理权限，端口另行授权。
 
 站点域名包含在组网码中，首次使用依赖 HTTPS，请核对域名。二维码还包含站点公钥指纹。配对不会传递账号会话、管理员凭据或主设备私钥。

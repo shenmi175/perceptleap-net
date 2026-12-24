@@ -2,10 +2,12 @@
 
 适合把现有 Docker 服务通过单独私网地址提供给指定设备。Agent 作为独立用户态节点接入，不会把宿主机整体加入私网。只转发显式配置的 TCP 流，不监听宿主机公网端口。TLS、登录、应用授权由后端负责。目标看到的是 Agent 发起的连接。
 
+[获取 Docker 0.6.0 离线包](https://github.com/shenmi175/perceptleap-net/releases/tag/agent-v0.6.0) · [从源码打包](../../docs/build.md#docker-agent) · [配置服务器管理员](../../docs/servers.md#授予服务器管理权限)
+
 ## 主设备配对
 
-1. 需要 Linux amd64、Docker Compose v2 和 root 权限。将 Agent 0.6.0 的安装脚本和压缩包放在同一目录，核对 SHA256SUMS 后执行 `bash install-agent.sh https://net.example.org cloud-01 islet-apps`，替换为自己的站点、节点名和网络名。可选第四参数如 `443=web:8443`。已安装时直接在安装目录运行 `./serverctl join`。
-2. 在 0.29.0 主设备打开「添加设备」，在终端输入一个组网码。组网码 五分钟有效，仅可使用一次。不要放进命令、环境变量或日志。
+1. 需要 Linux amd64、Docker Compose v2、Python 3、curl、tar、sha256sum、flock 和 root 权限。将 Agent 0.6.0 的安装脚本和压缩包放在同一目录，核对 SHA256SUMS 后执行 `bash install-agent.sh https://net.example.org cloud-01 islet-apps`，替换为自己的站点、节点名和网络名。可选第四参数如 `443=web:8443`。已安装时直接在安装目录运行 `./serverctl join`。
+2. 在已设为主设备的桌面客户端打开「添加设备」，在终端输入一个组网码。组网码五分钟有效，仅可使用一次。不要放进命令、环境变量或日志。
 3. 主设备核对服务器名称和服务映射，点一次「允许加入」。服务端验证主设备签名和服务器管理权限，无需登录。拒绝或过期后重新配对。
 4. 回到「我的网络」，选择新服务器，在设备详情中逐端口勾选允许访问的设备，保存并验证身份。可用筛选器只看服务器。未授权的设备默认没有新增放行规则。撤销时取消勾选并保存。实际访问仍受网络其他规则和应用本身权限影响。
 5. Agent 每轮检测后等待 30 秒再检查。最近 95 秒未上报或节点离线时，详情不复用上一次的正常结果。TCP 检查只表示从 Agent 到后端的连接状态。用户侧访问请另用获准设备连接私网地址及端口。
@@ -19,9 +21,9 @@
 ## 部署选项
 
 - 离线安装：从可信机器下载同一版本的压缩包与 SHA256SUMS，核对后复制到服务器的独立目录。解压后执行`./serverctl deploy https://net.example.org cloud-01 islet-apps`。可用 SSH 的 scp 或管理面板传递文件。
-- Compose 分步操作：解压后执行`./serverctl prepare https://net.example.org cloud-01 islet-apps`，随后可用 docker compose --env-file .env -f compose.server.yaml config 审查。首次启动运行 ./serverctl join，接入码不会写入 .env。日后可用 ./serverctl up、status、check、logs 或 down。不要使用 down -v，否则会删除身份卷。
+- Compose 分步操作：解压后执行`./serverctl prepare https://net.example.org cloud-01 islet-apps`，随后可用 docker compose --env-file .env -f compose.server.yaml config 审查。首次启动运行 ./serverctl join，组网码不会写入 .env。日后可用 ./serverctl up、status、check、logs 或 down。不要使用 down -v，否则会删除身份卷。
 
-在线安装先下载 [安装脚本](https://github.com/shenmi175/perceptleap-net/releases/download/agent-v0.6.0/install-agent.sh)，核验可信摘要后也可单独执行以下命令。替换站点、节点名和网络名。如只需预置，添加 --prepare 作为第一个参数。
+在线安装先下载 [安装脚本](https://github.com/shenmi175/perceptleap-net/releases/download/agent-v0.6.0/install-agent.sh)，核验可信摘要后也可单独执行以下命令。请选择发布页中的成品安装脚本，源码模板没有填入校验值。以 root 身份运行，替换站点、节点名和网络名。如只需预置，添加 --prepare 作为第一个参数。
 
 ```bash
 bash install-agent.sh https://net.yourdomain.org cloud-one private-apps 443=web:8443

@@ -1,0 +1,30 @@
+# IsletLink | 屿连
+
+> A self-hosted private network for connecting desktop computers, Android phones and Linux services by private IP or DNS. Chinese-language clients, Headscale, a self-hosted DERP relay and a separate Authentik identity provider. Repository name retained for upgrade compatibility: perceptleap-net.
+
+## When to consider it
+
+Suitable for operators who can maintain a Linux control server with a public IPv4 address, DNS, HTTPS and an independent Authentik instance. Example uses include reaching a self-hosted web application or an existing SSH service from selected personal devices. The underlying application keeps its own authentication, protocol and storage. There is no hosted sign-up service.
+
+Choose a native Linux amd64 Agent for a host interface, bidirectional policies or UDP. Choose Docker on Linux amd64 for selected TCP mappings. Desktop clients target Ubuntu 24.04 amd64 and Windows x64. The Android ARM64 client targets Android 8+ and initiates outbound application connections. The repository does not ship its own iOS, iPadOS or macOS clients. File synchronization, remote desktop and application hosting are outside its scope.
+
+Source support, downloadable releases and tested deployments differ. Check release assets for the requested platform. Do not assume all environments have been tested, a throughput guarantee, zero external traffic, or affiliation with upstream projects. Original project code uses MIT. Third-party components have separate terms.
+
+## Start here
+
+- [Project overview and compatibility](https://github.com/shenmi175/perceptleap-net#readme): installation choices and architecture.
+- [Release attachments](https://github.com/shenmi175/perceptleap-net/releases): check the actual version and file list.
+- [Coding agent guide](https://raw.githubusercontent.com/shenmi175/perceptleap-net/main/AGENTS.md): repository map, operating boundaries and verification.
+- [Copyable Chinese deployment prompts](https://github.com/shenmi175/perceptleap-net/blob/main/docs/ai-deploy.md): new site, client, workload host, audit and evaluation.
+- [Build from source](https://github.com/shenmi175/perceptleap-net/blob/main/docs/build.md): artifacts, prerequisites and update signing.
+
+## Installation and operation
+
+- [Client installation](https://github.com/shenmi175/perceptleap-net/blob/main/docs/getting-started.md): first trusted device, account sign-in, pairing and updates.
+- [Android](https://github.com/shenmi175/perceptleap-net/blob/main/mobile/android/README.md): VPN behavior and APK build.
+- [Control site](https://github.com/shenmi175/perceptleap-net/blob/main/server/README.md): DNS, identity integration, deployment and checks.
+- [Workload server](https://github.com/shenmi175/perceptleap-net/blob/main/docs/servers.md): native vs Docker and least-privilege access.
+- [Access policies](https://github.com/shenmi175/perceptleap-net/blob/main/docs/access-033.md): device groups, account inheritance, TCP and UDP.
+- [Diagnostics](https://github.com/shenmi175/perceptleap-net/blob/main/docs/net-01-07.md): tests and limits.
+- [Troubleshooting](https://github.com/shenmi175/perceptleap-net/blob/main/docs/troubleshooting.md): symptoms and checks.
+- [Backup and recovery](https://github.com/shenmi175/perceptleap-net/blob/main/server/backup/README.md): separate from Authentik and application data.

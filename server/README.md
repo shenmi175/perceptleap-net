@@ -1,5 +1,17 @@
 # 屿连云端部署
 
+[首页](../README.md) / 自建站点 · [AI 部署提示词](../docs/ai-deploy.md#a) · [接入业务服务器](../docs/servers.md) · [排查问题](../docs/troubleshooting.md)
+
+**目标**是让第一台电脑通过自己的域名登录并取得私网地址。已有站点只需添加成员时，直接看[安装与接入](../docs/getting-started.md)。下面步骤会分别在三处运行。
+
+| 执行位置 | 用途 | 成功标志 |
+| --- | --- | --- |
+| Linux 管理机 | 克隆仓库、渲染配置、发起 SSH 部署 | plan 列出自己的两个域名 |
+| 身份主机 | 维护独立 Authentik，注册 OIDC 应用 | 两个回调匹配，测试账号属于 net-users |
+| 控制服务器 | 运行 Headscale、中继、设备服务及 Nginx | check 返回公钥指纹，首台电脑登录同步后显示 enrolled |
+
+**已有部署请跳过初始化。** 先备份和核对现有配置，再看[日常更新](#4-日常更新)。部署不包含 Authentik 实例安装。若尚未运行身份服务，请先由身份管理员准备可通过 HTTPS 登录的实例。
+
 [可选的服务器自动备份](backup/README.md)需独立安装，默认关闭。
 
 适用于单台 Linux 组网服务器和已有的独立 Authentik 实例。两者可以不在同一台主机上。部署屿连时无需克隆其他业务仓库。本文中的 `./deploy.sh` 都从**仓库根目录**执行。
@@ -16,11 +28,23 @@
 
 管理机使用 Linux、Bash、Python 3.10+、Node.js 22.17+、npm、OpenSSH、GNU tar 和 sha256sum。服务器使用 Docker Compose v2、Nginx、Certbot、curl、OpenSSL、flock、UFW 和 GNU 工具。需要可通过 SSH 执行 root 操作的已核验主机别名。预留 TCP 80/443、UDP 3478，允许证书签发和镜像下载。仅在环回地址使用 TCP 18780–18783。多站点共用 Nginx 时核对域名和配置文件名没有冲突。
 
+在管理机执行。已经克隆仓库时跳过前两行。先检查 SSH 主机密钥，确认别名指向正确的控制服务器。服务器应已配置 Certbot 非交互签发所需的账户与条款，Nginx 应加载 /etc/nginx/conf.d/ 下的配置。
+
 ```bash
-cp config.example.json local.json
-# 编辑 local.json，替换所有示例值
-./deploy.sh plan
+git clone https://github.com/shenmi175/perceptleap-net.git
+cd perceptleap-net
+test -e local.json || cp config.example.json local.json
 ```
+
+用编辑器打开 local.json，按下表替换 [完整示例](../config.example.json) 中的五个字段。域名小写，不带协议、路径或端口。三个域名互异。示例域名和保留 IP 会被校验器拒绝。服务器仅有 NAT 内网地址时，默认 Compose 无法直接绑定公网 IPv4，请先核对网络方案。
+
+```bash
+./deploy.sh plan
+# 将 net-host 替换为 ssh_host 的实际值
+ssh -o StrictHostKeyChecking=yes net-host 'id -u && docker compose version && nginx -t'
+```
+
+第二条命令在远端检查权限与环境。用户 ID 应为 0，Nginx 配置检查应通过。请确保防火墙与云安全组都允许必要流量，现有站点的 443 由同一个 Nginx 管理。
 
 | 字段 | 说明 |
 | --- | --- |
@@ -68,13 +92,25 @@ docker compose exec -T server ak shell -c 'import sys;MODE="apply";exec(sys.stdi
 
 ## 3. 首次上线
 
-管理机执行 `./deploy.sh all`。该命令先在管理机按锁文件安装纯 JS 依赖，再通过 SSH 部署控制端和设备服务。设备服务首次创建专用 Headscale API 密钥，有效期 90 天。更改 OIDC 密钥或轮换 API 密钥请参阅[运行和回滚](devices/README.md#运行和回滚)。
+管理机执行以下命令。先完成 OIDC 和密钥文件配置。
+
+```bash
+./deploy.sh all
+```
+
+该命令先在管理机按锁文件安装纯 JS 依赖，再通过 SSH 部署控制端和设备服务。设备服务首次创建专用 Headscale API 密钥，有效期 90 天。更改 OIDC 密钥或轮换 API 密钥请参阅[运行和回滚](devices/README.md#运行和回滚)。
 
 **仅在确认是全新空库时**，在组网服务器执行一次 `bash /opt/perceptleap-net/bootstrap.sh`，创建 owner、设置同账号互访策略并添加 STUN 防火墙规则。已有站点禁止重复执行此步，会覆盖当前数据库策略。
 
 回到管理机运行 `./deploy.sh check`。检查比对控制端、设备服务、路由和应用源码的校验值，通过 SSH 从服务器公钥计算指纹，再从公网核验签名和身份域名。两个健康端点应返回 200，管理 API 返回 404，未登录设备请求返回 401。不会读取或覆盖业务策略、用户数据或会话。它不验证用户登录、密钥剩余期限或实际设备互通。
 
-第一台电脑选择「服务器配置」，输入组网域名和通过可信管理机得到的 SHA-256 指纹，登录并确认本机。原站点没有指纹时，客户端会引导重新验证。在线同步成功后再执行 check，应显示 enrolled。后续电脑选择「账号登录」，输入 `用户名@组网域名`。请核对域名，新电脑的首次发现依赖 HTTPS 和系统 CA。
+第一台电脑选择「首次部署？验证站点公钥」，输入组网域名和通过可信管理机得到的 SHA-256 指纹，登录并确认本机。原站点没有指纹时，客户端会引导重新验证。在线同步成功后再执行 check，应显示 enrolled。后续电脑可以用组网码，或在「组网码或账号」输入 `用户名@组网域名`。请核对域名，新电脑的首次发现依赖 HTTPS 和系统 CA。
+
+**上线检查清单**
+
+- [ ] `./deploy.sh check` 显示 `first device required` 或 `enrolled`。首次未登记时按[首台电脑指南](../docs/getting-started.md#初始化首台电脑)完成验证，然后再次检查。
+- [ ] 验证两台设备的真实应用访问。需要业务服务器时另行[授权管理员并安装 Agent](../docs/servers.md)。
+- [ ] 安排 [API 密钥轮换](devices/README.md#管理密钥自动轮换)和[异机备份](backup/README.md)。独立身份服务需要单独备份。
 
 ## 4. 日常更新
 
@@ -83,6 +119,7 @@ docker compose exec -T server ak shell -c 'import sys;MODE="apply";exec(sys.stdi
 | `./deploy.sh plan` | 本地生成模板。不带参数时也只生成模板 |
 | `./deploy.sh check` | 只读检查线上部署，文件不匹配时列出差异路径并退出 |
 | `./deploy.sh devices` | 仅更新设备服务及对应 Nginx 路由，保留数据和密钥，重启会使临时管理会话失效 |
+| `./deploy.sh rotation` | 部署设备服务 API 密钥轮换定时器并立即检查一次 |
 | `./deploy.sh control` | 更新控制端、内置 DERP 和后台，重建容器，可能短暂断网 |
 | `./deploy.sh all` | 依次更新两组服务，分别处理故障 |
 | `./.local/admin.sh` | 打开 SSH 隧道后访问 http://127.0.0.1:18782/ |

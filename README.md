@@ -1,143 +1,58 @@
 # IsletLink | 屿连
 
-[0.34.0 私网测速、端口监测、路径切换与恢复](docs/net-01-07.md)
+**把电脑、手机和服务器接入自己的私网。** 屿连为设备分配私网地址和域名。你可以用原来的浏览器、SSH 客户端或同步软件访问获准的服务，应用继续管理自己的账号和数据。
 
-[0.33.0 访问策略矩阵、设备分组、UDP 与签名更新](docs/access-033.md)
+**用 AI 帮你部署** · [复制给 Codex、Claude Code 或 Gemini CLI](docs/ai-deploy.md) · [代理工作指南](AGENTS.md) · [项目事实与选型](llms.txt)
 
-[Linux 原生 Agent](native/README.md) 将宿主机接入私网。[Docker Agent](docker/agent/SERVER.md) 仅共享指定服务。桌面 0.32.0 试用版在设备详情管理服务器名称、备注、移除、同账号继承与双向 TCP 授权。
+[加入已有网络](docs/getting-started.md) · [自建站点](server/README.md) · [接入服务器](docs/servers.md) · [下载](https://github.com/shenmi175/perceptleap-net/releases) · [从源码构建](docs/build.md) · [排查问题](docs/troubleshooting.md)
 
-0.26.0 试用版加入[桌面扫码配对、接入恢复与跨平台交付](docs/cross-platform-026.md)。
+> 本仓库提供自建软件，没有公共登录站点。手上已有组网码或二维码？直接安装客户端即可。第一次自建需要自己的域名、Linux 控制服务器和独立的 Authentik 实例。
 
-[Android 手机试用版与构建说明](mobile/android/README.md)
+## 从这里开始
 
-0.24.2 试用版固定本机连接卡片布局，过滤切换时迟到的连接状态。设备列表显示当前路径，探测结果、延迟和时间在设备详情查看。
+| 你想做什么 | 第一步 | 完成标志 |
+| --- | --- | --- |
+| 加入朋友或团队的网络 | [选好安装包，粘贴组网码或扫码](docs/getting-started.md#加入已有网络) | 主设备批准后，本机显示私网 IP |
+| 从零搭建自己的网络 | [配置域名、身份认证和控制服务](server/README.md) | 部署检查输出站点指纹，首台电脑登录成功 |
+| 让另一台电脑或手机加入 | [指定主设备并添加设备](docs/pairing.md) | 双方设备列表更新，新设备上线 |
+| 从外部访问自己的服务器 | [选择原生网卡或 Docker 服务映射](docs/servers.md) | 指定设备能访问业务端口，其他设备无额外权限 |
+| 查看网络质量 | [在设备详情检查端口、测速与 MTU](docs/net-01-07.md) | 看到带时间的检测结果 |
+| 管理访问范围 | [配置设备组、端口与访问方向](docs/access-033.md) | 权限矩阵与实际访问结果相符 |
 
-0.24.1 试用版将网络健康详情和图表游标读数改为浮层，保留概览布局与滚动位置。
+## 下载与平台
 
-0.24.0 试用版加入[网络健康卡、节点对比和同步时间轴](docs/ux-06.md)。
+[GitHub Releases](https://github.com/shenmi175/perceptleap-net/releases) 只包含已发布的版本。**[桌面、Android 和原生服务器 v0.34.0](https://github.com/shenmi175/perceptleap-net/releases/tag/v0.34.0)** · **[Docker Agent 0.6.0](https://github.com/shenmi175/perceptleap-net/releases/tag/agent-v0.6.0)**。 如果发布页缺少对应附件或新版功能，请让站点管理员[从同一份源码构建](docs/build.md)。首次安装无需随包放置 `site.json`。
 
-0.23.0 试用版更新[设备工作区、网络概览、快捷搜索和托盘浮窗](docs/ux-05.md)。
+| 平台 | 文件 | 适用场景 |
+| --- | --- | --- |
+| Ubuntu 24.04 amd64 | `perceptleap-net_amd64.deb` | [桌面、主设备与网络管理](docs/getting-started.md) |
+| Windows x64 | `PerceptLeap-Net-Setup-x64.exe` | [桌面、主设备与网络管理](docs/getting-started.md) |
+| Android 8+ ARM64 | `IsletLink-Android-版本号-arm64.apk` | [手机主动访问私网服务](mobile/android/README.md) |
+| Linux amd64 + systemd | `isletlink-native-linux-amd64.tar.gz` | [让宿主机拥有私网网卡](native/README.md) |
+| Linux amd64 + Docker Compose v2 | `IsletLink-Agent-linux-amd64.tar.gz` | [只共享指定的 TCP 服务](docker/agent/SERVER.md) |
 
-0.22.0 试用版加入[网络自愈与诊断](docs/p0-09-health.md)。
+当前未提供 iOS、iPadOS 或 macOS 自有安装包。Linux 桌面和原生 Agent 请选择其一。旧包名和目录沿用 PerceptLeap Net，方便原地升级。
 
-0.21.0 试用版重点更新[桌面布局、后台调度和可视化](docs/ux-04.md)。
+## 网络如何工作
 
-0.20.0 试用版新增[独立后台服务、监测统计与本机接口](docs/inf-02.md)。
-
-0.19.0 试用版新增[自动化与后台运行、质量历史、更新策略](docs/ux-03.md)。
-
-0.18.1 调整[桌面设备访问、配对、诊断与快捷操作](docs/ux-02.md)。本文操作路径以试用版为准，公开安装包以 Releases 页面为准。
-
-0.17.1 为 GitHub 更新检查与安装包下载增加直连失败后的代理重试。
-
-0.17.0 新增[可选的服务器加密自动备份和离线恢复](server/backup/README.md)，默认关闭。
-
-0.16.0 改进[双端配对、设备缓存、DNS 与网络恢复诊断](docs/p0-09.md)。
-
-0.15.0 新增[设备状态事件刷新、私网可达性和指定 TCP 服务检查](docs/p0-08.md)。参阅[功能复查与未完成的验收](docs/review-0.15.md)。
-
-0.14.0 新增[链路质量监测与设备权限后台同步](docs/p0-07.md)。
-
-0.13.1 提供[授权有效期倒计时与网络自动恢复](docs/p0-06.md)。管理 API 密钥自动轮换需在设备服务升级后单独执行 `./deploy.sh rotation`。
-
-IsletLink 为普通应用提供私有 IP 和域名连接。应用沿用自己的协议、身份验证和数据存储，无需安装专用传输组件。查看 [P0 开发、构建与验收计划](docs/network-extension-plan.md)。
-
-原名 PerceptLeap Net。为兼容原地更新，包名、可执行文件、站点配置路径、GitHub 更新地址和 OIDC 客户端标识继续使用原有名称。
-
-为自建 Headscale 网络提供中文桌面客户端、服务端部署模板和独立管理控制台。支持 Ubuntu 24.04 amd64 和 Windows x64。每个部署者使用自己的域名。GitHub Releases 提供不含实际站点信息的通用安装包，项目不提供公共组网服务。
-
-- 桌面端支持设备登录、同账号设备列表、双栈地址复制、系统 DNS 诊断、后台连接设置、托盘和手动检查更新。参阅 [v0.6.0 使用与验收记录](docs/p0-01-03.md)。
-- 控制端使用 [Headscale](https://github.com/juanfont/headscale) 和内置 DERP，部署模板关闭公共 DERP 列表。身份服务独立运行，默认对接 [Authentik](https://github.com/goauthentik/authentik)。
-- 管理端使用 [Headscale UI](https://github.com/munmunmiao/headscale-ui)，仅通过管理机 SSH 隧道访问。桌面客户端不需要服务器 SSH 权限。
-- 桌面使用 [Electron](https://github.com/electron/electron) 和 [Tailscale](https://github.com/tailscale/tailscale) 网络引擎。本项目独立维护，与上游产品无官方关联。
-
-## 自建服务器
-
-从[云端部署指南](server/README.md)开始。组网、内置 DERP、管理后台、个人设备服务、站点签名和 Authentik 应用接入脚本均在本仓库。独立的 Authentik 实例可以与其他应用共用。仓库根目录执行 `./deploy.sh plan` 只生成本地配置，`./deploy.sh check` 只读核对线上部署。
-
-## 个人设备管理
-
-v0.11.0 在「我的网络」统一显示网络映射中的设备与账号名下的个人记录。点击设备行可展开详情，窄窗口自动切换为单栏。按 Esc 返回列表，Ctrl+F 搜索。右键或点击「⋯」复制地址、查看详情和管理个人设备。注册时间、节点 ID 等位于「技术信息」。在详情中可修改名称、编辑备注。在「更多操作」中可使其他个人设备的登录过期，或确认删除在线或离线设备。改名会影响私网域名，删除会立即断开目标设备。未指定主设备时，断开本机组网后，只要站点仍可访问、本机身份可识别且账号授权有效，就能管理个人设备。共享设备只读。管理员需先部署[个人设备服务](server/devices/README.md)。
-
-「网络概览」和托盘同名入口显示本机可见的对端，不含本机。点击在线、直连、中继、离线数字可筛选下方拓扑，每页最多五台。在线但没有活动路径的设备单独显示为「路径待确认」。点击设备名进入详情。
-
-私网收发速率从各对端字节计数的差值计算。最近 1 或 5 分钟的采样保存在内存中，断开连接或切换账号时清空。没有足够样本时显示「—」。在拓扑中点击「测试连接」，或在设备详情中点击「检测私网」，向选中的在线设备发送三次私网探测。也可在「链路质量」启动临时检测，每 10 秒测一轮，离开页面即停止。若希望退出桌面后持续探测，可在「设置 → 监测与历史」开启智能监测。需要验证服务监听时，在设备详情展开「网络诊断」，输入已知端口并选择「检查 TCP」。
-
-「设置 → 常规 → 外观」支持跟随系统（默认）、浅色和深色。右上角账号入口分别显示本机组网账号、当前设备管理权限和应用内身份会话。可查看本机是否被记住、会话到期时间与同账号其他活动会话，确认后撤销其他登录。身份服务可能也用于其他应用。撤销会话不删除节点，已签发的短期凭据可能仍有效。
-
-搜索和筛选会关闭不匹配的设备详情。编辑名称或备注时，草稿仅保存在当前程序内存中，切换设备后再选回可继续编辑。保存、取消、退出登录、切换组网身份或完全退出客户端后清除。
-
-首次启动可粘贴组网码或输入账号。新接入流程需要先更新[个人设备服务](server/devices/README.md#站点信任)。
-
-- **首台电脑**在「首次部署？验证站点公钥」填写组网域名和从可信渠道取得的 SHA-256 公钥指纹。核对解析出的身份服务，授权保存后登录并确认设备。已配置的电脑可在「设置 → 服务器」查看指纹。首台电脑须在线并成功同步同一账号的个人设备。
-- **免登录配对**在已连接的个人电脑打开「设置 → 账号与安全 → 主设备」，重新登录并设为主设备。打开「添加设备」自动生成组网码和二维码。新设备粘贴组网码或扫码，主设备核对设备后点一次「允许加入」。设置后仅在线主设备可修改个人设备信息。详见[配对、换机与恢复](docs/pairing.md)。
-- **后续电脑**输入 `用户名@组网域名`。客户端只取域名查找站点，实际登录身份由 Authentik 确认。第一次保存需要系统授权。无需另填公钥，仍须本人确认新设备。
-- 每台新电脑首次使用账号入口时依赖正确的组织域名及 HTTPS。请核对登录域名，若需独立核对指纹，请选择「首次部署？验证站点公钥」。登录标识不能替代密码。原地升级会保留旧站点，原站点没有保存指纹时，升级后需通过账号登录或服务器配置验证一次，原设备身份保留。
-
-**Linux 服务器**在安装目录执行 `./serverctl join`，粘贴组网码并按回车。主设备查看名称和服务映射后批准。服务端检查主设备签名和服务器管理权限，无需再次登录。每次配对只能接入一台设备，5 分钟过期。
-
-账号中心和使用帮助位于「设置 → 账号与安全」。默认在主窗口内打开账号页面，使用「返回」或 Esc 退出。完成[专属登录流程部署](server/devices/README.md#应用内单点登录)后，设备注册、账号中心和个人设备管理共用一次应用内登录。可信设备可在登录时选择「记住我」保留 30 天。不选择时，完全退出客户端后需重新登录。短期管理会话按需在后台续期，失效后可从设备详情主动登录。注册新设备仍需确认。设置中的「退出登录」清除应用内会话，保留组网连接。选择系统浏览器后，浏览器与应用内的会话各自独立。托盘的「网络设备」直接定位到统一列表的搜索框。NAS 在网络策略允许并下发映射后即可显示，已知标签用于区分共享应用和存储。显示设备不代表已开放全部服务端口。
-
-重装时建议原地更新。若需要先卸载，可在 v0.8.0 及以上版本的设置中选择保留身份。Ubuntu 普通 remove 保留本机密钥、操作用户与站点，purge 清除这些数据。Windows 保留模式会停止并禁用专用服务，重装时验证归属和签名后恢复。彻底移除时请选择清除身份。旧版本的卸载器没有此保护，先原地升级。服务端记录不会随本机卸载自动删除。过期或已被移除的节点仍需重新授权。
-
-设备密钥与网页会话分开保存。应用内卸载会清除当前桌面的身份会话。通过系统工具卸载前，请在设置中清除应用内会话，尤其是在转让设备时。
-
-## NAS 和共享节点
-
-v0.7.0 桌面测试版支持筛选个人设备和共享节点。Agent 独立部署，面向 Linux amd64 的应用入口与存储入口可分别启用。部署前阅读 [访问策略与回滚](access/README.md)、[Docker Agent 使用说明](docker/agent/README.md) 和 [P0-04 / P0-05 验收结果](docs/p0-04-05.md)。这些工具不会在升级桌面端时修改服务器策略。
-
-## 下载和原地更新
-
-在 [GitHub Releases](https://github.com/shenmi175/perceptleap-net/releases/latest) 获取 Windows x64 或 Ubuntu amd64 安装包。旧版 0.4.6 只能提示版本，需手动安装一次。0.5.0 起在「设置 → 关于与更新 → 检查更新」中选择「下载并安装」，下载时可取消。客户端验证签名、文件大小和 SHA-256 后请求安装确认及系统授权。
-
-- Windows 用户退出托盘程序，在[安装器支持的旧版本](packaging/windows/reinstall.nsh)原安装目录选择「是，原地更新」。安装器更新客户端和引擎管理脚本，保留当前网络服务、设备状态及用户数据。更早版本使用不同安装架构，卸载重装会清除组网状态。
-- Ubuntu 用户退出托盘后执行 `sudo apt install ./perceptleap-net_amd64.deb`。升级时网络服务可能短暂中断，设备密钥保留。不要在仅有的远程组网连接上执行升级。
-- 更新会将旧版的控制和身份域名迁移到独立的 site.json，后续升级沿用此文件。网页登录仍受身份服务过期策略约束。无法确认旧配置时请先核对原安装，不要通过卸载来修复登录。
-- 新版安装器不会读取旁边的 site.json。Windows 保存站点到 Program Files 下的 PerceptLeap Engine 目录，Ubuntu 保存到 /etc/perceptleap-net/site.json。站点信息不包含密码。
-- 所有站点共用同一套安装包。管理员通过可信渠道提供首台设备所需的组网域名和公钥指纹。切勿分发 local.json 或站点私钥。
-
-## 1. 生成你的配置
-
-在 Linux 管理机上下载本仓库，准备 Node.js 22.17+、npm、Python 3.10+ 和 SSH。部署模板也可从解压后的源码目录运行。
-
-```bash
-cp config.example.json local.json
-# 编辑 local.json，替换域名、公网地址和 SSH 别名
-./deploy.sh plan
+```mermaid
+flowchart TB
+    A["独立 Authentik"] -->|账号认证| B["Headscale 与设备服务"]
+    B -->|设备与策略| C["电脑 / 手机"]
+    B -->|设备与策略| D["另一台电脑 / 服务器 Agent"]
+    C <-->|优先直连| D
+    C <-->|直连不可用| E["自建 DERP"]
+    E <--> D
 ```
 
-## 2. 部署云端
+控制服务器负责注册、下发网络信息与策略。业务流量优先在设备间直接传输，必要时使用自建中继。默认部署模板关闭公共 DERP 列表。部署控制服务不会自动让该主机成为业务节点。
 
-按照[完整步骤](server/README.md)准备独立身份服务、OIDC 密钥和防火墙。首次部署运行 `./deploy.sh all`，仅对空库执行一次初始化，再用 `./deploy.sh check` 验证并取得指纹。已有站点只更新个人设备服务可执行 `./deploy.sh devices`。以上命令都从仓库根目录运行，不会自动修改 Authentik 或覆盖数据库中的访问策略。
+## 运维与开发
 
-## 3. 构建和安装
+- [站点部署与更新](server/README.md) · [设备服务、单点登录与 API 密钥轮换](server/devices/README.md)
+- [加密备份和离线恢复](server/backup/README.md) · [主设备换机与丢失处理](docs/pairing.md)
+- [构建、验证与更新包签名](docs/build.md) · [版本记录](docs/history.md) · [网络基础设施设计](docs/network-extension-plan.md)
 
-回到仓库根目录。客户端构建不依赖 local.json 或 configure.py。构建环境需要 Go 1.24 或更高版本、Node.js 22、bash、curl、zip、unzip、dpkg-deb、flock（util-linux）、GNU 核心工具和支持 MSI 解包的 7z。构建会从上游下载固定版本的依赖并校验哈希。
+自建仍可能产生外部请求。构建需下载依赖，部署涉及 DNS 与证书服务，手动或自动检查更新会联系 GitHub。组网码、二维码、站点私钥、身份目录和备份都应妥善保管。提交问题前请先[清理诊断信息](docs/troubleshooting.md)。
 
-```bash
-node --test tests/*.test.js
-bash tests/migrate.sh
-./packaging/fetch.sh
-./build.sh
-(cd dist && sha256sum -c SHA256SUMS)
-```
-
-同一工作区的桌面构建会排队执行。每个平台打包结束或构建出错时，脚本自动删除本次解压目录。若断电或强制结束进程，下次构建会清理 `.cache/desktop-staging/` 中遗留的临时构建目录。依赖缓存和 `dist/` 中的成品会保留。
-
-将 `dist/` 中对应平台的安装包交付给用户，按上文完成首台初始化。用户点击「登录并注册设备」，在应用内确认本机。同一台电脑的应用内登录和账号中心共用独立浏览器会话，可在设置中清除。设备注册与网页登录分别到期。
-
-Windows 安装器需要管理员权限，使用固定的系统服务目录。检测到其他 Tailscale 安装时会拒绝接管。可兼容版本在原目录更新时可保留设备状态。完整卸载会断网，避免通过唯一的远程连接卸载。外层安装程序未签名，部署前请先在测试机验证安装、连接、升级和卸载。
-
-## 隐私和更新
-
-检查更新、下载更新和为其他电脑下载安装包均先直连 GitHub。直连 6 秒内未取得最终响应头、连接异常中断或返回 502、503、504 时，优先使用环境变量中配置的 HTTP(S) 代理，否则查询系统代理，自动重试一次。中断的安装包会从头下载。请使用可信代理，代理可以看到目标域名。不会扫描本机端口或修改系统设置。取消、证书错误和签名或哈希校验失败均停止操作。旧版本无法直连时，首次请从 Releases 手动下载安装此补丁。
-
-只有点击检查或下载时才访问 GitHub Releases。GitHub 能看到来源 IP 和请求的发布文件名。请求不附带用户、设备名、凭据或组网信息。若维护自己的分支，请更换 desktop/updates.js 中的发布源及 desktop/update-public.pem 公钥，并独立管理签名私钥。
-
-维护者在仓库根目录执行 `./build.sh`，再运行 `node packaging/sign-release.cjs /path/to/signing.key` 生成 Ed25519 签名清单。核对包中没有实际部署信息后，将两个安装包、update.json 和 SHA256SUMS 作为 v版本号 的同一正式 Release 发布。严禁上传签名私钥。清单签名用于应用内检查，不能替代 Windows Authenticode 或发行版签名。
-
-自建控制面不等于完全无外部流量。证书签发、DNS、依赖下载和系统组件仍可能访问外部服务。请根据自己的运行环境审计网络行为。
-
-## 授权
-
-本项目原创代码使用 [MIT 许可证](LICENSE)。第三方软件、二进制文件和商标保留各自的许可与权利。再次分发构建产物前，请核对所有依赖的许可和声明。
+本项目基于 [Headscale](https://github.com/juanfont/headscale)、[Tailscale](https://github.com/tailscale/tailscale)、[Electron](https://github.com/electron/electron) 和 [Headscale UI](https://github.com/munmunmiao/headscale-ui) 等开源项目独立开发，与上游产品无官方关联。原创代码采用 [MIT 许可证](LICENSE)，第三方组件和商标遵循各自的许可。
