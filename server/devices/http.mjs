@@ -1,8 +1,9 @@
+import {open} from 'node:fs/promises'
 import {createServer} from 'node:http'
 import {Failure,ensure} from './inventory.mjs'
 import {prefix} from './session.mjs'
 
-export function api(origin,auth,manage,site,pairs,rotation=()=>null,backup,fleet){
+export function api(origin,auth,manage,site,pairs,rotation=()=>null,backup,fleet,releaseDir='/data/native-release'){
   return createServer({requestTimeout:15000},async(req,res)=>{
     res.setHeader('cache-control','no-store')
     res.setHeader('referrer-policy','no-referrer')
@@ -36,6 +37,19 @@ export function api(origin,auth,manage,site,pairs,rotation=()=>null,backup,fleet
       let command
       try{command=JSON.parse(Buffer.concat(chunks))}catch{}
       ensure(command&&typeof command==='object')
+      if(route==='agent'&&pairs&&['pairStart','pairPoll'].includes(command.op))
+        return res.end(JSON.stringify(await pairs.agent(command,req.headers['x-real-ip']||req.socket.remoteAddress)))
+      if(route==='agent'&&command.op==='update'){
+        ensure(['manifest','signature','archive'].includes(command.part))
+        await fleet(null,command)
+        const file=await open(releaseDir+'/'+command.part,'r').catch(()=>null)
+        ensure(file,404,'missing')
+        res.setHeader('content-type','application/octet-stream')
+        const stream=file.createReadStream()
+        res.once('close',()=>stream.destroy())
+        stream.on('error',()=>res.destroy()).pipe(res)
+        return
+      }
       if(route==="agent"||(route==="v1"&&command.action==="fleet")){
         ensure(fleet,404,"unsupported")
         return res.end(JSON.stringify(await fleet(subject,command,()=>auth.consumeStep(req))))

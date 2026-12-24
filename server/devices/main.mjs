@@ -20,8 +20,9 @@ function rotation(){
     return {state,checkedAt,expiresAt}
   }catch{return null}
 }
-const pairs=pairing(controller,'/data/pairing.db',origin)
-const manage=inventory(controller,'/data/devices.db')
+const servers=fleet(controller,'/data/devices.db',secret)
+const pairs=pairing(controller,'/data/pairing.db',origin,Date.now,servers)
+const manage=inventory(controller,'/data/devices.db',servers.release)
 const site=discovery(origin,issuer,'/data')
 console.info('IsletLink SHA256 '+site.fingerprint)
-api(origin,auth,manage,site,pairs,rotation,backups(secret),fleet(controller,'/data/devices.db',secret)).listen(8080,'0.0.0.0')
+api(origin,auth,manage,site,pairs,rotation,backups(secret),servers).listen(8080,'0.0.0.0')

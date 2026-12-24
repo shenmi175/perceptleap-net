@@ -154,9 +154,8 @@ function renderLocalActions(self,health){
      actions.append(line)
    }
  }else if(auth||data.state==='NeedsLogin'){
-   const login=button(auth?'继续登录':'登录并注册设备',()=>perform('login'),'primary')
-   login.title='使用已有账号登录并确认本机'
-   actions.append(login,button('设备配对',pairView.retry,'link'))
+   if(auth)actions.append(button('继续登录',()=>perform('login'),'primary'))
+   else actions.append(button('加入网络',pairView.retry,'primary'))
    if(auth)actions.append(button('复制登录链接',()=>perform('copyLogin'),'link'))
  }else if(data.state==='Stopped'||data.state==='Starting'){
    const starting=data.state==='Starting'
@@ -371,7 +370,7 @@ function openPanel(key){
  if(key==='about'){
    panel('使用帮助')
    for(const [heading,text] of [
-     ['添加电脑','在本机点「添加设备」复制登录标识。在新电脑选「加入已有网络」，粘贴标识，登录同一账号并确认设备。'],
+     ['添加设备','主设备打开「添加设备」即可查看组网码和二维码。新设备输入组网码或扫码，主设备确认即可。'],
      ['快捷键','Ctrl + 1 / 2 / 3 切换页面，Ctrl + F 查找设备，Esc 收起详情。星标设备始终置顶。'],
      ['设备管理','点击「我的网络」中的设备查看详情。登录后可改名、编辑备注或移除个人设备。删除会立即断开目标设备的私网连接。共享设备仅供查看。'],
      ['后台连接','Ubuntu 由系统服务维护连接。Windows 可保留托盘，或在个人电脑上开启无人值守连接。主动断开后需要手动重连。'],
@@ -494,7 +493,7 @@ $('#refresh').onclick=async()=>{
  try{await refresh();manager.sync(true)}
  finally{setTimeout(()=>{b.disabled=false},450)}
 }
-$('#toggle').onclick=()=>perform(['Starting','Running'].includes(data.state)?'disconnect':'connect')
+$('#toggle').onclick=()=>data.state==='NeedsLogin'?data.auth?perform('login'):pairView.retry():perform(['Starting','Running'].includes(data.state)?'disconnect':'connect')
 $('#clearIdentity').onclick=()=>perform('clearIdentity')
 network.onUpdateRoute(route=>{
  const msg=route==='proxy'?'直连未成功，正在尝试代理…':'正在直连 GitHub…'

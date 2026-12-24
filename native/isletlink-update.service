@@ -1,0 +1,14 @@
+[Unit]
+Description=Check signed IsletLink native releases
+After=network-online.target isletlink-native.service
+ConditionPathExists=/etc/isletlink-native/update-public.pem
+ConditionPathExists=/var/lib/isletlink-native/fleet.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /opt/isletlink-native/update.py
+TimeoutStartSec=15min
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+UMask=0077

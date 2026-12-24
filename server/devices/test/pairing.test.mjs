@@ -203,3 +203,23 @@ test('ambiguous registration is never automatically repeated after restart',asyn
  await assert.rejects(run('approve',{ref,match:c.match}))
  assert.equal(calls.length,1)
 })
+
+test('single group code resolves to an invite, no second code, one signed approval',async()=>{
+ const {run,service,command,join,calls}=lab()
+ await run('setPrimary')
+ const act=(op,input)=>service.device(command(op,{scope:'pair-v1',single:true,server:false,...input}))
+ const inv=await act('issue')
+ assert.equal(inv.number,'000000000')
+ const guest=keys.generate()
+ const proof=op=>keys.proof(guest,origin,{op,number:inv.number})
+ const reserve={action:'reserve',number:inv.number,code:inv.code,proof:proof('reserve')}
+ const {number,ticket}=service.guest({...reserve},'local')
+ assert.throws(()=>service.guest({...reserve},'local'),/code/)
+ const send=op=>service.guest({action:op,number,ticket,proof:keys.proof(guest,origin,{op,ticket,name:'Phone',os:'android',authId:'hskey-authreq-'+'a'.repeat(24)})})
+ send('attach')
+ const {ref}=await act('pending')
+ await assert.rejects(act('approve',{ref,server:true}),/proof/)
+ await act('approve',{ref})
+ assert.equal(send('poll').state,'approved')
+ assert.equal(calls.length,1)
+})

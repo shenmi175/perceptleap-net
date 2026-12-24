@@ -3,7 +3,8 @@
 set -euo pipefail
 umask 077
 digest='@ARCHIVE_SHA256@'
-version=0.4.2
+version=0.6.0
+archive=$(dirname "$(realpath "$0")")/IsletLink-Agent-linux-amd64.tar.gz
 mode=deploy
 if [[ ${1:-} == --prepare ]]; then mode=prepare; shift; fi
 if [[ $# != 3 && $# != 4 ]]; then
@@ -17,6 +18,8 @@ docker compose version
 docker info >/dev/null
 dest=/opt/isletlink-agent-$2
 manifest='@MANIFEST_SHA256@'
+single_previous=2df173bfbd2f9bbd2c2f74c9852740f751a7629293e702a039e2106aa66aaca1
+previous=f41611a4c80fdee7bb3a11c44559e4894306213f1db263d9fdaae6a1ac70006f
 legacy=0af9eddca120e8e126ee73e6d8512fd10a253a5888f5fac9263425a28334964f
 exec 7< /opt
 flock -n 7 || { echo '另一安装正在进行，请稍后重新执行。' >&2; exit 1; }
@@ -28,7 +31,7 @@ if [[ -e $dest || -L $dest ]]; then
   cd "$dest"
   [[ -f SHA256SUMS && ! -L SHA256SUMS ]] || { echo '缺少校验清单，已保留现有目录。' >&2; exit 1; }
   actual=$(sha256sum SHA256SUMS | cut -d' ' -f1)
-  [[ $actual == "$manifest" || $actual == "$legacy" ]] || { echo '现有版本或校验清单不同，已保留原文件。' >&2; exit 1; }
+  [[ $actual == "$manifest" || $actual == "$legacy" || $actual == "$previous" || $actual == "$single_previous" ]] || { echo '现有版本或校验清单不同，已保留原文件。' >&2; exit 1; }
   sha256sum --quiet -c SHA256SUMS
   if [[ -e .env || -L .env ]]; then
     if [[ -L .env ]] || ! printf 'CONTROL_URL=%s\nNODE_NAME=%s\nAPP_NETWORK=%s\nTCP_SERVICES=%s\n' "$1" "$2" "$3" "${4:-}" | cmp -s .env -; then
@@ -39,14 +42,14 @@ if [[ -e $dest || -L $dest ]]; then
     echo "已核验安装文件，继续 $dest"
     exec ./serverctl "$mode" "$@"
   fi
-  # Migrate only an unregistered 0.4.1 installation. Never move active credentials.
+  # Migrate only an unregistered 旧版 installation. Never move active credentials.
   exec 5>>.install.lock 6>>.serverctl.lock
   flock -n 5 && flock -n 6 || { echo "正在部署或接入，请稍后重试。" >&2; exit 1; }
   project=islet-server-$2
   containers=$(docker ps -aq --filter "label=com.docker.compose.project=$project")
   volumes=$(docker volume ls -q --filter "name=${project}_state")
   if [[ -n $containers || -n $volumes || -e credentials || -L credentials ]]; then
-    echo "已有 0.4.1 实例或身份数据，请在 $dest 检查 ./serverctl status。未替换文件。" >&2
+    echo "已有 旧版 实例或身份数据，请在 $dest 检查 ./serverctl status。未替换文件。" >&2
     exit 1
   fi
   upgrade=true
@@ -55,8 +58,10 @@ tmp=$(mktemp -d /opt/.isletlink.XXXXXXXX)
 trap 'rm -rf -- "$tmp"' EXIT
 cd "$tmp"
 file=IsletLink-Agent-linux-amd64.tar.gz
+if [[ -f "$archive" ]]; then cp "$archive" "$file"; else
 curl -q --proto '=https' --proto-redir '=https' -fsSL --retry 2 --connect-timeout 15 --max-time 300 \
   "https://github.com/shenmi175/perceptleap-net/releases/download/agent-v$version/$file" -o "$file"
+fi
 printf '%s  %s\n' "$digest" "$file" | sha256sum -c -
 mkdir agent
 tar -xzf "$file" --no-same-owner -C agent

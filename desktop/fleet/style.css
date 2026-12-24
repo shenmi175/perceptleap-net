@@ -1,15 +1,28 @@
-#fleetEditor .fleet-bar,#fleetEditor .service,#fleetEditor .fields{display:flex;align-items:center;gap:8px;margin:12px 0}
-#fleetEditor .fleet-bar{flex-wrap:wrap}
-#fleetEditor .fleet-bar h2{margin:0 auto 0 0}
-#fleetEditor label{display:block;flex:1;min-width:0;color:var(--muted);font-size:13px}
 #fleetEditor input:not([type=checkbox]){width:100%;background:var(--bg)}
 #fleetEditor input[type=checkbox]{accent-color:var(--solid)}
-#fleetEditor code{display:block;padding:12px;background:var(--bg);border-radius:8px;user-select:text;white-space:pre-wrap;overflow-wrap:anywhere}
 #fleetEditor .fleet-devices label{padding:9px;background:var(--bg);border-radius:8px;margin:7px 0;cursor:pointer}
 #info .fleet-services{padding:14px 0}
 #info .fleet-services small{display:block;color:var(--muted)}
 #info .fleet-route{margin-top:10px;padding:10px;border-radius:8px;background:var(--bg);overflow-wrap:anywhere}
 #info .fleet-route .ok{color:var(--success)}
 #info .fleet-route .warn{color:var(--warning)}
-#fleetEditor button[aria-pressed=true]{color:var(--accent);background:var(--tint);border-color:var(--accent)}
-#fleetEditor code{max-height:130px;overflow:auto;font:12px/1.6 monospace}
+#content .pair-block [role=status]:empty{display:none}
+#info .fleet-actions{display:flex;align-items:center;gap:16px;margin-bottom:12px}
+#info .fleet-actions .danger{margin-left:auto;color:var(--warning)}
+#info .fleet-direction{display:block;margin-top:16px}
+#fleetEditor{display:grid;gap:12px}
+#fleetEditor label{display:flex;align-items:center;gap:8px;overflow-wrap:anywhere}
+#fleetEditor .fleet-devices{max-height:35vh;overflow:auto}
+dialog:has(.access-matrix){width:min(900px,92vw)}
+#content:has(.access-matrix){grid-template-columns:minmax(0,1fr)}
+#fleetEditor.access-matrix{grid-template-columns:minmax(0,1fr)}
+.access-matrix .line{justify-content:space-between}
+.access-matrix small{display:block;color:var(--muted);font-weight:400}
+.access-grid{max-height:48vh;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.access-grid table{width:100%;border-spacing:0;font-size:13px}
+.access-grid th,.access-grid td{padding:10px;text-align:center;border-bottom:1px solid var(--line);white-space:nowrap}
+.access-grid th{position:sticky;top:0;background:var(--panel);z-index:1}
+.access-grid th:first-child{left:0;text-align:left;top:auto}
+.access-grid tr:first-child th:first-child{top:0;z-index:2}
+.access-grid .allowed{color:var(--accent);background:color-mix(in srgb,var(--accent) 9%,transparent);font-weight:700}
+.access-grid p{padding:12px}

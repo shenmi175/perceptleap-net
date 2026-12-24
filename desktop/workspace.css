@@ -29,7 +29,6 @@
 #collapse .narrow{display:none}
 #reach .link{min-height:32px}
 #quick{max-height:calc(100vh - 16px);overflow:auto}
-#content .join-login{display:grid;gap:10px}
 .pair-stages{list-style:none;font-size:12px;color:var(--muted);padding:0;margin:0;justify-content:space-between}
 .pair-stages li{padding:4px 6px;border-bottom:2px solid var(--line)}
 .pair-stages [aria-current]{color:var(--accent);border-color:currentColor;font-weight:650}
@@ -51,8 +50,6 @@
 #settings .preferences{margin-bottom:18px}
 #settings .preferences>div,#settings .preferences label{padding-block:14px}
 #settings .preferences>div>span,#settings .preferences label>span{overflow-wrap:anywhere;min-width:0}
-#setup #accessMode{grid-template-columns:1fr 1fr}
-#setup #usePair{padding:2px 0}
 .welcome .appbar,.welcome .categories{display:none}
 .welcome #settings{display:block}
 .welcome .settings-body{display:grid;align-items:center;height:100%;padding:22px}

@@ -26,7 +26,7 @@ const nameOf=n=>n.givenName||n.given_name||n.name
 const fingerprint=n=>hash(JSON.stringify([String(n.id),n.machineKey??n.machine_key,n.createdAt??n.created_at,n.user.id]))
 const addresses=n=>n.ipAddresses??n.ip_addresses??[]
 
-export function inventory(request,file){
+export function inventory(request,file,release){
   const db=new DatabaseSync(file)
   db.exec('CREATE TABLE IF NOT EXISTS notes (device TEXT PRIMARY KEY, note TEXT NOT NULL)')
   const get=db.prepare('SELECT note FROM notes WHERE device=?')
@@ -58,10 +58,12 @@ export function inventory(request,file){
       ensure(value===nameOf(n),409,'stale')
       if(action==='delete'){
         ensure(!n.online||command.allowOnline===true,409,'online')
-        const {policy}=await request('policy')
-        ensure(typeof policy==='string',503,'policy')
-        // Never release an address explicitly referenced in an ACL without admin review.
-        ensure(!addresses(n).some(ip=>policy.includes(ip)),409,'referenced')
+        if(!release){
+          const {policy}=await request('policy')
+          ensure(typeof policy==='string',503,'policy')
+          // Never release an address explicitly referenced in an ACL without admin review.
+          ensure(!addresses(n).some(ip=>policy.includes(ip)),409,'referenced')
+        }
       }
     }
     const route='node/'+id
@@ -72,7 +74,12 @@ export function inventory(request,file){
       else remove.run(fingerprint(n))
     }else if(action==='delete'){
       ensure(!fresh.online||command.allowOnline===true,409,'online')
-      await request(route,'DELETE')
+      if(release)await release(subject,id,async()=>{
+        const current=(await request(route)).node
+        ensure(current&&owned(current,subject)&&serialize(current).revision===revision&&(!current.online||command.allowOnline===true),409,'stale')
+        await request(route,'DELETE')
+      })
+      else await request(route,'DELETE')
       remove.run(fingerprint(n))
     }else if(action==='expire'){
       await request(route+'/expire','POST')

@@ -7,6 +7,7 @@ import (
 
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"syscall"
 	"testing"
 	"time"
@@ -111,5 +112,88 @@ func TestLiveResolver(t *testing.T) {
 	t.Log(code)
 	if !matched(code) {
 		t.Fatal("DNS mismatch")
+	}
+}
+
+// Requires explicit target identity and address. Uses a temporary store only.
+func TestLiveTransport(t *testing.T) {
+	id, ip := os.Getenv("ISLET_CHECK_NODE"), os.Getenv("ISLET_CHECK_IPV4")
+	if id == "" || ip == "" {
+		t.Skip()
+	}
+	ctx := context.Background()
+	a := fixture(t)
+	a.engine = engine{siteFile: "/etc/perceptleap-net/site.json", fetch: localAPI("/run/perceptleap-net/engine.sock")}
+	s, err := a.engine.read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.observe(s, time.Now().UnixMilli())
+	q := request{V: 1, Op: "benchmark", Owner: s.Owner, Site: s.Site, Node: id, IP: ip}
+	if raw := os.Getenv("ISLET_CHECK_PORT"); raw != "" {
+		port, err := strconv.Atoi(raw)
+		if err != nil || port < 1 || port > 65535 {
+			t.Fatal("port")
+		}
+		watch := q
+		watch.Op = "watchPort"
+		watch.Port = port
+		if a.handle(ctx, watch)["ok"] != true {
+			t.Fatal("watch rejected")
+		}
+		a.Lock()
+		a.checkPorts(ctx, time.Now().UnixMilli())
+		a.Unlock()
+		a.workers.Wait()
+		w := a.watches[id]
+		t.Log("watched TCP", w.Port, w.Code, "DNS", w.DNS)
+		if w.Code != "connected" {
+			t.Fail()
+		}
+	}
+	r := a.handle(ctx, q)
+	t.Log(r)
+	if r["code"] != "ok" || r["mtu"] != 1280 {
+		t.Fail()
+	}
+}
+
+func TestResumeRebind(t *testing.T) {
+	a := fixture(t)
+	dir := t.TempDir()
+	cli := filepath.Join(dir, "cli")
+	if err := os.WriteFile(cli, []byte("#!/bin/sh\ntest \"$1 $2\" = \"debug rebind\" || exit 1\ntouch \"$0.called\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	want := true
+	a.engine = engine{cli: cli, server: "https://test.example", fetch: func(_ context.Context, k string, v any) error {
+		if k == "prefs" {
+			return json.Unmarshal([]byte(encode(prefs{WantRunning: want, ControlURL: "https://test.example"})), v)
+		}
+		return json.Unmarshal([]byte(`{"Self":{"ID":"1","Online":true},"BackendState":"Running"}`), v)
+	}}
+	ctx := context.Background()
+	s, err := a.engine.read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.observe(s, 90000)
+	a.linkCheck = 93000
+	a.recoverLink(ctx, 92999)
+	want = false
+	a.recoverLink(ctx, 93000)
+	if _, err := os.Stat(cli + ".called"); !os.IsNotExist(err) {
+		t.Fatal("manual disconnect overridden")
+	}
+	want = true
+	a.linkCheck = 160000
+	a.recoverLink(ctx, 160000)
+	if a.recoveries != 1 {
+		t.Fatal("rebind failed")
+	}
+	a.linkCheck = 170000
+	a.recoverLink(ctx, 170000)
+	if a.recoveries != 1 {
+		t.Fatal("missing cooldown")
 	}
 }

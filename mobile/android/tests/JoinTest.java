@@ -7,6 +7,10 @@ public final class JoinTest {
         assert !Updater.newer("0.26.0","0.26.0");
         String fp="ab".repeat(32);
         String link="isletlink://pair/net.test.org/123456789/"+fp+"#23ABCDEF";
+        assert new Join(link.replace("#23ABCDEF","#012345"),"",true).code.equals("012345");
+        assert new Join("123456789@net.test.org","012 345",true).code.equals("012345");
+        Join group=new Join("net.test.org/abcd-efgh-2345","",true);
+        assert group.number.equals("000000000")&&group.code.equals("ABCDEFGH2345")&&group.host.equals("net.test.org");
         Join full=new Join(link,"",true);
         assert full.pin.equals(fp)&&full.number.equals("123456789")&&full.code.equals("23ABCDEF");
         Join manual=new Join("123456789@NET.test.org","23ab-cdef",true);

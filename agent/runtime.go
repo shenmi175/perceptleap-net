@@ -34,23 +34,26 @@ type point struct {
 	Up   *float64 `json:"up"`
 }
 type agent struct {
-	routes                         map[string]routeEvidence
-	resolverAt                     int64
-	resolverOK                     bool
-	board                          dashboard
-	pendingScope                   string
-	pendingUntil                   int64
-	pendingCheck                   bool
-	issue                          incident
-	announced, checkDNS, resolving bool
-	requested                      string
-	manualAfter, restartAfter      int64
-	rates                          map[string]obj
-	revision                       uint64
-	changes                        chan struct{}
-	spans                          map[string]span
-	started, lastRecovery          int64
-	recoveries                     int
+	watches                            map[string]portWatch
+	portBusy, testing                  bool
+	benchAfter, rebindAfter, linkCheck int64
+	routes                             map[string]routeEvidence
+	resolverAt                         int64
+	resolverOK                         bool
+	board                              dashboard
+	pendingScope                       string
+	pendingUntil                       int64
+	pendingCheck                       bool
+	issue                              incident
+	announced, checkDNS, resolving     bool
+	requested                          string
+	manualAfter, restartAfter          int64
+	rates                              map[string]obj
+	revision                           uint64
+	changes                            chan struct{}
+	spans                              map[string]span
+	started, lastRecovery              int64
+	recoveries                         int
 
 	sync.Mutex
 	workers                          sync.WaitGroup
@@ -90,6 +93,8 @@ func newAgent(e engine, db store, dir string) *agent {
 }
 func (a *agent) reset() {
 	a.routes = nil
+	a.watches = map[string]portWatch{}
+	a.linkCheck = 0
 	a.generation++
 	if a.cancel != nil {
 		a.cancel()
@@ -135,6 +140,10 @@ func (a *agent) observe(s snapshot, now int64) {
 		a.reset()
 		if s.Owner != "" {
 			a.db.get("pins/"+hash(s.Scope), &a.pins)
+			a.db.get("ports/"+hash(s.Scope), &a.watches)
+			if a.watches == nil {
+				a.watches = map[string]portWatch{}
+			}
 			if a.opts.History {
 				a.events = a.db.events(hash(s.Scope))
 				if len(a.events) > 32 {
@@ -359,6 +368,7 @@ func (a *agent) tick(ctx context.Context) {
 	if changed || resumed {
 		a.routes = nil
 	}
+	previous := a.s
 	a.observe(s, now)
 	if !s.Live || !s.Prefs.CorpDNS {
 		a.resolverAt = 0
@@ -372,6 +382,10 @@ func (a *agent) tick(ctx context.Context) {
 		} else {
 			a.record(now, "网络接口变化")
 		}
+		if previous.Scope == s.Scope && previous.Live && running(s, now) {
+			a.linkCheck = now + 3000
+		}
+		a.resetWatchEvidence()
 		a.samples = map[string][]sample{}
 		a.last = map[string]int64{}
 		a.generation++
@@ -388,6 +402,10 @@ func (a *agent) tick(ctx context.Context) {
 	if now >= a.focus.Until {
 		a.locked = false
 	}
+	if !s.Live || !previous.Live {
+		a.resetWatchEvidence()
+	}
+	a.checkPorts(ctx, now)
 	target := a.next(now)
 	a.scheduleDNS(ctx, s, now)
 	a.track(now)
@@ -401,6 +419,7 @@ func (a *agent) tick(ctx context.Context) {
 	}
 	if err == nil {
 		a.repair(ctx, s, now)
+		a.recoverLink(ctx, now)
 	}
 }
 func (a *agent) loop(ctx context.Context) {

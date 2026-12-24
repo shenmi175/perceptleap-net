@@ -153,3 +153,13 @@ func restartDNS(ctx context.Context) error {
  if ((Get-Service Tailscale).Status -ne 'Running') { exit 1 }
  Restart-Service -Name Tailscale`).Run()
 }
+
+func noFragment(c net.Conn) bool {
+	raw, e := c.(*net.UDPConn).SyscallConn()
+	if e != nil {
+		return false
+	}
+	var err error
+	// IP_DONTFRAGMENT on Winsock.
+	return raw.Control(func(fd uintptr) { err = windows.SetsockoptInt(windows.Handle(fd), windows.IPPROTO_IP, 14, 1) }) == nil && err == nil
+}

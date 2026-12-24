@@ -21,32 +21,74 @@ function clients(nodes){
 function revision(policy,devices){
  return createHash('sha256').update(JSON.stringify([policy,devices])).digest('hex')
 }
-// Only rewrite explicit TCP grants with exactly this tag. Preserve other ACLs verbatim.
-function grants(policy,name,devices){
- const tag=tagFor(name), byPort={},other=[]
- if(!validName(name)||!Array.isArray(policy.acls)||!Array.isArray(policy.tagOwners?.[tag])||policy.tagOwners[tag].length!==0)throw Error('未找到专属服务器标签。')
+// Use the immutable OIDC provider ID, never a mutable username or email.
+function principal(subject,nodes){
+ if(typeof subject!=='string'||!/^https:\/\/[^@\s]+$/.test(subject))return null
+ const owners=nodes.filter(n=>!n.tags?.length&&n.user?.provider==='oidc'&&(n.user.providerId??n.user.provider_id)===subject)
+ if(!owners.length||new Set(owners.map(n=>n.user.id)).size!==1)return null
+ return subject+'@'
+}
+const portOK=p=>/^[1-9]\d{0,4}$/.test(p)&&+p<=65535
+function endpoint(dst){
+ const cut=dst.lastIndexOf(':'),ip=dst.slice(0,cut),port=dst.slice(cut+1)
+ if(!isIP(ip)||!portOK(port))throw Error('invalid endpoint')
+ return {ip,port}
+}
+function reverseRule(rule){
+ return ['tcp','udp'].includes(rule.proto)&&rule.src?.length===1&&/^tag:islet-server-[a-z0-9-]+$/.test(rule.src[0])&&
+ rule.dst.length>0&&rule.dst.every(d=>!!endpoint(d))
+}
+function grants(policy,name,devices,owner=null,proto='tcp'){
+ const tag=tagFor(name),byPort={},outbound={},accounts=new Set(),other=[]
+ function check(ok){if(!ok)throw Error('unmanaged policy')}
+ check(validName(name)&&Array.isArray(policy.acls)&&Array.isArray(policy.tagOwners?.[tag])&&!policy.tagOwners[tag].length)
+ function collect(map,port,ips){
+  const ids=devices.filter(d=>d.ips.some(ip=>ips.includes(ip)))
+  const all=ids.flatMap(d=>d.ips)
+  check(all.length&&all.length===ips.length&&all.every(ip=>ips.includes(ip)))
+  map[port]=[...new Set([...(map[port]||[]),...ids.map(d=>d.id)])]
+ }
  for(const rule of policy.acls){
-  if(!rule.dst?.some(d=>d.startsWith(tag+':'))){other.push(rule);continue}
-  const ids=devices.filter(c=>c.ips.some(ip=>rule.src.includes(ip)))
-  const ips=ids.flatMap(c=>c.ips)
-  if(rule.action!=='accept'||rule.proto!=='tcp'||Object.keys(rule).some(k=>!['src','dst','action','proto'].includes(k))||
-    ips.length!==rule.src.length||!ips.every(ip=>rule.src.includes(ip))||
-    !rule.dst.every(d=>d.startsWith(tag+':')&&/^[1-9]\d{0,4}$/.test(d.slice(tag.length+1))&&+d.slice(tag.length+1)<=65535))
-   throw Error('存在手工规则或失效地址，请在控制端核对。')
+  const reverse=rule.src?.includes(tag)
+  if(!reverse&&!rule.dst?.some(d=>d.startsWith(tag+':'))){other.push(rule);continue}
+  check(rule.action==='accept'&&['tcp','udp'].includes(rule.proto)&&Array.isArray(rule.src)&&rule.dst.length&&
+   Object.keys(rule).every(k=>['src','dst','action','proto'].includes(k)))
+  if(rule.proto!==proto){other.push(rule);continue}
+  if(reverse){
+   check(reverseRule(rule))
+   const targets=rule.dst.map(endpoint)
+   for(const port of new Set(targets.map(t=>t.port)))collect(outbound,port,targets.filter(t=>t.port===port).map(t=>t.ip))
+   continue
+  }
   for(const dst of rule.dst){
-   const key=dst.slice(tag.length+1)
-   byPort[key]=[...new Set([...(byPort[key]||[]),...ids.map(c=>c.id)])]
+   const port=dst.slice(tag.length+1)
+   check(dst.startsWith(tag+':')&&portOK(port)&&!accounts.has(port))
+   if(owner&&rule.src.length===1&&rule.src[0]===owner){
+    check(!byPort[port]);accounts.add(port);byPort[port]=[]
+   }else collect(byPort,port,rule.src)
   }
  }
- return {byPort,other}
+ return {byPort,outbound,accounts,other}
 }
-function change(policy,name,devices,port,ids){
- const {byPort,other}=grants(policy,name,devices)
- if(!Number.isInteger(port)||port<1||port>65535||!Array.isArray(ids)||ids.some(id=>!devices.some(d=>d.id===id)))throw Error('设备或端口无效。')
- byPort[port]=ids
+function change(policy,name,devices,port,ids,{owner=null,account=false,reverse=false,proto='tcp'}={}){
+ const {byPort,outbound,accounts,other}=grants(policy,name,devices,owner,proto)
+ if(!['tcp','udp'].includes(proto)||!Number.isInteger(port)||!portOK(port)||!Array.isArray(ids)||ids.some(id=>!devices.some(d=>d.id===id))||
+    account&&(!owner||reverse||ids.length))throw Error('invalid grant')
+ if(reverse)outbound[port]=ids
+ else{
+  byPort[port]=ids
+  if(account)accounts.add(String(port))
+  else accounts.delete(String(port))
+ }
+ const addresses=list=>devices.filter(c=>list.includes(c.id)).flatMap(c=>c.ips).sort()
+ const tag=tagFor(name)
  for(const [p,list] of Object.entries(byPort)){
-  if(list.length)other.push({action:'accept',proto:'tcp',src:devices.filter(c=>list.includes(c.id)).flatMap(c=>c.ips).sort(),dst:[tagFor(name)+':'+p]})
+  const src=accounts.has(p)?[owner]:addresses(list)
+  if(src.length)other.push({action:'accept',proto,src,dst:[tag+':'+p]})
+ }
+ for(const [p,list] of Object.entries(outbound)){
+  if(list.length)other.push({action:'accept',proto,src:[tag],dst:addresses(list).map(ip=>ip+':'+p)})
  }
  return {...policy,acls:other}
 }
-export {routes,validName,clients,revision,tagFor,grants,change}
+export {routes,validName,clients,revision,tagFor,grants,change,principal,reverseRule}

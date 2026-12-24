@@ -1,57 +1,41 @@
-const {commands}=require("./install")
 const {request}=require('../devices/client')
-let ticket,session,busy=false
+let session,busy=false,epoch=0
 async function handle(value,auth,confirm,origin,copy){
- const {op,name,port,ids,routes,revision,network}=value
- if(op==="copyCode"||op==="copyCommand"){
-  if(!ticket||ticket.until<Date.now()||ticket.name!==name)return {error:"接入码已失效。"}
-  if(op==="copyCommand"&&!Object.hasOwn(ticket.commands,value.mode))return {error:"请选择部署方式。"}
-  copy(op==="copyCode"?ticket.code:ticket.commands[value.mode],true);return {ok:true}
- }
+ const {op,name,port,ids,revision}=value
  if(busy)return {error:'操作正在进行，请稍后刷新。'}
- busy=true
+ const passive=op==='list'&&value.passive
+ if(!passive){busy=true;epoch++}
+ const version=epoch
  try{
   if(op==='list'){
    if(value.passive&&!session&&!auth.partition)return {login:true}
    let result=await request(session||auth.partition,{action:'fleet',op})
+   if(passive&&version!==epoch)return {}
    if(result.login){
     session=null
     if(value.login)session=await auth.stepUp()
     else if(!value.passive&&await auth.renew())session=auth.partition
     if(session)result=await request(session,{action:'fleet',op})
    }
-   if(ticket&&result.servers){
-    const pending=result.servers.find(s=>s.pending&&s.name===ticket.name&&s.until===ticket.until&&s.until>Date.now())
-    if(pending)pending.canCopy=true
-    else ticket=null
-   }
    return result
   }
-  if(!['issue','cancel','grant'].includes(op)||!/^[a-z](?:[a-z0-9-]{0,45}[a-z0-9])?$/.test(name))return {error:'服务器名称应以小写字母开头，最多 47 位。'}
-  if(op==='issue'&&(!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$/.test(network)||['host','bridge','none'].includes(network)||typeof routes!=='string'||!/^[a-z0-9=:,-]*$/.test(routes)))return {error:'请检查专用 Docker 网络和端口映射。'}
-  if(op==='issue'){
-   const ports=new Set()
-   for(const item of routes?routes.split(','):[]){
-    const match=/^([1-9]\d{0,4})=([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?):([1-9]\d{0,4})$/.exec(item)
-    if(!match||ports.has(match[1])||+match[1]>65535||+match[3]>65535||/^\d+$/.test(match[2])||['agent','ip6-localhost','localhost'].includes(match[2]))return {error:'请填写容器别名和 1–65535 的端口，私网端口不能重复。'}
-    ports.add(match[1])
-   }
-  }
-  const detail=op==='grant'?name+' · TCP '+port+'\n允许的设备编号 '+(ids.join('、')||'无，撤销此端口的专属授权'):name+' · '+origin
-  if(!await confirm({issue:'生成一次性接入码？',cancel:'取消待接入服务器？',grant:'更新端口授权？'}[op],detail+'\n请重新验证管理员身份。'))return {cancel:true}
+  const titles={group:'保存设备分组？',ungroup:'删除分组并撤销关联授权？',cancel:'取消待接入服务器？',grant:'更新端口授权？',rename:'更改私网名称？',note:'保存服务器备注？',remove:'从网络移除服务器？'}
+  if(!Object.hasOwn(titles,op)||!['group','ungroup'].includes(op)&&!/^[a-z](?:[a-z0-9-]{0,45}[a-z0-9])?$/.test(name))return {error:'请检查服务器名称。'}
+  const {nodeId,account,reverse,proto='tcp',group,label}=value
+  let detail=(name||label)+' · '+origin
+  if(op==='group'||op==='ungroup')detail+='\n关联规则 '+value.count+' 条。成员变更会同步影响所有关联端口。'
+  if(op==='grant'){
+   if(!Array.isArray(ids)||!Number.isInteger(port)||port<1||port>65535)return {error:'请检查授权端口。'}
+   detail+='\n'+(reverse?'服务器 → 个人设备':'个人设备 → 服务器')+' · '+proto.toUpperCase()+' '+port+'\n'+
+    (group?'动态分组 · '+label:account?'当前账号所有个人设备，包含未来加入的设备':ids.length?'设备编号 '+ids.join('、'):'撤销此方向和端口的专属授权')
+  }else if(op==='remove')detail+='\n将撤销双向专属授权并断开连接。重新接入需要再次配对。'
+  else if(op==='rename')detail+='\n新名称 '+value.value+'，私网域名将随之改变。'
+  if(!await confirm(titles[op],detail+'\n请验证管理员身份。'))return {cancel:true}
   const verified=await auth.stepUp()
   if(!verified)return {cancel:true}
-  const result=await request(verified,{action:'fleet',op,name,port,ids,routes,revision})
-  if(result.ok){
-   session=verified
-   if(op==="cancel"&&ticket?.name===name)ticket=null
-   if(op==='issue'){
-    const options=commands(origin,name,network,routes)
-    ticket={code:result.code,name,until:result.until,commands:options}
-    return {ok:true,until:result.until,commands:options}
-   }
-  }
+  const result=await request(verified,{action:'fleet',op:op==='grant'&&(proto==='udp'||group)?'rule':op,name,port,ids,revision,nodeId,account,reverse,proto,group,label,value:value.value})
+  if(result.ok)session=verified
   return result
- }finally{busy=false}
+ }finally{if(!passive)busy=false}
 }
-module.exports={handle,clear(){session=null;ticket=null}}
+module.exports={handle,clear(){epoch++;session=null}}

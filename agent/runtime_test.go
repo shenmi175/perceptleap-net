@@ -185,7 +185,7 @@ func TestUpdateBoundary(t *testing.T) {
 			t.Fatal(v)
 		}
 	}
-	if !newer("0.25.1") {
+	if !newer("0.34.1") {
 		t.Fatal()
 	}
 	if _, e := verify([]byte("{}"), "test"); e == nil {

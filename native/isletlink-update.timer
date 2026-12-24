@@ -1,0 +1,8 @@
+[Unit]
+Description=Daily native Agent update check
+[Timer]
+OnCalendar=*-*-* 04:00:00
+RandomizedDelaySec=40m
+Persistent=true
+[Install]
+WantedBy=timers.target

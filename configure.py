@@ -50,7 +50,7 @@ files = [
         "bootstrap.sh", "install.sh", "policy.json", "identity/register.py")),
     *("server/devices/" + f for f in ("callback.py", "sso.py", "rotation.py", "rotation.sh", "compose.yaml", "location.conf",
         "install.sh", "package.json", "package-lock.json")),
-    *("server/devices/" + f + ".mjs" for f in ("fleet", "policy", "backup", "discovery", "http", "inventory", "main", "pairing", "session")),
+    *("server/devices/" + f + ".mjs" for f in ("fleet", "groups", "policy", "backup", "discovery", "http", "inventory", "main", "pairing", "session")),
 ]
 for name in files:
     source, target = root/name, out/name

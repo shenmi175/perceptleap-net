@@ -20,14 +20,14 @@ MOCK
 printf '#!/bin/bash\nexit 0\n' > install
 cp install chown
 chmod +x install chown docker
-code=isl1-$(printf '%064d' 1)
-printf '\ncommand\nisl1-short\n  %s  \r\n%s\n' "$code" "$code" | ./serverctl join >out 2>&1
+code=net.test/ABCD-EFGH-2345
+printf '\ncommand\n123456789\nshort\n123456789\n%s\n123456789\n%s\n' "$code" "$code" | ./serverctl join >out 2>&1
 test -e started
 test ! -e credentials/server/auth.key
-for text in 未收到 格式不符 不完整 重新生成; do grep -q "$text" out; done
+for text in 组网码 重新生成; do grep -q "$text" out; done
 if grep -q "$code" out; then exit 1; fi
 if ./serverctl join </dev/null >out 2>&1; then exit 1; fi
-grep -q 'serverctl join' out
+test ! -e credentials/server/auth.key
 touch existing
 if ./serverctl join </dev/null >out 2>&1; then exit 1; fi
 grep -q 已有 out

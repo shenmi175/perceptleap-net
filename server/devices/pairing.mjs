@@ -1,17 +1,18 @@
 import {createHash,createPublicKey,randomBytes,randomInt,verify} from 'node:crypto'
 import {DatabaseSync} from 'node:sqlite'
+import {validName,routes} from './policy.mjs'
 import {ensure} from './inventory.mjs'
 
 const hash=s=>createHash('sha256').update(s).digest('hex')
 const token=()=>randomBytes(24).toString('hex')
-const code=()=>Array.from({length:8},()=> '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'[randomInt(32)]).join('')
+const code=(length=8)=>Array.from({length},()=> '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'[randomInt(32)]).join('')
 const digits=()=>String(randomInt(1000000)).padStart(6,'0')
 const personal=(node,subject)=>node?.user?.provider==='oidc'&&node.user.providerId===subject&&!node.tags?.length
 const active=n=>n.online&&(!n.expiry||n.expiry.startsWith('0001-')||Date.parse(n.expiry)>Date.now())
 
 // The public endpoint can reserve one invitation and supply one pending Headscale
 // request. It cannot choose a user, issue a credential or register a node.
-export function pairing(request,file,origin,now=Date.now){
+export function pairing(request,file,origin,now=Date.now,fleet){
   const db=new DatabaseSync(file)
   db.exec(`CREATE TABLE IF NOT EXISTS masters(subject TEXT PRIMARY KEY, id TEXT, machine TEXT, pub TEXT UNIQUE, number TEXT UNIQUE);
     CREATE TABLE IF NOT EXISTS audit(at INTEGER, actor TEXT, event TEXT, node TEXT);
@@ -71,32 +72,71 @@ export function pairing(request,file,origin,now=Date.now){
     for(const [k,v] of invites)if(now()>=v.until){if(v.result==='registering')continue;drop(k);if(!v.result)audit(v.subject,'timeout',v.owner)}
     for(const [k,v] of attempts)if(now()>=v.until)attempts.delete(k)
   }
+  function verifyPin(body,ip){
+    clean()
+    const bucket=attempts.get(ip)||{count:0,until:now()+60000}
+    ensure(++bucket.count<=20&&attempts.size<4096,429,'limit')
+    attempts.set(ip,bucket)
+    if(body.number==='000000000'){
+      ensure(typeof body.code==='string'&&/^[2-9A-HJ-NP-Z]{12}$/.test(body.code),403,'code')
+      const digest=hash(body.code)
+      for(const [number,candidate] of invites){
+        if(candidate.single&&candidate.digest===digest){body.number=number;break}
+      }
+    }
+    const item=invites.get(body.number)
+    ensure(item&&!item.guest,403,'code')
+    if(typeof body.code!=='string'||hash(body.code)!==item.digest){
+      if(++item.failures>=5){drop(body.number);audit(item.subject,'locked',item.owner)}else save(body.number,item)
+      ensure(false,403,'code')
+    }
+    return item
+  }
+  // The Agent only receives a random polling capability. Approval binds its
+  // digest to this name and mapping before a one-use tagged key can be claimed.
+  function agent(body,ip){
+    ensure(fleet&&validName(body.name)&&typeof body.number==='string'&&/^\d{9}$/.test(body.number))
+    if(body.op==='pairStart'){
+      try{ensure(routes(body.routes).length<=16)}catch{ensure(false)}
+      const item=verifyPin(body,ip)
+      ensure(item.unified,409,'unsupported')
+      const ticket=token()
+      Object.assign(item,{guest:'agent',ticket:hash(ticket),name:body.name,os:'server',
+        kind:body.kind==='native'?'native':'docker',routes:body.routes,ref:token(),match:digits()})
+      delete item.digest
+      save(body.number,item)
+      audit(item.subject,'server-requested',item.owner)
+      return {ok:true,ticket,number:body.number,match:item.match,until:item.until}
+    }
+    ensure(body.op==='pairPoll'&&typeof body.ticket==='string'&&/^[a-f0-9]{48}$/.test(body.ticket))
+    clean()
+    const item=invites.get(body.number)
+    if(item?.guest==='agent'&&item.ticket===hash(body.ticket)){
+      ensure(item.name===body.name&&item.routes===body.routes,403,'ended')
+      if(!item.result||item.result==='registering')return {ok:true,state:'pending'}
+      ensure(item.result==='approved',410,'ended')
+    }
+    return fleet(null,{op:'claim',name:body.name,routes:body.routes,code:body.ticket})
+  }
   function guest(body,ip){
     clean()
     ensure(['reserve','attach','poll','withdraw'].includes(body?.action))
-    const item=invites.get(body.number)
     if(body.action==='reserve'){
-      const bucket=attempts.get(ip)||{count:0,until:now()+60000}
-      ensure(++bucket.count<=20&&attempts.size<4096,429,'limit')
-      attempts.set(ip,bucket)
-      ensure(item&&!item.guest,403,'code')
-      if(typeof body.code!=='string'||hash(body.code)!==item.digest){
-        if(++item.failures>=5){drop(body.number);audit(item.subject,'locked',item.owner)}else save(body.number,item)
-        ensure(false,403,'code')
-      }
+      const number=body.number,item=verifyPin(body,ip)
       const claim=signed(body.proof,null,false)
-      ensure(claim.op==='reserve'&&claim.number===body.number)
+      ensure(claim.op==='reserve'&&claim.number===number)
       item.guest=body.proof.pub
       delete item.digest
       const ticket=token()
       item.ticket=hash(ticket)
       save(body.number,item)
-      return {ok:true,ticket,until:item.until}
+      return {ok:true,ticket,number:body.number,until:item.until}
     }
+    const item=invites.get(body.number)
     ensure(typeof body.ticket==='string'&&typeof body.number==='string',410,'ended')
     const ticket=hash(body.ticket)
     const receipt=body.action==='poll'&&db.prepare('SELECT * FROM receipts WHERE ticket=? AND number=? AND expiry>?').get(ticket,body.number,now())
-    ensure(receipt||(item?.guest&&item.ticket===ticket),410,'ended')
+    ensure(receipt||(item?.guest&&item.guest!=='agent'&&item.ticket===ticket),410,'ended')
     const cmd=signed(body.proof,receipt?receipt.guest:item.guest,false)
     ensure(cmd.ticket===body.ticket&&cmd.op===body.action)
     if(receipt)return {ok:true,state:'approved',until:receipt.expiry}
@@ -171,8 +211,12 @@ export function pairing(request,file,origin,now=Date.now){
     if(cmd.op==='pending'){
       if(!item)return {ok:true,state:'ended'}
       ensure(!cmd.invite||cmd.invite===item.invite,410,'ended')
-      const {ref,name,os,until,result,nodeId}=item
-      return {ok:true,reserved:!!item.guest,state:result||(ref?'requested':'waiting'),ref,name,os,until,nodeId}
+      if(cmd.followServer===true){
+        ensure(device&&cmd.invite===item.invite&&item.guest==='agent'&&item.result==='approved',410,'ended')
+        return {ok:true,name:item.name,os:'server',...await fleet.pairStatus(sub,item)}
+      }
+      const {ref,name,os,until,result,nodeId,routes,kind}=item
+      return {ok:true,reserved:!!item.guest,state:result||(ref?'requested':'waiting'),ref,name,os,until,nodeId,routes,kind}
     }
     if(cmd.op==='cancel'){
       ensure(item&&cmd.ref===item.invite&&!item.result,410,'ended')
@@ -184,10 +228,11 @@ export function pairing(request,file,origin,now=Date.now){
     ensure(n.machineKey===m.machine,403,'owner')
     if(cmd.op==='issue'){
       ensure(invites.size<2048,429,'limit')
-      const invite=token(),value=code(),until=now()+300000
-      save(m.number,{invite,subject:sub,owner:m.id,digest:hash(value),until,failures:0})
+      const single=cmd.single===true,unified=single||cmd.pin===true
+      const invite=token(),value=single?code(12):unified?digits():code(),until=now()+300000
+      save(m.number,{invite,unified,single,subject:sub,owner:m.id,digest:hash(value),until,failures:0})
       audit(sub,'issued',m.id)
-      return {ok:true,number:m.number,invite,code:value,until}
+      return {ok:true,number:single?'000000000':m.number,invite,code:value,until}
     }
     ensure(['approve','reject'].includes(cmd.op)&&item?.ref&&item.ref===cmd.ref&&!item.result&&now()<item.until,410,'ended')
     if(cmd.op==='reject'){
@@ -196,10 +241,27 @@ export function pairing(request,file,origin,now=Date.now){
       audit(sub,'rejected',m.id)
       return {ok:true}
     }
-    if(cmd.match!==item.match){
+    if(item.single)ensure(cmd.single===true&&device&&cmd.server===(item.guest==='agent'),403,'proof')
+    else if(cmd.match!==item.match){
       if(++item.failures>=5){item.result='rejected';audit(sub,'locked',m.id)}
       save(m.number,item)
       ensure(false,403,'match')
+    }
+    if(item.guest==='agent'){
+      ensure(fleet&&cmd.server===true,403,'fleetAdmin')
+      // The /primary path has verified the registered key, nonce, live
+      // machine and owner above. Older session clients still consume reauth.
+      if(!device)step()
+      item.result='registering'
+      save(m.number,item)
+      try{
+        await fleet.authorizePair(sub,item)
+      }catch(e){delete item.result;save(m.number,item);throw e}
+      item.result='approved'
+      item.until=now()+300000
+      save(m.number,item)
+      audit(sub,'server-approved',m.id)
+      return {ok:true,os:'server'}
     }
     const {users}=await request('user')
     const matches=users.filter(u=>u.name===n.user.name)
@@ -226,7 +288,7 @@ export function pairing(request,file,origin,now=Date.now){
     queue=op.catch(()=>{})
     return op
   }
-  return {guest,handle:enqueue,device:body=>enqueue(null,body,null,true),primaryId:sub=>master(sub)?.id,async canWrite(sub,command){
+  return {guest,agent,handle:enqueue,device:body=>enqueue(null,body,null,true),primaryId:sub=>master(sub)?.id,async canWrite(sub,command){
     const m=master(sub)
     if(!m)return true
     if(!command.proof)return false

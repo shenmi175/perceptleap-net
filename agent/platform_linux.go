@@ -210,3 +210,14 @@ func checkedRestart(uid string) error {
 func backgroundCommand(ctx context.Context, name string, args ...string) *exec.Cmd {
 	return exec.CommandContext(ctx, name, args...)
 }
+
+func noFragment(c net.Conn) bool {
+	raw, e := c.(*net.UDPConn).SyscallConn()
+	if e != nil {
+		return false
+	}
+	var err error
+	return raw.Control(func(fd uintptr) {
+		err = syscall.SetsockoptInt(int(fd), syscall.IPPROTO_IP, syscall.IP_MTU_DISCOVER, syscall.IP_PMTUDISC_DO)
+	}) == nil && err == nil
+}

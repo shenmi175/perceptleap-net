@@ -12,10 +12,12 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 /** Guest only. No device administration or reusable key is issued to the phone. */
 final class Join {
-    static final Pattern LINK=Pattern.compile("isletlink://pair/([a-z0-9.-]+)/([0-9]{9})/([a-f0-9]{64})#([2-9A-HJ-NP-Z]{8})",Pattern.CASE_INSENSITIVE);
+    static final Pattern LINK=Pattern.compile("isletlink://pair/([a-z0-9.-]+)/([0-9]{9})/([a-f0-9]{64})#((?:[0-9]{6}|[2-9A-HJ-NP-Z]{8}|[2-9A-HJ-NP-Z]{12}))",Pattern.CASE_INSENSITIVE);
+    static final Pattern GROUP=Pattern.compile("([a-z0-9.-]+)/([2-9A-HJ-NP-Z]{4}-?[2-9A-HJ-NP-Z]{4}-?[2-9A-HJ-NP-Z]{4})",Pattern.CASE_INSENSITIVE);
     static final Pattern HOST=Pattern.compile("(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}");
     static final SecureRandom RNG=new SecureRandom();
-    final String host,origin,number,code;
+    final String host,origin,code;
+    String number;
     String pin;
     byte[] seed;
     String ticket;
@@ -29,8 +31,11 @@ final class Join {
     }
     Join(String input,String manual,boolean pair) {
         String target=input.trim().replace("\u200b","").replace("\ufeff","");
-        Matcher m=LINK.matcher(target);
-        if(pair&&m.matches()){
+        Matcher m=LINK.matcher(target),group=GROUP.matcher(target);
+        if(pair&&group.matches()){
+            host=group.group(1).toLowerCase(Locale.US);number="000000000";pin="";
+            code=group.group(2).replace("-","").toUpperCase(Locale.US);
+        }else if(pair&&m.matches()){
             host=m.group(1).toLowerCase(Locale.US);number=m.group(2);
             pin=m.group(3).toLowerCase(Locale.US);code=m.group(4).toUpperCase(Locale.US);
         }else{
@@ -39,7 +44,7 @@ final class Join {
             host=parts[parts.length-1].toLowerCase(Locale.US).replaceFirst("^https://","").replaceFirst("/$","");
             number=pair?parts[0]:"";pin="";
             code=pair?manual.replaceAll("[-\\s]","").toUpperCase(Locale.US):"";
-            if(pair&&!code.matches("[2-9A-HJ-NP-Z]{8}"))throw new IllegalArgumentException();
+            if(pair&&!code.matches("(?:[0-9]{6}|[2-9A-HJ-NP-Z]{8}|[2-9A-HJ-NP-Z]{12})"))throw new IllegalArgumentException();
         }
         if(host.length()>253||!HOST.matcher(host).matches())throw new IllegalArgumentException();
         origin="https://"+host;
@@ -106,6 +111,10 @@ final class Join {
         JSONObject result=new JSONObject(request("pair",body));
         if(!result.getBoolean("ok"))throw new IOException("service");
         if(op.equals("reserve")){
+            if(number.equals("000000000")){
+                number=result.getString("number");
+                if(!number.matches("[1-9][0-9]{8}"))throw new IOException("service");
+            }
             ticket=result.getString("ticket");expires=result.getLong("until");
             if(!ticket.matches("[a-f0-9]{48}"))throw new IOException("service");
         }

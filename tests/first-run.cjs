@@ -39,11 +39,9 @@ app.once('browser-window-created',(_,win)=>{
        if(q('#servers').hidden||!q('#workspace').hidden||!q('[data-page=home]').hidden)return false
        if(!(await network.call('login')).error)return false
        if(q('#accountFields').hidden||!q('#serverFields').hidden)return false
-       q('#usePair').click()
-       if(q('#pairFields').hidden||q('#pairCode').disabled||!q('#pairCode').required)return false
-       q('#pairTarget').value='isletlink://pair/test'
-       q('#pairTarget').dispatchEvent(new Event('input'))
-       if(!q('#pairCode').parentElement.hidden||q('#pairCode').required)return false
+       if(q('#pairCode'))return false
+       q('#loginId').value='isletlink://pair/test'
+       q('#loginId').dispatchEvent(new Event('input'))
        const pairSubmit=async(cancel=false)=>{
          q('#setup .primary').click()
          if(q('#setup .primary').textContent!=='正在请求配对…')throw Error('no progress')
@@ -57,11 +55,10 @@ app.once('browser-window-created',(_,win)=>{
          return q('#setup [role=status]').textContent
        }
        if(!(await pairSubmit()).includes('缺少'))return false
-       q('#pairTarget').value='isletlink://pair/vpn.sample.test/123456789/'+'a'.repeat(64)+'#ABCD6789'
+       q('#loginId').value='isletlink://pair/vpn.sample.test/123456789/'+'a'.repeat(64)+'#ABCD6789'
        if(!(await pairSubmit(true)).includes('已取消'))return false
-       q('#useAccount').click()
-       if(!q('#pairTarget').disabled)return false
        q('#loginId').value='alex@vpn.sample.test'
+       q('#loginId').dispatchEvent(new Event('input'))
        const submit=async()=>{
          q('#setup .primary').click()
          while(q('#setup .primary').disabled)await new Promise(r=>setTimeout(r,10))
@@ -72,7 +69,7 @@ app.once('browser-window-created',(_,win)=>{
        if(!(await submit()).includes('不匹配'))return false
        q('#sitePin').value='a'.repeat(64)
        await submit()
-       q('#useAccount').click()
+       q('#useServer').click()
        return !q('#accountFields').hidden
      })()`)
      assert(ready)
@@ -95,7 +92,8 @@ app.once('browser-window-created',(_,win)=>{
        assert(relaunch)
        relaunch=false
        const failPair=async()=>wc.executeJavaScript(`(async()=>{
-         if(document.querySelector('#pairFields').hidden)document.querySelector('#usePair').click()
+         document.querySelector('#loginId').value='isletlink://pair/vpn.sample.test/123456789/'+'a'.repeat(64)+'#ABCD6789'
+         document.querySelector('#loginId').dispatchEvent(new Event('input'))
          const b=document.querySelector('#setup .primary')
          b.click()
          b.click()
@@ -118,24 +116,22 @@ app.once('browser-window-created',(_,win)=>{
        }
        discovery.discover=discover
        global.fetch=async()=>Response.json({error:'code'},{status:403})
-       assert.match(await failPair(),/配对码错误/)
+       assert.match(await failPair(),/组网码错误/)
        assert(!relaunch)
        let requests=0
        global.fetch=async(url,options)=>{
          requests++
          assert.equal(url,'https://vpn.sample.test/_islet/devices/pair')
          assert.equal(JSON.parse(options.body).action,'reserve')
-         return Response.json({ok:true,ticket:'b'.repeat(48),until:Date.now()+300000})
+         assert.equal(JSON.parse(options.body).number,'000000000')
+         return Response.json({ok:true,number:'123456789',ticket:'b'.repeat(48),until:Date.now()+300000})
        }
        app.relaunch=({args})=>{relaunch=args.includes('--continue-pair')}
        await wc.executeJavaScript(`(async()=>{
-         if(document.querySelector('#pairFields').hidden)document.querySelector('#usePair').click()
+         document.querySelector('#loginId').value='vpn.sample.test/ABCD-EFGH-2345'
+         document.querySelector('#loginId').dispatchEvent(new Event('input'))
          const b=document.querySelector('#setup .primary')
-         b.click()
-         while(!document.querySelector('#pairReview').open)await new Promise(r=>setTimeout(r,10))
-         const accept=document.querySelector('#pairAccept')
-         accept.click()
-         accept.click()
+         if(document.querySelector('#pairReview').open)throw Error('unexpected confirmation')
          while(b.disabled)await new Promise(r=>setTimeout(r,10))
        })()`)
        assert.equal(requests,1)

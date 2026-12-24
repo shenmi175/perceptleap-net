@@ -166,10 +166,7 @@ button.ip.copied,.copied i{color:var(--success)}
 #setup label{display:grid;gap:6px}
 #setup input{padding:10px 12px;background:var(--bg);width:100%}
 #setup button{justify-self:start;flex:none}
-#accessMode{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;background:var(--bg);border-radius:10px}
-#accessMode button{width:100%;border-color:transparent;background:transparent;color:var(--muted)}
-#accessMode button[aria-pressed=true]{color:var(--accent);background:var(--panel);border-color:var(--line);font-weight:600}
-#accountFields,#serverFields,#pairFields{display:grid;gap:12px}
+#accountFields,#serverFields{display:grid;gap:12px}
 #setup #sitePin{font:clamp(11px,1.15vw,14px) monospace}
 #setup [role=status]{overflow-wrap:anywhere}
 #setup small{line-height:1.6}
@@ -184,7 +181,8 @@ button.ip.copied,.copied i{color:var(--success)}
 .pair-block{display:grid;gap:12px;background:var(--bg);border-radius:12px;padding:16px}
 .pair-block input{width:100%}
 .pair-digits{font:600 28px/1.4 monospace;letter-spacing:.1em;color:var(--accent);text-align:center;user-select:all}
-#pairCode{text-transform:uppercase}
+.pair-codes .group-code{display:block;flex:0 0 100%;text-align:center;font:600 16px/1.5 monospace;color:var(--accent)}
+.pair-block small:empty{display:none}
 #content .pair-block code{background:var(--panel)}
 #primaryState{overflow-wrap:anywhere}
 #pairHost{display:block;overflow-wrap:anywhere;user-select:text;color:var(--accent);padding:12px;background:var(--bg);border-radius:9px;margin:16px 0}

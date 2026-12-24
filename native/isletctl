@@ -1,0 +1,227 @@
+#!/usr/bin/python3
+"""Linux host Agent. All enrollment credentials stay in the root-only state directory."""
+import fcntl
+import hashlib
+import ipaddress
+import select
+import socket
+import threading
+import getpass
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+import fleet
+
+ROOT = Path(__file__).resolve().parent
+STATE = Path('/var/lib/isletlink-native')
+BIND = STATE / 'binding.json'
+KEY = STATE / 'enroll.key'
+SOCKET = '--socket=/run/isletlink-native/engine.sock'
+fleet.TOKEN = STATE / 'fleet.json'
+os.umask(0o077)
+os.environ.pop('TCP_SERVICES', None)
+os.environ['TS_NO_LOGS_NO_SUPPORT'] = 'true'
+
+
+def cli(*args):
+    return subprocess.run([ROOT / 'tailscale', SOCKET, *args], check=True,
+                          stdout=subprocess.PIPE, timeout=55).stdout
+
+
+def join(name):
+    if not re.fullmatch('[a-z](?:[a-z0-9-]{0,45}[a-z0-9])?', name):
+        sys.exit('名称请使用小写字母开头的主机名，最长 47 位。')
+    if any(STATE.iterdir()):
+        sys.exit('已有身份，请运行 isletctl status 或 systemctl restart isletlink-native。')
+    entry = getpass.getpass('组网码：') if sys.stdin.isatty() else sys.stdin.readline(320).strip()
+    host = entry.partition('/')[0].lower()
+    if not re.fullmatch(r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{1,63}', host):
+        sys.exit('请粘贴包含站点域名的完整组网码。')
+    cfg = dict(name=name, url='https://' + host, tag='tag:islet-server-' + name)
+    print('接入站点', host, flush=True)
+    fleet.claim(dict(cfg, services={}, kind='native'), KEY, entry)
+    BIND.write_text(json.dumps(cfg))
+
+
+def inspect(cfg):
+    snap = json.loads(cli('status', '--json'))
+    own = snap.get('Self') or {}
+    ready = snap['BackendState'] == 'Running' and bool(own.get('ID')) and bool(own.get('TailscaleIPs'))
+    if ready:
+        prefs = json.loads(cli('debug', 'prefs'))
+        if prefs['ControlURL'].rstrip('/') != cfg['url'] or own.get('Tags') != [cfg['tag']]:
+            sys.exit('站点或标签不匹配，已停止。')
+        ready = Path('/sys/class/net/islet0').exists()
+    return dict(ready=ready, state=snap['BackendState'], id=own.get('ID'),
+                addresses=own.get('TailscaleIPs'), dns=own.get('DNSName'), name=cfg['name'])
+
+
+CHECK = Path('/etc/isletlink-native/check-peer')
+MAGIC = b'ISLET01!'
+
+
+def peer_map():
+    snap = json.loads(cli('status', '--json'))
+    if snap['BackendState'] != 'Running':
+        raise ValueError('offline')
+    return snap['Self'], [n for n in (snap.get('Peer') or {}).values() if n.get('InNetworkMap')]
+
+
+def resolve(name):
+    _, peers = peer_map()
+    matches = []
+    for n in peers:
+        dns = n.get('DNSName', '').rstrip('.').lower()
+        if dns and name.rstrip('.').lower() in (dns, dns.partition('.')[0]):
+            matches.append(dict(dns=dns, addresses=n['TailscaleIPs'], online=n.get('Online', False)))
+    if len(matches) != 1:
+        sys.exit('未找到唯一可见节点。')
+    print(json.dumps(matches[0]))
+
+
+def pair():
+    ident, src = CHECK.read_text().split()
+    own, peers = peer_map()
+    local = next(ip for ip in own['TailscaleIPs'] if ':' not in ip)
+    if not all(ipaddress.ip_address(ip) in ipaddress.ip_network('100.64.0.0/10') for ip in (src, local)):
+        raise ValueError('private IPv4 required')
+    if not any(str(n['ID']) == ident and src in n['TailscaleIPs'] and n.get('Online') for n in peers):
+        raise ValueError('peer inactive')
+    return local, src
+
+
+def transfer(conn):
+    with conn:
+        try:
+            conn.settimeout(14)
+            with conn.makefile('rb') as reader:
+                if reader.read(8) != MAGIC:
+                    return
+                block = reader.read(2 << 20)
+                if len(block) == 2 << 20:
+                    conn.sendall(hashlib.sha256(block).digest() + block)
+        except OSError:
+            pass
+
+
+def diagnostics():
+    # One authorized peer, one interface. Losing the map closes both listeners.
+    worker = None
+    next_test = 0
+    while CHECK.exists():
+        try:
+            local, src = pair()
+            with socket.socket() as tcp, socket.socket(type=socket.SOCK_DGRAM) as udp:
+                tcp.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                for sock in (tcp, udp):
+                    sock.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, b'islet0\0')
+                    sock.bind((local, 45174))
+                tcp.listen(2)
+                while True:
+                    until = time.monotonic() + 5
+                    budget = 32
+                    while time.monotonic() < until:
+                        ready, _, _ = select.select([tcp, udp], [], [], max(0, until-time.monotonic()))
+                        if udp in ready:
+                            packet, addr = udp.recvfrom(1300)
+                            if (budget and addr[0] == src and packet.startswith(MAGIC)
+                                    and len(packet) in (64, 512, 1000, 1200, 1252)):
+                                budget -= 1
+                                udp.sendto(packet, addr)
+                        if tcp in ready:
+                            conn, addr = tcp.accept()
+                            if addr[0] != src or time.monotonic() < next_test or (worker and worker.is_alive()):
+                                conn.close()
+                            else:
+                                next_test = time.monotonic() + 10
+                                worker = threading.Thread(target=transfer, args=(conn,), daemon=True)
+                                worker.start()
+                    if pair() != (local, src):
+                        break
+        except (ValueError, OSError, KeyError, StopIteration, subprocess.SubprocessError):
+            time.sleep(5)
+
+
+def run(cfg):
+    auth = json.loads(fleet.TOKEN.read_text())
+    if auth['routes'] or cfg['tag'] != 'tag:islet-server-' + cfg['name']:
+        sys.exit('仅支持无映射的专属服务器身份。')
+    proc = subprocess.Popen([ROOT / 'tailscaled', SOCKET, '--statedir=' + str(STATE),
+                             '--no-logs-no-support', '--tun=islet0'])
+    try:
+        for _ in range(80):
+            if proc.poll() is not None:
+                sys.exit('网络引擎已退出。')
+            try:
+                info = inspect(cfg)
+                break
+            except subprocess.CalledProcessError:
+                time.sleep(.25)
+        else:
+            sys.exit('网络引擎未就绪。')
+        if KEY.exists() and not info['ready']:
+            cli('up', '--login-server=' + cfg['url'], '--hostname=' + cfg['name'],
+                '--auth-key=file:' + str(KEY), '--accept-dns=false', '--accept-routes=false',
+                '--timeout=45s')
+        if CHECK.exists():
+            threading.Thread(target=diagnostics, daemon=True).start()
+        failed = False
+        while proc.poll() is None:
+            info = inspect(cfg)
+            if info['ready']:
+                KEY.unlink(missing_ok=True)
+                try:
+                    fleet.send(cfg, op='report', token=auth['token'], id=str(info['id']),
+                               kind='native', health=[], version=(ROOT / 'VERSION').read_text().strip(),
+                               auto=Path('/etc/systemd/system/timers.target.wants/isletlink-update.timer').is_symlink())
+                    if failed:
+                        print('健康上报已恢复。', flush=True)
+                    failed = False
+                except Exception:
+                    if not failed:
+                        print('健康上报失败，30 秒后重试。', flush=True)
+                    failed = True
+            try:
+                proc.wait(timeout=30 if info['ready'] else 3)
+            except subprocess.TimeoutExpired:
+                continue
+        sys.exit('网络引擎已退出。')
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            proc.wait(timeout=10)
+
+
+def main():
+    if os.geteuid():
+        sys.exit('请使用 sudo isletctl。')
+    STATE.mkdir(mode=0o700, exist_ok=True)
+    args = sys.argv[1:]
+    if args[:1] == ['join'] and len(args) <= 2:
+        lock = os.open(STATE, os.O_RDONLY)
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        join(args[1] if len(args) == 2 else os.uname().nodename.lower().split('.')[0])
+        subprocess.run(['systemctl', 'enable', '--now', 'isletlink-native'], check=True)
+    elif len(args) == 2 and args[0] == 'resolve':
+        resolve(args[1])
+    elif args in (['run'], ['status']):
+        cfg = json.loads(BIND.read_text())
+        if args == ['run']:
+            run(cfg)
+        else:
+            info = inspect(cfg)
+            print(json.dumps(info))
+            sys.exit(0 if info['ready'] else 1)
+    else:
+        sys.exit('isletctl join [name] | status | resolve <name>')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (ValueError, OSError, subprocess.SubprocessError, KeyError) as error:
+        sys.exit('Agent 未就绪，请检查网络和服务日志。' + type(error).__name__)

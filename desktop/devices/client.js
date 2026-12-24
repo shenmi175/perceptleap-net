@@ -62,7 +62,7 @@ function management(partition,identity,net,confirm,send=request){
         if(!check.devices.some(n=>n.id===id&&n.revision===revision))return {error:messages.stale}
         if(action==='expire'||action==='delete'){
           if(current===id)return {error:'不能从这里移除本机，请使用本机断开或卸载选项。'}
-          const text=action==='delete'?'删除将立即中断该设备的私网连接。再次接入需要重新注册，私网地址可能变化。':'此设备需要重新登录才能再次连接。'
+          const text=action==='delete'?'删除将中断私网连接并清理该设备的专属服务器授权。再次接入需要重新注册，私网地址可能变化。':'此设备需要重新登录才能再次连接。'
           if(!await confirm((action==='delete'?'移除设备':'使设备下线')+'「'+value+'」？',text))return {cancel:true}
         }
       }

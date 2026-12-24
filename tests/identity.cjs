@@ -16,6 +16,7 @@ const fs=require('node:fs')
     shell.openExternal=async()=>{globalThis.externalCalls++}
   })
   const start=Date.now()
+  await p.getByRole('button',{name:'加入网络',exact:true}).click({timeout:10000})
   await p.getByRole('button',{name:'登录并注册设备'}).click({timeout:10000})
   await app.evaluate(async({BrowserWindow})=>{
    for(let i=0;i<150;i++){

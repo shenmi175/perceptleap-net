@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const version = "0.25.0"
+const version = "0.34.0"
 
 var instance atomic.Pointer[agent]
 
@@ -30,6 +30,8 @@ func setLocked(locked bool) {
 }
 
 type request struct {
+	IP                                                   string
+	Port                                                 int
 	Compare                                              []string
 	Minutes                                              int64
 	After                                                uint64
@@ -48,6 +50,9 @@ func bad(s string) obj { return obj{"error": s, "v": 1} }
 func (a *agent) handle(ctx context.Context, q request) obj {
 	if q.V != 1 {
 		return bad("version")
+	}
+	if q.Op == "benchmark" {
+		return a.benchmark(ctx, q)
 	}
 	if q.Op == "wait" {
 		return a.wait(ctx, q.After)
@@ -69,6 +74,8 @@ func (a *agent) handle(ctx context.Context, q request) obj {
 	now := time.Now().UnixMilli()
 	s := a.s
 	switch q.Op {
+	case "watchPort":
+		return a.watch(q)
 	case "health":
 		var latest int64
 		for _, rows := range a.samples {
@@ -239,6 +246,13 @@ func (a *agent) handle(ctx context.Context, q request) obj {
 		for id, points := range a.samples {
 			list = append(list, obj{"id": id, "points": points, "quality": quality(points, now)})
 		}
+		watches := map[string]portWatch{}
+		for id, w := range a.watches {
+			if n := s.Nodes[id]; n != nil && n.ip() == w.IP {
+				watches[id] = w
+			}
+		}
+		meta["portWatches"] = watches
 		meta["samples"] = list
 		meta["lastPaths"] = a.routes
 		if a.opts.History {

@@ -179,20 +179,37 @@ func (e engine) probe(ctx context.Context, s snapshot, n *node) (sample, error) 
 	return result, nil
 }
 func diagnose(ctx context.Context, s snapshot) string {
+	return lookupDNS(ctx, s, false)
+}
+func diagnosePeer(ctx context.Context, s snapshot) string {
+	return lookupDNS(ctx, s, true)
+}
+func lookupDNS(ctx context.Context, s snapshot, peer bool) string {
 	name := strings.TrimSuffix(s.Status.Self.DNSName, ".")
 	tail := s.Status.CurrentTailnet
 	if !s.Prefs.CorpDNS || tail == nil || !tail.MagicDNSEnabled || tail.MagicDNSSuffix == "" || !strings.HasSuffix(name, "."+tail.MagicDNSSuffix) {
 		return "disabled"
 	}
-	ips, err := net.DefaultResolver.LookupHost(ctx, name+".")
-	if err != nil || len(ips) == 0 {
-		return "missing"
-	}
+	sysctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	defer cancel()
+	ips, err := net.DefaultResolver.LookupHost(sysctx, name+".")
 	// An assigned address is not necessarily published in MagicDNS.
 	// Compare partial results against the tunnel's own resolver, never a public fallback.
 	private := &net.Resolver{PreferGo: true, Dial: func(c context.Context, network, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(c, network, "100.100.100.100:53")
 	}}
+	if err != nil || len(ips) == 0 {
+		if peer {
+			resolved, e := private.LookupHost(ctx, name+".")
+			if e == nil && len(resolved) > 0 {
+				if dnsMatch(s.Status.Self.TailscaleIPs, resolved, func() ([]string, error) { return resolved, nil }) == "conflict" {
+					return "conflict"
+				}
+				return "system"
+			}
+		}
+		return "missing"
+	}
 	return dnsMatch(s.Status.Self.TailscaleIPs, ips, func() ([]string, error) { return private.LookupHost(ctx, name+".") })
 }
 

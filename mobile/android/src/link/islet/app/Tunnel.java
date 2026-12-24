@@ -133,7 +133,7 @@ public final class Tunnel extends android.net.VpnService implements IPNService {
                 if(enrollment){
                     engine.encryptToPref("pending-pair","");
                     if(join.pairing()){
-                        show("正在验证配对码");
+                        show("正在验证组网码");
                         join.send("reserve","","");
                         join.checkpoint(engine,null);
                     }
@@ -179,7 +179,7 @@ public final class Tunnel extends android.net.VpnService implements IPNService {
                     if(ending)return;
                     match=result.getString("match");
                     if(!match.matches("[0-9]{6}"))throw new IOException("service");
-                    show("请在主设备核对数字");
+                    show("等待主设备批准");
                 }else if(authId!=null){
                     JSONObject r;
                     try{
@@ -201,7 +201,7 @@ public final class Tunnel extends android.net.VpnService implements IPNService {
                         }
                         match=r.getString("match");
                         if(!match.matches("[0-9]{6}"))throw new IOException("service");
-                        show("请在主设备核对数字");
+                        show("等待主设备批准");
                     }
                     if("rejected".equals(result))throw new IOException("rejected");
                     if("failed".equals(result))throw new IOException("failed");
@@ -253,7 +253,7 @@ public final class Tunnel extends android.net.VpnService implements IPNService {
         switch(String.valueOf(e.getMessage())){
             case "trust":case "site":msg="站点签名、地址或指纹不匹配，请核对服务器。";break;
             case "first":msg="请先在桌面端使用域名和公钥指纹初始化服务器。";break;
-            case "denied":case "code":msg="配对码不正确、已使用或失效，请在主设备重新生成。";break;
+            case "denied":case "code":msg="组网码不正确、已使用或失效，请在主设备重新生成。";break;
             case "proof":msg="签名校验失败，请开启手机自动校时后重试。";break;
             case "limit":msg="请求过于频繁，请稍后再试。";break;
             case "ended":msg="配对已取消或过期，请在主设备重新生成。";break;

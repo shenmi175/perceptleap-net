@@ -9,11 +9,11 @@ const {generate,proof,publicKey,parsePair}=require('./pair-keys')
 const discovery=require('./discovery')
 const site=require('./site')
 const store=name=>path.join(app.getPath('userData'),name+'.bin')
-const errors={primary:'本机授权已被撤销或转移，请核对主设备。',owner:'无法核实主设备身份，请确认设备在线且未过期。',match:'数字不匹配，请重新核对新设备上的六位数字。',controller:'控制端未完成注册，请检查设备列表后重新配对。',replay:'请求已处理，请刷新状态。',code:'配对码错误、已使用或已过期。',limit:'尝试次数过多，请稍后重试。',ended:'配对已结束，请重新生成配对码。',
-  incomplete:'配对链接缺少 # 后的临时码。请重新复制完整链接，或分开输入编号和配对码。',
+const errors={fleetAdmin:'这台主设备所属账号没有服务器管理权限。',duplicate:'该服务器名称已被使用，请检查设备列表。',policy:'网络策略与服务器标签冲突，未批准加入。',unsupported:'请先升级设备服务。',primary:'本机授权已被撤销或转移，请核对主设备。',owner:'无法核实主设备身份，请确认设备在线且未过期。',match:'数字不匹配，请重新核对新设备上的六位数字。',controller:'控制端未完成注册，请检查设备列表后重新配对。',replay:'请求已处理，请刷新状态。',code:'组网码错误、已使用或已过期。',limit:'尝试次数过多，请稍后重试。',ended:'配对已结束，请重新生成组网码。',
+  incomplete:'配对链接缺少 # 后的临时码。请重新复制组网码。',
   dns:'找不到组网域名，请检查 DNS 和网络连接。',timeout:'连接组网服务器超时，请检查网络或代理设置。',unreachable:'无法连接组网服务器，请检查 HTTPS 连接和代理设置。',
-  mismatch:'站点签名或指纹不匹配，已停止配对。',proof:'配对签名验证失败，请同步系统时间后重新生成配对码。',
-  pairFormat:'请粘贴完整配对链接，或输入 9 位编号@组网域名 和 8 位配对码。',secure:'请解锁系统密钥环后重试。',site:'站点不匹配，请核对组网域名。',
+  mismatch:'站点签名或指纹不匹配，已停止配对。',proof:'配对签名验证失败，请同步系统时间后重新生成组网码。',
+  pairFormat:'请输入完整组网码。',secure:'请解锁系统密钥环后重试。',site:'站点不匹配，请核对组网域名。',
   offline:'请先连接本机并确认设备在线。',locked:'请解锁主设备并将屿连窗口切回前台，再次确认。',busy:'正在验证身份，请稍候。',failed:'配对服务暂时不可用，请刷新重试。'}
 function save(name,value){
  if(!safeStorage.isEncryptionAvailable()||(process.platform==='linux'&&safeStorage.getSelectedStorageBackend?.()==='basic_text'))throw Error('secure')
@@ -35,7 +35,7 @@ function connectionError(e){
 }
 async function post(server,body,route='pair'){
  const r=await fetch(server+'/_islet/devices/'+route,{method:'POST',redirect:'error',credentials:'omit',
-   signal:AbortSignal.timeout(route==='primary'?25000:10000),headers:{'Content-Type':'application/json','X-Islet-Client':'desktop'},body:JSON.stringify(body)}).catch(e=>{throw connectionError(e)})
+   signal:AbortSignal.timeout(route==='primary'&&body.action!=='issue'?25000:10000),headers:{'Content-Type':'application/json','X-Islet-Client':'desktop'},body:JSON.stringify(body)}).catch(e=>{throw connectionError(e)})
  const result=await r.json()
  if(!r.ok||result?.ok!==true)throw Error(errors[result?.error]?result.error:'failed')
  return result
@@ -46,15 +46,17 @@ async function reserve(input,reviewPair,progress=()=>{}){
  try{host=site.hostname(network)}catch{throw Error('pairFormat')}
  if(site.server&&site.server!=='https://'+host)throw Error('site')
  if(site.fingerprint&&pin&&pin!==site.fingerprint)throw Error('mismatch')
- if(!await reviewPair(host))return
+ if(number!=='000000000'&&!await reviewPair(host))return
  progress('正在验证站点签名…')
  const config=await discovery.discover(host,site.fingerprint||pin).catch(e=>{throw connectionError(e)})
  if(!config.enrolled||site.server&&(site.server!==config.server||site.issuer!==config.issuer))throw Error('site')
- progress('正在验证配对码…')
+ progress('正在验证组网码…')
  const key=generate()
  const result=await post(config.server,{action:'reserve',number,code,proof:proof(key,config.server,{op:'reserve',number})})
  if(!/^[0-9a-f]{48}$/.test(result.ticket)||!Number.isSafeInteger(result.until))throw Error('failed')
- save('pair-claim',{key,number,server:config.server,fingerprint:config.fingerprint,ticket:result.ticket,until:result.until,pairVersion:config.pairVersion})
+ const assigned=number==='000000000'?result.number:number
+ if(!/^[1-9][0-9]{8}$/.test(assigned))throw Error('failed')
+ save('pair-claim',{key,number:assigned,server:config.server,fingerprint:config.fingerprint,ticket:result.ticket,until:result.until,pairVersion:config.pairVersion})
  return config
 }
 function masterKey(id){
@@ -76,10 +78,10 @@ function pairing(win,net,auth,verifyLogin,confirm,reviewPair){
    return r.login?{error:'请在「账号与帮助」登录本机组网账号。',login:true}:r
  }
  async function primary(input){
-   const {op,ref,match}=input
-   const s=await net.status(),id=s.self?.nodeId
+   const {op,ref}=input
+   const [s]=await Promise.all([net.status(),op==='pending'?null:verifyLogin()])
+   const id=s.self?.nodeId
    if(!id||s.state!=='Running'||s.self.online===false)throw Error('offline')
-   if(op!=='pending')await verifyLogin()
    if(op==='setPrimary'){
      unlocked()
      if(!await confirm('将本机设为主设备？','请重新登录同一账号。原主设备将失去授权资格，未完成的配对也会取消。此后仅本机可修改个人设备或批准配对。'))return {cancel:true}
@@ -96,17 +98,12 @@ function pairing(win,net,auth,verifyLogin,confirm,reviewPair){
    }
    const key=masterKey(id)
    if(op==='primaryStatus'&&!key)return call({action:op,id,pub:''})
-   if(!key)return {error:'请在设置中重新验证主设备。'}
+   if(!key)return {code:'primary',error:'请在已指定的主设备上发码，或将本机设为主设备。'}
    if(['pending','primaryStatus'].includes(op)){
      if(locked||powerMonitor.getSystemIdleState(600)==='locked')throw Error('locked')
    }else unlocked()
    if(op==='unsetPrimary'&&!await confirm('取消本机的主设备资格？','待处理的配对会失效，已接入的设备保留。'))return {cancel:true}
-   if(op==='approve'){
-     if(typeof match!=='string'||!/^\d{6}$/.test(match))return {error:'请填写新设备上的六位数字。'}
-     if(!await reviewPair(null,match))return {cancel:true}
-     unlocked()
-   }
-   const command={action:op,proof:proof(key,site.server,{scope:'pair-v1',op,id,ref,match,invite:op==='pending'?input.invite:undefined})}
+   const command={action:op,proof:proof(key,site.server,{scope:'pair-v1',op,id,ref,single:true,server:input.server===true,invite:op==='pending'?input.invite:undefined,followServer:op==='pending'&&input.followServer===true})}
    let result
    try{
      result=op==='unsetPrimary'?await call(command):await post(site.server,command,'primary')
@@ -121,9 +118,10 @@ function pairing(win,net,auth,verifyLogin,confirm,reviewPair){
    if(result.ok&&op==='unsetPrimary'){forget('pair-primary');session=null}
    if(result.ok&&op==='issue'){
      const host=new URL(site.server).hostname
-     result.target=result.number+'@'+host
-     link={text:'isletlink://pair/'+host+'/'+result.number+'/'+site.fingerprint+'#'+result.code,until:result.until}
-     if(/^[a-f0-9]{64}$/.test(site.fingerprint))result.qr=require('./qr')(link.text)
+     if(result.number!=='000000000'||!/^[2-9A-HJ-NP-Z]{12}$/.test(result.code))throw Error('unsupported')
+     result.group=host+'/'+result.code.match(/.{4}/g).join('-')
+     link={text:result.group,until:result.until}
+     if(/^[a-f0-9]{64}$/.test(site.fingerprint))result.qr=require('./qr')('isletlink://pair/'+host+'/'+result.number+'/'+site.fingerprint+'#'+result.code)
    }
    return result
  }
@@ -161,7 +159,7 @@ function pairing(win,net,auth,verifyLogin,confirm,reviewPair){
    clear(){session=null;link=null},
    async handle(input){
      const op=input?.op
-     if(op==='copyLink'){
+     if(op==='copyGroup'){
        unlocked()
        if(!link||link.until<=Date.now())throw Error('ended')
        const {text,until}=link

@@ -18,7 +18,7 @@ function request(body,socket=endpoint){
      if(error)reject(error)
      else resolve(result)
    }
-   c.setTimeout(body.op==='probe'?21000:body.op==='wait'?16000:3500,()=>finish(Error('timeout')))
+   c.setTimeout(['probe','benchmark'].includes(body.op)?21000:body.op==='wait'?16000:3500,()=>finish(Error('timeout')))
    c.once('error',finish)
    c.once('close',()=>finish(Error('closed')))
    c.once('connect',()=>c.write(JSON.stringify({...body,v:1})+'\n'))

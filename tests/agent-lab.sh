@@ -8,7 +8,7 @@ name=islet-$(cat /proc/sys/kernel/random/uuid)
 base=python:3.10-slim-bookworm
 work=$(mktemp -d)
 cleanup(){
-  docker rm -f "$name-fleet" "$name-control" "$name-owner" "$name-guest" "$name-app" "$name-storage" "$name-target" "$name-server" >/dev/null 2>&1 || true
+  docker rm -f "$name-fleet" "$name-control" "$name-owner" "$name-later" "$name-guest" "$name-app" "$name-storage" "$name-target" "$name-server" >/dev/null 2>&1 || true
   docker volume rm "$name-app-state" "$name-storage-state" "$name-server-state" >/dev/null 2>&1 || true
   docker network rm "$name" >/dev/null || true
   rm -rf "$work"
@@ -54,7 +54,7 @@ else:
     raise AssertionError("Stale plan accepted")
 manage(cmd,"rollback",folder)
 PY
-image=isletlink/agent:0.4.2
+image=isletlink/agent:0.6.0
 common+=(-v "$work/ca.crt:/lab.crt:ro" -e SSL_CERT_FILE=/lab.crt -e TS_NO_LOGS_NO_SUPPORT=true)
 client(){
   local node=$1 id=$2
@@ -78,6 +78,16 @@ agent(){
   docker logs "$name-$node"
   return 1
 }
+if [[ ${ISLET_NATIVE_LAB:-0} == 1 ]]; then
+ # Seed an immutable provider identity only in the disposable controller.
+ docker exec "$name-control" python -c 'import sqlite3
+with sqlite3.connect("/tmp/db.sqlite") as db:
+ assert db.execute("UPDATE users SET provider=?,provider_identifier=? WHERE id=1",("oidc","https://lab.test/owner")).rowcount==1'
+ docker restart "$name-control" >/dev/null
+ docker exec -d "$name-control" sh -c 'hs -c /tmp/config.yaml serve >/tmp/server.log 2>&1'
+ sleep 2
+fi
+if [[ ${ISLET_PATH_LAB:-0} == 1 ]]; then source tests/path-lab.sh; exit 0; fi
 client owner 1
 client guest 2
 if [[ ${ISLET_FLEET_LAB:-0} == 1 ]];then

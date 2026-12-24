@@ -371,7 +371,7 @@ async function handle(op,value){
   if(op==='configure'&&!configured)return configureSite(value)
   if(!configured){
     if(!['settings','setting','uninstall','checkUpdates','installUpdate','cancelUpdate'].includes(op))
-      return {error:'请先选择设备配对、账号登录或服务器配置。'}
+      return {error:'请先粘贴组网码或登录组网账号。'}
   }
   if(op==='resetSettings'){
     if(!Object.hasOwn(categories,value))throw Error('Invalid input')
@@ -470,6 +470,16 @@ async function handle(op,value){
     copy(auth,true)
     return {ok:true}
   }
+  if(op==='benchmark'||op==='watchPort'){
+    if(!configured||!visible()||screenLocked||sleeping||changing)return {code:'changed'}
+    const s=await net.status()
+    const n=require('./network').resolveDevice(s,value)
+    if(!n?.online||s.stale||n.ip!==value.ip||s.self?.nodeId!==value.owner||n.nodeId===value.owner)return {code:'changed'}
+    const port=op==='watchPort'?value.port:0
+    if(!Number.isInteger(port)||port<0||port>65535)return {code:'invalid'}
+    return require('./background/agent').request({op,site:s.siteId,owner:s.self.nodeId,node:n.nodeId,ip:n.ip,port})
+      .catch(()=>({code:'agent'}))
+  }
   if(['testService','testConnection','diagnoseDNS'].includes(op)){
     const result=await (op==='testService'?net.service(value):op==='testConnection'?background.test(value):net.checkDNS(value))
     if(op==='testService')watchdog.record(result.code==='connected'?'TCP 连接成功':'TCP 未建立连接')
@@ -488,18 +498,6 @@ async function handle(op,value){
     await automatic.read(visible())
     background.accept(s)
     return snapshot(s,background.view(s))
-  }
-  if(op==='loginHint'||op==='copyLoginHint'){
-    const host=new URL(site.server).hostname
-    const account=(await net.status().catch(()=>null))?.account
-    const user=typeof account==='string'?account.split('@')[0].trim():''
-    const hasUser=/^[^@\s/]{1,128}$/.test(user)
-    const text=hasUser?user+'@'+host:host
-    if(op==='copyLoginHint'){
-      if(text!==value)return {error:'当前账号已变化，请重新打开「添加设备」。'}
-      copy(text)
-    }
-    return {text,hasUser}
   }
   if(op==='downloadClient'){
     if(!['linux','win32','android'].includes(value)||transfer||updateRequest)return {error:'请检查平台或等待当前下载结束。'}
@@ -558,7 +556,7 @@ async function configureSite(value){
       const progress=text=>{if(!win.isDestroyed())win.webContents.send('pair-progress',text)}
       const config=await pairing.reserve(value,reviewPair,progress)
       if(!config)return {cancel:true}
-      progress('请完成系统授权，屿连将重启并显示核对数字。')
+      progress('请完成系统授权，屿连将重启并等待批准。')
       try{return await installSite(config,true)}catch{pairing.forget('pair-claim');return {error:'系统授权未完成，请重新申请配对。'}}
     }
     const {network,pin}=discovery.loginTarget(value)

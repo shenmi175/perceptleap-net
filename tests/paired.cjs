@@ -39,7 +39,7 @@ const assert=require('node:assert/strict')
        if(op==='sessions')return {}
        if(op==='pair'){
          if(c.op==='setPrimary')globalThis.primary=true
-         if(c.op==='issue')return {ok:true,qr,invite:'session',target:'123456789@net.test',code:'ABCD6789',until:Date.now()+300000}
+         if(c.op==='issue')return {ok:true,qr,invite:'session',target:'123456789@net.test',group:'net.test/ABCD-EFGH-2345',until:Date.now()+300000}
          if(c.op==='attach')return {ok:true,match:'112233',until:Date.now()+30000}
          if(c.op==='withdraw')globalThis.withdrawn=true
          if(c.op==='poll'){
@@ -49,15 +49,13 @@ const assert=require('node:assert/strict')
          if(c.op==='pending'&&globalThis.approved)return {ok:true,state:'approved',nodeId:'2'}
          if(c.op==='pending')return {ok:true,state:'requested',ref:'guest',name:'Laptop',os:'android'}
          if(c.op==='approve'){
-           globalThis.approved=c.match==='012345'&&c.ref==='guest'
+           globalThis.approved=!c.match&&c.ref==='guest'
            globalThis.attempts=(globalThis.attempts||0)+1
            return {error:'超时',code:'timeout'}
          }
          if(c.op==='cancel')globalThis.cancelled=c.ref==='session'
          return {ok:true,primary:!!globalThis.primary,number:'123456789'}
        }
-       if(op==='loginHint')return {text:'alex@net.sample.test',hasUser:true}
-       if(op==='copyLoginHint')return {ok:c==='alex@net.sample.test'}
        if(op==='copy')return {ok:true}
        if(op==='downloadClient'){globalThis.requested=c;return {ok:true}}
        if(op!=='devices')throw Error(op)
@@ -71,18 +69,17 @@ const assert=require('node:assert/strict')
        return {ok:true}
      }
      ipcMain.handle('net',handle)
-   },require('../desktop/qr')('isletlink://pair/net.test/123456789/'+'ab'.repeat(32)+'#ABCD6789'))
+   },require('../desktop/qr')('isletlink://pair/net.test/123456789/'+'ab'.repeat(32)+'#012345'))
    await p.click('#refresh')
    await p.waitForSelector('#list .rowname')
    await p.click('[data-page=settings]')
    await p.click('[data-section=identity]')
    await p.click('#setPrimary')
-   await p.waitForSelector('#primaryState:text("123456789")')
+   await p.waitForSelector('#primaryState:text("本机为主设备")')
    await p.click('[data-page=home]')
    const issue=async()=>{
      await p.click('#workspace [data-open=addDevice]')
-     await p.getByText('生成配对码',{exact:true}).click()
-     await p.waitForSelector('.pair-digits:text("ABCD-6789")')
+     await p.waitForSelector('.group-code:text("net.test/ABCD-EFGH-2345")')
      await p.waitForSelector('.pair-codes canvas')
      const size=await p.locator('.pair-codes canvas').boundingBox()
      assert(size.width>=170&&size.width===size.height)
@@ -91,17 +88,16 @@ const assert=require('node:assert/strict')
    await issue()
    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().forEach(w=>w.webContents.send('hide-pair-code')))
    await p.waitForSelector('.pair-codes canvas',{state:'detached'})
-   assert.equal(await p.locator('.pair-digits').count(),0)
+   assert.equal(await p.locator('.group-code').count(),0)
    await p.click('#close')
-   await p.waitForTimeout(200)
+   for(let i=0;i<40&&!await app.evaluate(()=>globalThis.cancelled);i++)await p.waitForTimeout(100)
    assert(await app.evaluate(()=>globalThis.cancelled))
    await issue()
    const approve=p.getByText('允许加入',{exact:true})
    await approve.waitFor()
    assert.equal(await p.locator('.pair-codes canvas').count(),0)
    assert.match(await p.locator('.pair-block').innerText(),/Android/)
-   assert(await approve.isDisabled())
-   await p.getByLabel('核对数字').fill('012345')
+   assert(await approve.isEnabled())
    await p.evaluate(()=>{
      const observer=new MutationObserver(()=>{
        if(document.body.innerText.includes('已批准，等待设备上线')){
@@ -117,7 +113,7 @@ const assert=require('node:assert/strict')
    await p.click('#close')
    await p.waitForTimeout(200)
    await p.evaluate(()=>pairView.attach())
-   await p.waitForSelector('.pair-block, .pair-digits')
+   await p.waitForSelector('.pair-block, button:has-text("撤回请求")')
    await p.waitForFunction(()=>!document.querySelector('dialog').open)
    assert(await app.evaluate(()=>globalThis.retried&&!globalThis.withdrawn))
    console.log('Primary selection, cancellation and approval UI OK')

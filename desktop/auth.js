@@ -72,7 +72,7 @@ function identity(parent){
     const wc=view.webContents
     const entry=active={view,wc,url,step,partition,silent:!!resolve&&!step,resolve}
     const current=()=>active===entry&&alive()&&!wc.isDestroyed()
-    const title=step?'重新登录以设置主设备':url===accountURL?'账号中心':url===base+'login'?'登录屿连':'登录并注册设备'
+    const title=step?'重新验证身份':url===accountURL?'账号中心':url===base+'login'?'登录屿连':'登录并注册设备'
     wc.setWindowOpenHandler(()=>({action:'deny'}))
     for(const event of ['will-navigate','will-redirect','will-frame-navigate']){
       wc.on(event,(e,target)=>{if(!current()||!allowed(e.url||target))e.preventDefault()})

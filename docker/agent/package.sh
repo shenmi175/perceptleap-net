@@ -2,11 +2,11 @@
 # Export only the public deployment files and the image, never a live project directory.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-out=dist/agent-0.4.2
+out=dist/agent-0.6.0
 mkdir -p "$out" .cache
 tmp=$(mktemp -d "$PWD/.cache/agent-bundle.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
-image=isletlink/agent:0.4.2
+image=isletlink/agent:0.6.0
 test "$(docker image inspect "$image" --format '{{.Architecture}} {{.Config.User}}')" = 'amd64 65532:65532'
 docker save "$image" -o "$tmp/isletlink-agent.tar"
 cp docker/agent/{compose.yaml,compose.host.yaml,compose.server.yaml,README.md,example.env,serverctl,SERVER.md} "$tmp/"

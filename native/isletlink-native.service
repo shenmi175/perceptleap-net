@@ -1,0 +1,23 @@
+[Unit]
+Description=IsletLink Linux host Agent
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/var/lib/isletlink-native/binding.json
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/opt/isletlink-native/isletctl run
+RuntimeDirectory=isletlink-native
+RuntimeDirectoryMode=0700
+StateDirectory=isletlink-native
+StateDirectoryMode=0700
+UMask=0077
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+Environment=TS_NO_LOGS_NO_SUPPORT=true
+
+[Install]
+WantedBy=multi-user.target

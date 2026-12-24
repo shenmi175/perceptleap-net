@@ -3,7 +3,7 @@ set +x
 set -euo pipefail
 cd "$(dirname "$0")"
 umask 077
-image=isletlink/agent:0.4.2
+image=isletlink/agent:0.6.0
 key=credentials/server/auth.key
 compose(){ docker compose --env-file .env -f compose.server.yaml "$@"; }
 validate(){
@@ -97,49 +97,38 @@ case ${1:-help} in
       exit 1
     fi
     check_identity
-    echo '请在桌面点击「复制接入码」，粘贴后按 Enter。输入时不显示字符，Ctrl+C 退出。' >&2
     while true; do
-      if ! IFS= read -rsp "IsletLink code: " code; then
-        echo "已停止输入。稍后可运行 cd $PWD && ./serverctl join" >&2
-        exit 2
-      fi
+      IFS= read -rsp '组网码（输入隐藏）: ' invite || exit 2
       echo >&2
-      code=${code#"${code%%[![:space:]]*}"}
-      code=${code%"${code##*[![:space:]]}"}
-      if [[ $code =~ ^isl1-[0-9a-f]{64}$ ]]; then
-        if printf "%s" "$code" | ./serverctl enroll; then
-          break
-        else
-          rc=$?
-          [[ $rc == 42 ]] || exit "$rc"
-          echo '请检查服务器名称和端口映射，重新生成接入码后粘贴。' >&2
-        fi
-      elif [[ -z $code ]]; then
-        echo '未收到接入码，请重新粘贴。' >&2
-      elif [[ $code == isl1-* ]]; then
-        echo '接入码不完整或含有无效字符，请重新复制完整的 69 个字符。' >&2
+      invite=${invite//[[:space:]]/}
+      if [[ ! $invite =~ ^([a-zA-Z0-9.-]+/)?[2-9a-hj-np-zA-HJ-NP-Z]{4}-?[2-9a-hj-np-zA-HJ-NP-Z]{4}-?[2-9a-hj-np-zA-HJ-NP-Z]{4}$ ]]; then
+        echo '请复制主设备「添加设备」中的组网码。' >&2; continue
+      fi
+      if printf '%s\n' "$invite" | ./serverctl pair; then break
       else
-        echo '格式不符。请复制以 isl1- 开头的接入码，不要粘贴安装命令、配对码或密码。' >&2
+        rc=$?
+        [[ $rc == 42 ]] || exit "$rc"
+        echo '请核对组网码和所属站点，已使用或过期时请重新生成。' >&2
       fi
     done
     ;;
-  enroll|up)
+  pair|enroll|up)
     exec 9>.serverctl.lock
     flock -n 9
     install -d -m700 credentials
     install -d -o 65532 -g 65532 -m700 credentials/server
     validate
-    if [[ $1 == enroll ]]; then
+    if [[ $1 != up ]]; then
       [[ ! -t 0 && ! -e $key && ! -L $key ]] || { echo 'Pipe a new single-use key to enroll' >&2; exit 1; }
       [[ -z $(compose ps -aq agent) ]] || { echo 'Use up for an existing node' >&2; exit 1; }
       check_identity
       trap 'rm -f -- "$key"' EXIT
-      (set -C; head -c 4097 >"$key")
-      [[ -s "$key" && $(stat -c %s "$key") -le 4096 ]] || exit 1
-      chown 65532:65532 "$key"; chmod 400 "$key"
-      if grep -q '^isl1-' "$key"; then
-        # Do not create a restart-looping service on an expired or rejected code.
+      if [[ $1 == pair ]]; then
         compose run --rm -T --no-deps -v "$PWD/credentials/server:/claim:rw" agent claim
+      else
+        (set -C; head -c 4097 >"$key")
+        [[ -s "$key" && $(stat -c %s "$key") -le 4096 ]] || exit 1
+        chown 65532:65532 "$key"; chmod 400 "$key"
       fi
     fi
     if ! compose up -d --wait --wait-timeout 100; then

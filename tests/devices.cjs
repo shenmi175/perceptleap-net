@@ -19,9 +19,7 @@ const assert=require('node:assert/strict')
      ipcMain.removeHandler('net')
      ipcMain.handle('net',(e,op,c)=>{
        if(op==='status')return {state:globalThis.stopped?'Stopped':'Running',self:nodes[0],peers:nodes.slice(1),shared:globalThis.stopped?[]:[{nodeId:'4',name:'NAS',role:'storage',dns:'storage.example.test',ip:'100.64.0.4',addresses:['100.64.0.4'],online:true}]}
-       if(op==='pair')return {ok:true,primary:false}
-       if(op==='loginHint')return {text:'alex@net.sample.test',hasUser:true}
-       if(op==='copyLoginHint')return {ok:c==='alex@net.sample.test'}
+       if(op==='pair')return {ok:false,code:'primary',error:'请使用主设备'}
        if(op==='copy')return {ok:true}
        if(op==='downloadClient'){globalThis.requested=c;return {ok:true}}
        if(op!=='devices')throw Error(op)
@@ -40,9 +38,8 @@ const assert=require('node:assert/strict')
    await p.waitForSelector("#state.online")
    assert(await p.locator('#inspector').isHidden())
    await p.click('#workspace [data-open=addDevice]')
-   await p.waitForSelector('code:text("alex@net.sample.test")')
-   await p.getByText('复制登录标识',{exact:true}).click()
-   await p.waitForSelector('#setupStatus:text("已复制")')
+   await p.waitForSelector('.pair-block')
+   assert.equal(await p.getByText('复制登录标识',{exact:true}).count(),0)
    await p.click('.setup-extra summary')
    await p.getByRole('button',{name:'Windows'}).click()
    await p.getByRole('button',{name:'下载安装包',exact:true}).click()
@@ -134,8 +131,8 @@ const assert=require('node:assert/strict')
    await p.click('#refresh')
    await p.waitForSelector('#state:text("已断开")')
    await p.click('#workspace [data-open=addDevice]')
-   assert.equal(await p.locator('#content input, #tabs').count(),0)
-   assert(await p.getByText('复制登录标识',{exact:true}).isVisible())
+   assert.equal(await p.locator('#content input:visible, #tabs').count(),0)
+   assert(await p.getByText('查看主设备设置',{exact:true}).isVisible())
    await p.click('#close')
    await p.waitForSelector('#list .rowname')
    await p.click('#filterButton');await p.selectOption('#filter','offline');await p.keyboard.press('Escape')

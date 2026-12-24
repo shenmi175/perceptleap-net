@@ -17,7 +17,7 @@ public final class QrTest {
         }
         String link=new QRCodeReader().decode(new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(side,side,pixels)))).getText();
         Join j=new Join(link,"",true);
-        if(!j.number.equals("123456789")||!j.host.equals("net.test.org")||!j.pin.equals("ab".repeat(32))||!j.code.equals("23ABCDEF"))throw new AssertionError();
+        if(!j.number.equals("000000000")||!j.host.equals("net.test.org")||!j.pin.equals("ab".repeat(32))||!j.code.equals("ABCDEFGH2345"))throw new AssertionError();
         System.out.println("Desktop QR -> ZXing -> Android Join OK");
     }
 }

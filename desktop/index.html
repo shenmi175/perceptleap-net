@@ -113,18 +113,8 @@
 <h2 id="serverHeading">欢迎使用屿连</h2>
 <p id="serverHint">选择接入方式，使用已有的组织账号登录。</p>
 <form id="setup" autocomplete="off">
-<div id="accessMode" role="group" aria-label="接入方式">
-<button type="button" id="useAccount" aria-pressed="true">加入已有网络</button>
-<button type="button" id="useServer" aria-pressed="false">初始化服务器</button>
-</div>
-<div id="pairFields" hidden>
-<label>主设备编号或配对链接<input id="pairTarget" placeholder="123456789@net.example.com" spellcheck="false" maxlength="512"></label>
-<label>临时配对码<input id="pairCode" placeholder="XXXX-XXXX" maxlength="9" spellcheck="false"></label>
-<small>在主设备打开「添加设备 → 生成配对码」。两端核对后即可加入，无需在这台电脑登录。</small>
-</div>
 <div id="accountFields">
-<label>登录标识或配对链接<input id="loginId" placeholder="用户名@组网域名 或 isletlink://pair/…" spellcheck="false" required maxlength="512"></label>
-<small>在已有电脑上打开「添加设备」，复制登录标识或配对链接。只在身份服务页面输入密码。</small>
+<label>组网码或账号<input id="loginId" placeholder="粘贴组网码或输入账号@域名" spellcheck="false" required maxlength="512"></label>
 </div>
 <div id="serverFields" hidden>
 <label>组网域名<input id="networkHost" placeholder="net.example.com" spellcheck="false" required maxlength="262"></label>
@@ -132,9 +122,9 @@
 <label>公钥指纹 · SHA-256<input id="sitePin" placeholder="粘贴管理员提供的 64 位十六进制指纹" spellcheck="false" required maxlength="64"></label>
 <small id="pinHelp">首台设备请通过独立可信渠道取得指纹。验证通过后将自动识别身份服务器。</small>
 </div>
-<button type="button" class="link" id="usePair" aria-pressed="false">使用主设备编号和配对码</button>
 <div class="setup-actions"><button class="primary" type="submit">继续登录</button>
 <p role="status" aria-live="polite"></p></div>
+<button type="button" class="link" id="useServer">首次部署？验证站点公钥</button>
 </form>
 <div id="siteSummary" hidden class="preferences"></div>
 <div id="siteAdmin" class="preferences expiry" hidden><div id="rotationRow" hidden><span>管理 API 密钥<small id="rotationState"></small><small id="rotationHealth"></small></span><strong id="rotationRemaining"></strong></div></div>
@@ -246,7 +236,7 @@
   <div id="step"></div>
 </section>
 </div>
-<div class="filters"><div class="toolbar"><h3 id="heading">网络设备</h3><b id="count">0</b><small id="deviceStamp"></small></div>
+<div class="filters"><div class="toolbar"><h3 id="heading">网络设备</h3><b id="count">0</b><small id="deviceStamp"></small><button class="link" id="accessMatrix" hidden>访问策略</button></div>
 <label class="search"><i data-icon="search"></i><input id="find" placeholder="搜索名称、备注或 IP" aria-label="搜索名称、备注、IP 或域名"></label>
 <button id="filterButton" popovertarget="filterMenu">筛选</button><button id="resetFilter" class="link" hidden>清除筛选</button>
 <button id="refresh" title="刷新设备" aria-label="刷新设备"><i data-icon="refresh"></i></button>

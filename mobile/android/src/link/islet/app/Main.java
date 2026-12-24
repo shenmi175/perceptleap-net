@@ -16,7 +16,7 @@ public final class Main extends Activity {
     private int ink,muted,panel,bg,accent,tint,line;
     private LinearLayout page,bar;
     private ScrollView scroll;
-    private EditText target,code;
+    private EditText target;
     private Join request;
     private boolean pairing=true,asking,shown;
     private String last="",draft="";
@@ -121,7 +121,7 @@ public final class Main extends Activity {
         LinearLayout opts=stack(false);
         opts.setPadding(dp(20),0,dp(20),0);
         AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle("设置").setView(opts)
-            .setMessage("组网服务器\n"+(site.isEmpty()?"尚未接入":site)+"\n\n私网 DNS 随连接启用。仅接入私网，不接管公网流量。\n\nIsletLink · Android  0.26.0")
+            .setMessage("组网服务器\n"+(site.isEmpty()?"尚未接入":site)+"\n\n私网 DNS 随连接启用。仅接入私网，不接管公网流量。\n\nIsletLink · Android  0.30.0")
             .setPositiveButton("关闭",null).setNeutralButton("开源许可",(a,b)->{
                 TextView t=text("",12,ink,false);t.setPadding(dp(18),dp(8),dp(18),dp(8));
                 try(java.util.Scanner in=new java.util.Scanner(getAssets().open("NOTICE.txt"),"UTF-8")){t.setText(in.useDelimiter("\\A").next());}
@@ -157,40 +157,47 @@ public final class Main extends Activity {
     }
     public void onRequestPermissionsResult(int id,String[] names,int[] result){
         super.onRequestPermissionsResult(id,names,result);
-        if(id==5&&result.length>0&&result[0]==0)scan();else toast("可直接粘贴配对链接");
+        if(id==5&&result.length>0&&result[0]==0)scan();else toast("可直接粘贴组网码");
     }
     void form(){
         put(page,text("接入私有网络",27,ink,true),20);
-        LinearLayout c=card(),tabs=stack(true);
-        flex(tabs,button("主设备配对",pairing,v->mode(true)));
-        tabs.addView(new View(this),dp(8),1);
-        flex(tabs,button("账号登录",!pairing,v->mode(false)));put(c,tabs,0);
-        put(c,text(pairing?"主设备编号或配对链接":"登录标识或组网域名",14,muted,true),22);
-        target=entry(pairing?"编号@组网域名 或完整链接":"账号@组网域名");
+        LinearLayout c=card();
+        put(c,button("扫描接入二维码",true,v->scan()),0);
+        put(c,text("组网码或账号",14,muted,true),20);
+        target=entry("粘贴组网码，或输入账号@域名");
         put(c,target,7);
-        code=entry("8 位临时配对码");
-        if(pairing){
-            put(c,code,10);
-            target.addTextChangedListener(new TextWatcher(){
-                public void beforeTextChanged(CharSequence s,int i,int n,int a){}
-                public void onTextChanged(CharSequence s,int i,int n,int a){}
-                public void afterTextChanged(Editable s){code.setVisibility(Join.LINK.matcher(s.toString().trim()).matches()?View.GONE:View.VISIBLE);}
-            });
-            put(c,button("扫描配对二维码",false,v->scan()),10);
-        }
-        target.setText(draft.isEmpty()&&!pairing?Tunnel.host(this):draft);
-        put(c,button(pairing?"请求配对":"继续登录",true,v->submit()),18);
-        put(page,text(pairing?"在主设备上打开「添加设备」，生成配对码。可直接粘贴完整配对链接，无需另填临时码。":"登录会在系统浏览器中完成。确认设备注册后返回屿连。",14,muted,false),16);
+        Button action=button("继续",false,v->submit());
+        put(c,action,16);
+        target.addTextChangedListener(new TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int i,int n,int a){}
+            public void onTextChanged(CharSequence s,int i,int n,int a){}
+            public void afterTextChanged(Editable s){
+                String value=s.toString().trim();
+                boolean group=Join.GROUP.matcher(value).matches()||Join.LINK.matcher(value).matches();
+                pairing=group||value.contains("/")&&!value.startsWith("https://");
+                if(group){
+                    EditText current=target;
+                    current.post(()->{
+                        if(target==current&&current.getText().toString().trim().equals(value)&&!asking&&Tunnel.active==null)submit();
+                    });
+                }
+                action.setText(pairing?"请求配对":value.isEmpty()?"继续":"继续登录");
+                action.setEnabled(!value.isEmpty());
+            }
+        });
+        target.setText(draft);
+        put(page,text("在主设备打开「添加设备」。扫码或输入完整组网码后自动请求加入。",14,muted,false),16);
     }
-    void mode(boolean pair){if(pairing!=pair){pairing=pair;draft="";last="";render();}}
     void submit(){
         if(asking||Tunnel.active!=null)return;
         try{
-            Join candidate=new Join(target.getText().toString(),code.getText().toString(),pairing);
+
+            Join candidate=new Join(target.getText().toString(),"",pairing);
             if(!Tunnel.host(this).isEmpty()&&!candidate.host.equals(Tunnel.host(this))){toast("请使用已绑定的组网域名，切换站点须先重置本机");return;}
+            if(pairing){draft="";request=candidate;permit();return;}
             new AlertDialog.Builder(this).setTitle("确认组网服务器").setMessage(candidate.origin+"\n\n请核对域名。仅连接自己信任的服务器。")
                 .setPositiveButton("继续",(d,w)->{request=candidate;permit();}).setNegativeButton("取消",null).show();
-        }catch(Exception ex){toast(pairing?"请核对完整链接，或 9 位编号@域名 和配对码":"请填写组网域名或登录标识");}
+        }catch(Exception ex){toast(pairing?"请复制完整组网码":"请填写组网域名或登录标识");}
     }
     void permit(){
         if(asking)return;
@@ -265,14 +272,10 @@ public final class Main extends Activity {
         page.removeAllViews();
         if(t==null&&!connected)form();
         else{
-            target=code=null;draft="";
+            target=null;draft="";
             LinearLayout c=card();
             put(c,text(t==null?"未连接":Tunnel.status,25,ink,true),0);
             put(c,text(Tunnel.host(this),14,muted,false),5);
-            if(!Tunnel.match.isEmpty()){
-                TextView m=text(Tunnel.match,36,accent,true);m.setLetterSpacing(.14f);put(c,m,15);
-                put(c,text("请在主设备上输入这六位数字并批准。",14,muted,false),5);
-            }
             if(!Tunnel.browser.isEmpty()&&t!=null){
                 put(c,button("打开登录页面",false,v->browse()),16);
                 if(!t.opened&&shown){t.opened=true;browse();}

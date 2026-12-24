@@ -113,7 +113,7 @@ function setupComputer(){
    const b=button(name,()=>{
      platform=name
      for(const choice of controls.children)choice.setAttribute('aria-pressed',String(choice===b))
-     guide.textContent=name==='Android'?'安装 ARM64 APK 后打开主设备配对扫码，或选择账号登录。':'打开屿连，选择「加入已有网络」。'
+     guide.textContent=name==='Android'?'安装 ARM64 APK 后打开屿连扫码。':'打开屿连，粘贴主设备生成的组网码。'
    })
    controls.append(b)
  }
@@ -151,26 +151,9 @@ function setupComputer(){
  status.reset=renderTransfer
  renderTransfer()
  status.id='setupStatus'
- const identifier=el('code','正在读取登录信息…')
- const copyLogin=action('复制登录标识','copyLoginHint',()=>identifier.textContent,()=>copyLogin.textContent==='复制组网域名'?'已复制组网域名。':'已复制，可在新电脑的「加入已有网络」中粘贴。')
- copyLogin.className='primary'
- copyLogin.disabled=true
- const steps=el('p','电脑选择「加入已有网络」，手机选择「账号登录」，粘贴下方标识，登录同一账号并确认设备。')
- network.call('loginHint').then(r=>{
-   identifier.textContent=r.text||'无法读取登录信息'
-   copyLogin.disabled=!r.text
-   if(r.text&&!r.hasUser){
-     copyLogin.textContent='复制组网域名'
-     steps.textContent='电脑选择「加入已有网络」，手机选择「账号登录」，输入用户名、@ 和下方组网域名，然后确认设备。'
-   }
- })
  const extra=el('details',null,'setup-extra')
- extra.append(el('summary','获取客户端 · Ubuntu / Windows / Android'),controls,guide,line,
-   el('p','从 GitHub 下载已发布版本并校验签名。试用版可选择本地安装包。'))
- const login=el('div',null,'join-login')
- login.append(el('strong','用同一账号加入'),steps,identifier,copyLogin,el('small','登录标识只用于查找登录页，不包含密码。'))
- const offer=pairView.offer()
- content.append(login,offer,joined,status,extra,button('接入 Docker 服务器',fleet.open,'link'))
+ extra.append(el('summary','获取客户端'),controls,guide,line,status)
+ content.append(pairView.offer(),joined,extra)
 }
 network.onClientProgress(pct=>{
  const status=$('#setupStatus')

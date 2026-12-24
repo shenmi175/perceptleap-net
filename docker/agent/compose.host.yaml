@@ -2,7 +2,7 @@
 name: isletlink-storage
 services:
   storage:
-    image: isletlink/agent:0.4.2
+    image: isletlink/agent:0.6.0
     pull_policy: never
     restart: unless-stopped
     read_only: true
