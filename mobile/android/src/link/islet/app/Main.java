@@ -121,7 +121,7 @@ public final class Main extends Activity {
         LinearLayout opts=stack(false);
         opts.setPadding(dp(20),0,dp(20),0);
         AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle("设置").setView(opts)
-            .setMessage("组网服务器\n"+(site.isEmpty()?"尚未接入":site)+"\n\n私网 DNS 随连接启用。仅接入私网，不接管公网流量。\n\nIsletLink · Android  0.30.0")
+            .setMessage("组网服务器\n"+(site.isEmpty()?"尚未接入":site)+"\n\n私网 DNS 随连接启用。仅接入私网，不接管公网流量。\n\nIsletLink · Android  0.34.0")
             .setPositiveButton("关闭",null).setNeutralButton("开源许可",(a,b)->{
                 TextView t=text("",12,ink,false);t.setPadding(dp(18),dp(8),dp(18),dp(8));
                 try(java.util.Scanner in=new java.util.Scanner(getAssets().open("NOTICE.txt"),"UTF-8")){t.setText(in.useDelimiter("\\A").next());}
