@@ -38,7 +38,7 @@ function networkBoard(format,clock){
    const rows=quality?snapshot.samples.get(id)||[]:rateDots(line?.dots)
    const read=({ms:r=>r.ms,loss,on:r=>r.on,rate:r=>r.down==null?null:r.down+r.up})[mode]
    const box=el('span',null,'spark')
-   box.title='近 5 分钟 · '+$('#sparkMode').selectedOptions[0].textContent
+   box.title=L('charts.sparkline',{metric:$('#sparkMode').selectedOptions[0].textContent})
    const graph=svg([{rows,read,color:mode==='loss'?'var(--warning)':'var(--accent)'}],end-300000,end,quality?90000:12000,true)
    if(graph.childElementCount)box.append(graph)
    else box.textContent='—'
@@ -61,16 +61,16 @@ function networkBoard(format,clock){
    const lines=[]
    for(const c of curves){
      const p=near(c.flow,gap/2),q=near(c.probes,Math.max(15000,gap/2))
-     const status=p?.on==null?'':c.id?p.on?'在线':'离线':p.on+' 台在线'
-     lines.push([c.name,status,p?.down!=null?'↓ '+format(p.down)+' ↑ '+format(p.up):'未采集流量',q?ms(q.ms)+' · 丢包 '+loss(q)+'%':'未探测'].filter(Boolean).join('　'))
+     const status=p?.on==null?'':c.id?p.on?L('common.online'):L('common.offline'):L('charts.online',{count:p.on})
+     lines.push([c.name,status,p?.down!=null?'↓ '+format(p.down)+' ↑ '+format(p.up):L('charts.noTraffic'),q?L('charts.point',{latency:ms(q.ms),loss:loss(q)}):L('charts.untested')].filter(Boolean).join('　'))
    }
    nearby=events.filter(e=>Math.abs(t-e.at)<=Math.min(150000,gap/2))
    const hit=groupedEvents(nearby)
    out.replaceChildren(el('strong',clock(t)),...lines.map(x=>el('div',x)),
      ...hit.slice(0,3).map(x=>el('div',clock(x.at)+'　'+snapshot.describe(x),'event-preview')))
-   if(hit.length>3)out.append(el('small','另有 '+(hit.length-3)+' 组 · 点击图表或按 Enter 查看全部'))
-   $('#readQuality').textContent=clock(t)+' · 同步查看'
-   $('#reading').textContent=clock(t)+' · 同步查看'
+   if(hit.length>3)out.append(el('small',L('charts.more',{count:hit.length-3})))
+   $('#readQuality').textContent=L('charts.synchronized',{time:clock(t)})
+   $('#reading').textContent=L('charts.synchronized',{time:clock(t)})
  }
  function expand(){
    if(!nearby.length)return
@@ -99,25 +99,27 @@ function networkBoard(format,clock){
    const end=meta.sampleAt||Date.now(),start=end-minutes*60000
    const gap=minutes<=5?12000:minutes<=360?65000:610000
    const board=meta.board||{},lines=board.lines||{}
+   const passive=!connected&&data.state==='Running'&&meta.diagnosis?.issue?.code==='control'&&meta.traffic?.length&&Math.abs(Date.now()-end)<15000
+   const counters=connected||passive
    const samples=new Map((meta.samples||[]).map(x=>[x.id,x.points||[]]))
    const records=groupedEvents(data.events||[])
    const events=(data.events||[]).filter(r=>r.at>=start&&r.at<=end)
    const names=new Map(nodes.map(n=>[n.nodeId,n.name]))
-   const describe=r=>r.event.replace(/^节点 ([a-f0-9]{8})/, (s,k)=>names.get(board.labels?.[k])||s)
+   const describe=r=>eventText(r,names.get(board.labels?.[r.params?.peer]))
    const curve=id=>{
-     const l=lines[id],name=id?nodes.find(n=>n.nodeId===id)?.name:'全网'
+     const l=lines[id],name=id?nodes.find(n=>n.nodeId===id)?.name:L('overview.network')
      const dots=rateDots(l?.dots)
-     const flow=(!connected?[]:dots.length?dots:id?[]:history.points).filter(p=>p.time>=start)
+     const flow=(!counters?[]:dots.length?dots:id?[]:history.points).filter(p=>p.time>=start)
      const probes=(!connected?[]:l?.probes?.length&&board.minutes===minutes?l.probes:id?samples.get(id)||[]:[...samples.values()].flat().sort((a,b)=>a.time-b.time)).filter(r=>r.time>=start)
      return {id,name,flow,probes}
    }
    const total=curve(''),curves=[total,...ids.map(curve)]
    const shown=ids.length?curves.slice(1):curves
    const live=history.points.at(-1)
-   $('#rx').textContent=format(connected?live?.down:null)
-   $('#tx').textContent=format(connected?live?.up:null)
+   $('#rx').textContent=format(counters?live?.down:null)
+   $('#tx').textContent=format(counters?live?.up:null)
    const peak=Math.max(0,...total.flow.map(r=>Math.max(r.down,r.up)))
-   $('#trafficPeak').textContent=peak?'全网峰值 '+format(peak):'全网收发'
+   $('#trafficPeak').textContent=peak?L('charts.peak',{rate:format(peak)}):L('charts.both')
    const flow=[],delay=[]
    if(ids.length)flow.push({rows:total.flow,read:r=>r.down==null?null:r.down+r.up,color:'var(--off)'})
    shown.forEach((c,i)=>{
@@ -129,7 +131,7 @@ function networkBoard(format,clock){
    $('#series').replaceChildren(graph)
    const hint=$('#plotHint')
    hint.hidden=!!graph.childElementCount
-   hint.textContent=connected?'等待流量采样':'未连接'
+   hint.textContent=counters?L('charts.waiting'):L('common.notConnected')
    const bars=$('#qualityBars'),latency=svg(delay,start,end,Math.max(gap,90000))
    bars.replaceChildren(latency)
    for(const [i,c] of shown.entries()){
@@ -144,14 +146,14 @@ function networkBoard(format,clock){
      mark.style.left=range(100*(r.time-start)/(end-start),0,99.5)+'%'
      mark.style.height=loss(r)?Math.max(4,loss(r)*.24)+'px':'2px'
      mark.style.background=loss(r)?'var(--danger)':colors[i]
-     mark.title=clock(r.time)+' '+c.name+' '+ms(r.ms)+' 丢包 '+loss(r)+'%'
+     mark.title=L('charts.marker',{point:clock(r.time)+' '+c.name+' '+ms(r.ms),loss:loss(r)})
      bars.append(mark)
     }
    }
    for(const e of events){
      const tick=el('i',null,'event-tick')
-     tick.style.left=100*(e.at-start)/(end-start)+'%'
-     tick.title=clock(e.at)+' '+e.event
+     tick.style.left='clamp(4px, '+100*(e.at-start)/(end-start)+'%, calc(100% - 4px))'
+     tick.title=clock(e.at)+' '+describe(e)
      tick.onclick=()=>inspect(e.at)
      $('#series').append(tick)
    }
@@ -160,27 +162,27 @@ function networkBoard(format,clock){
    const active=connected&&q?.sent>0
    $('#qualityStats').hidden=!active
    $('#qualityLatency').textContent=ms(q?.median??q?.ms)
-   $('#qualityLoss').textContent='丢包 '+Number(q?.loss||0).toFixed(1).replace(/\.0$/,'')+'%'
-   $('#jitter').textContent='抖动 '+ms(q?.jitter)
+   $('#qualityLoss').textContent=L('charts.loss',{loss:L.number(Number(q?.loss||0),{maximumFractionDigits:1})})
+   $('#jitter').textContent=L('charts.jitter',{latency:ms(q?.jitter)})
    $('#qualityPath').textContent=single?nodes.find(n=>n.nodeId===id)?.route||'':active?'P95 '+ms(q.p95):''
-   $('#coverage').textContent=(single?'节点': '全网')+' · 近 5 分钟'+(!single&&q?' · '+q.count+' 台有样本':'')
+   $('#coverage').textContent=L('charts.qualityWindow',{scope:single?L('charts.node'): L('overview.network'),samples:!single&&q?L('charts.sampled',{count:q.count}):''})
    const empty=!shown.some(c=>c.probes.length)
    $('#qualityNote').hidden=!empty
-   $('#qualityNote').textContent=mode||(!connected?'未连接':single&&!nodes.find(n=>n.nodeId===id)?.online?'设备离线':'暂无探测样本')
+   $('#qualityNote').textContent=mode||(passive?L('charts.paused'):!connected?L('common.notConnected'):single&&!nodes.find(n=>n.nodeId===id)?.online?L('services.deviceOffline'):L('charts.empty'))
    $('#monitorSettings').hidden=!empty||!!mode||!connected
-   const legend=historyOff?'历史已关闭 · 最近 15 分钟内存采样':$('#period [aria-pressed=true]').textContent+' · 实线接收 / 虚线发送'+(ids.length?' · 灰线全网合计':'')
-   const note=empty?'':(mode?mode+' · ':'')+'中位延迟 · 红柱为丢包'
-   $('#qualityLatency').title='近 5 分钟探测轮次的延迟中位数'
-   $('#jitter').title='同一设备相邻有效探测轮次的平均延迟差'
+   const legend=historyOff?L('charts.noHistory'):L('charts.legend',{period:$('#period [aria-pressed=true]').textContent,total:ids.length?L('charts.total'):''})
+   const note=empty?'':L('charts.median',{mode:mode?mode+' · ':''})
+   $('#qualityLatency').title=L('charts.medianHint')
+   $('#jitter').title=L('charts.jitterHint')
    const last=total.flow.at(-1),first=total.flow.find(r=>r.on!=null&&r.time>=end-300000)
    const delta=first&&last?last.on-first.on:0
    const online=$('#metrics [data-kind=online]')
-   online.title='近 5 分钟在线变化 '+(first?(delta>0?'+':'')+delta:'等待采样')
+   online.title=L('charts.change',{change:first?(delta>0?'+':'')+delta:L('charts.pending')})
    online.dataset.delta=delta?(delta>0?'↑':'↓')+Math.abs(delta):''
-   $('#trafficPeak').title='所选时段的全网单向速率峰值'
+   $('#trafficPeak').title=L('charts.peakHint')
    if(ids.length===1){
      const r=meta.rates?.[id]
-     $('#trafficPeak').textContent=r?'节点 ↓ '+format(r.down)+' ↑ '+format(r.up):'节点暂无速率'
+     $('#trafficPeak').textContent=r?L('charts.rates',{down:format(r.down),up:format(r.up)}):L('charts.noRate')
    }
    snapshot={meta,end,start,curves,gap,events,samples,note,legend,describe}
    inspect(cursor)

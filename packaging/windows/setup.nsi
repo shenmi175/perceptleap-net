@@ -3,8 +3,7 @@ Unicode true
 !include "FileFunc.nsh"
 !include "LogicLib.nsh"
 !include "MUI2.nsh"
-!define BRAND "IsletLink | 屿连"
-Name "${BRAND}"
+Name "$(ProductTitle)"
 OutFile "${OUT}"
 InstallDir "$PROGRAMFILES64\PerceptLeap Net"
 RequestExecutionLevel admin
@@ -13,13 +12,14 @@ SetCompress force
 !define MUI_ICON "app.ico"
 !define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\PerceptLeapNet"
 !define ENGINE_DIR "$PROGRAMFILES64\PerceptLeap Engine"
-!define MUI_DIRECTORYPAGE_TEXT_TOP "选择客户端安装目录。如已安装 IsletLink 或原 PerceptLeap Net，点击「安装」后可选择原地更新或卸载重装。网络服务将安装在受保护的系统目录中。"
+!define MUI_DIRECTORYPAGE_TEXT_TOP "$(ChooseDirectory)"
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE ValidateDirectory
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "SimpChinese"
+!insertmacro MUI_LANGUAGE "English"
 !include "reinstall.nsh"
 !macro AgentAction ACTION
   StrCpy $0 1
@@ -27,7 +27,7 @@ SetCompress force
   ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${ENGINE_DIR}\agent.ps1" -Action ${ACTION}' $0
   ${EnableX64FSRedirection}
   ${If} $0 != 0
-    MessageBox MB_ICONSTOP "后台服务操作失败，请检查服务归属及系统权限。"
+    MessageBox MB_ICONSTOP "$(AgentFailed)"
     Abort
   ${EndIf}
 !macroend
@@ -48,7 +48,7 @@ Section
   !insertmacro Reinstall
   StrCmp $Preserve 1 clientFiles
   IfFileExists "$INSTDIR\*.*" 0 +3
-    MessageBox MB_ICONSTOP "目录仍有其他文件，已保留这些文件。请重新运行安装包并选择新目录。" /SD IDOK
+    MessageBox MB_ICONSTOP "$(FolderNotEmpty)" /SD IDOK
     Abort
   clientFiles:
   Delete "$INSTDIR\resources\app\recovery.js"
@@ -70,7 +70,7 @@ Section
       SetOutPath "$TEMP"
       !include "${REMOVE}"
       Delete "$INSTDIR\app.ico"
-      MessageBox MB_ICONSTOP "无法安全恢复网络服务。已保留原设备身份，请检查服务归属与签名。"
+      MessageBox MB_ICONSTOP "$(RestoreFailed)"
       Abort
     ${EndIf}
   ${EndIf}
@@ -81,7 +81,7 @@ Section
   ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${ENGINE_DIR}\engine.ps1" -Install' $0
   ${EnableX64FSRedirection}
   ${If} $0 != 0
-    MessageBox MB_ICONSTOP "网络引擎安装失败 ($0)。17 表示已有服务、数据或策略，19 表示签名验证失败。"
+    MessageBox MB_ICONSTOP "$(EngineFailed)"
     SetOutPath "$TEMP"
     !insertmacro RemoveEngineFiles
     !include "${REMOVE}"
@@ -103,9 +103,13 @@ Section
     ${DisableX64FSRedirection}
     nsExec::ExecToLog '"$SYSDIR\sc.exe" failure Tailscale reset= 86400 actions= restart/5000/restart/15000/restart/60000'
     Pop $0
+    ${If} $0 == 0
+      nsExec::ExecToLog '"$SYSDIR\sc.exe" failureflag Tailscale 1'
+      Pop $0
+    ${EndIf}
     ${EnableX64FSRedirection}
     ${If} $0 != 0
-      MessageBox MB_ICONEXCLAMATION "未能启用网络服务崩溃恢复，请检查系统服务权限。" /SD IDOK
+      MessageBox MB_ICONEXCLAMATION "$(RecoveryFailed)" /SD IDOK
     ${EndIf}
   ${EndIf}
   WriteRegStr HKLM "${REGKEY}" "InstallLocation" "$INSTDIR"
@@ -113,9 +117,13 @@ Section
   ; Windows paths cannot contain the ASCII vertical bar.
   Delete "$SMPROGRAMS\PerceptLeap Net.lnk"
   Delete "$DESKTOP\PerceptLeap Net.lnk"
-  CreateShortcut "$SMPROGRAMS\IsletLink 屿连.lnk" "$INSTDIR\PerceptLeap Net.exe" "" "$INSTDIR\app.ico"
-  CreateShortcut "$DESKTOP\IsletLink 屿连.lnk" "$INSTDIR\PerceptLeap Net.exe" "" "$INSTDIR\app.ico"
-  WriteRegStr HKLM "${REGKEY}" "DisplayName" "${BRAND}"
+  Delete "$SMPROGRAMS\IsletLink 屿连.lnk"
+  Delete "$DESKTOP\IsletLink 屿连.lnk"
+  Delete "$SMPROGRAMS\IsletLink.lnk"
+  Delete "$DESKTOP\IsletLink.lnk"
+  CreateShortcut "$SMPROGRAMS\$(ProductLink).lnk" "$INSTDIR\PerceptLeap Net.exe" "" "$INSTDIR\app.ico"
+  CreateShortcut "$DESKTOP\$(ProductLink).lnk" "$INSTDIR\PerceptLeap Net.exe" "" "$INSTDIR\app.ico"
+  WriteRegStr HKLM "${REGKEY}" "DisplayName" "$(ProductTitle)"
   WriteRegStr HKLM "${REGKEY}" "DisplayIcon" "$INSTDIR\app.ico"
   WriteRegStr HKLM "${REGKEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKLM "${REGKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
@@ -127,7 +135,7 @@ Section "Uninstall"
   ReadRegStr $0 HKLM "SOFTWARE\PerceptLeapNet" "Pending"
   StrCmp $0 "1" chosen
   IfSilent silentOptions
-  MessageBox MB_YESNOCANCEL "保留设备身份以便重装吗？选择是将停用并保留专用服务和本机配置，选择否将删除服务和本机设备密钥。服务器记录不变。" IDYES keepIdentity IDNO chosen
+  MessageBox MB_YESNOCANCEL "$(KeepIdentity)" IDYES keepIdentity IDNO chosen
   Abort
   silentOptions:
     ${GetParameters} $1
@@ -146,13 +154,15 @@ Section "Uninstall"
   ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${ENGINE_DIR}\engine.ps1" -Remove $KeepArg' $0
   ${EnableX64FSRedirection}
   ${If} $0 != 0
-    MessageBox MB_ICONSTOP "引擎卸载失败，请关闭客户端并检查服务。"
+    MessageBox MB_ICONSTOP "$(RemoveFailed)"
     Abort
   ${EndIf}
   Delete "$SMPROGRAMS\PerceptLeap Net.lnk"
   Delete "$DESKTOP\PerceptLeap Net.lnk"
   Delete "$SMPROGRAMS\IsletLink 屿连.lnk"
   Delete "$DESKTOP\IsletLink 屿连.lnk"
+  Delete "$SMPROGRAMS\IsletLink.lnk"
+  Delete "$DESKTOP\IsletLink.lnk"
   ${If} ${FileExists} "${ENGINE_DIR}\agent.ps1"
     !insertmacro AgentAction Remove
   ${EndIf}

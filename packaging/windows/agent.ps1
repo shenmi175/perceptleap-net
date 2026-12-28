@@ -36,5 +36,7 @@ if ($LASTEXITCODE) { throw 'Agent ACL failed' }
 if (!$svc) { New-Service -Name $name -DisplayName 'IsletLink Agent' -BinaryPathName $path -StartupType Automatic | Out-Null }
 & "$env:SystemRoot\System32\sc.exe" failure $name reset= 86400 actions= restart/5000/restart/15000/restart/60000 | Out-Null
 if ($LASTEXITCODE) { throw 'Recovery policy failed' }
+& "$env:SystemRoot\System32\sc.exe" failureflag $name 1 | Out-Null
+if ($LASTEXITCODE) { throw 'Recovery flag failed' }
 Start-Service $name
 (Get-Service $name).WaitForStatus('Running',[TimeSpan]::FromSeconds(15))

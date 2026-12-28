@@ -18,14 +18,15 @@ if [[ ! -s $d/zxing.jar ]]; then
     mv "$tmp/zxing.jar" "$d/"
 fi
 echo "8d8064c1636fdaef7189dd9055c7d59950a8940a12f2293956446ec3c109fd82  $d/zxing.jar" | sha256sum -c -
-go test "$src/bridge/site.go" "$src/bridge/site_test.go"
-fingerprint=$({ echo "$rev-trim"; go version; cat "$src"/bridge/{engine.mod,engine.sum,site.go}; } | sha256sum)
+go test "$src"/bridge/*.go
+fingerprint=$({ echo "$rev-trim"; go version; cat "$src"/bridge/{engine.mod,engine.sum,site.go,directory.go}; } | sha256sum)
 if [[ ! -s $d/clean.aar || ! -f $d/stable/go.mod || $(cat "$d/fingerprint" 2>/dev/null || true) != "$fingerprint" ]]; then
     test -d "$d/upstream/.git" || git init -q "$d/upstream"
     git -C "$d/upstream" cat-file -e "$rev" 2>/dev/null || git -C "$d/upstream" fetch --depth=1 https://github.com/tailscale/tailscale-android.git "$rev"
     mkdir "$tmp/core"
     git -C "$d/upstream" archive "$rev" libtailscale go.mod go.sum LICENSE PATENTS | tar -xC "$tmp/core"
     cp "$src/bridge/site.go" "$tmp/core/libtailscale/islet.go"
+    cp "$src/bridge/directory.go" "$tmp/core/libtailscale/islet_directory.go"
     for suffix in mod sum; do cp "$src/bridge/engine.$suffix" "$tmp/core/go.$suffix"; done
     (
       cd "$tmp/core"
@@ -42,7 +43,12 @@ mkdir -p "$tmp"/{assets,java,classes,lib/arm64-v8a}
 sed -n "2p" desktop/update-public.pem > "$tmp/assets/release-key.txt"
 unzip -p "$d/clean.aar" classes.jar > "$tmp/islet.jar"
 unzip -p "$d/clean.aar" jni/arm64-v8a/libgojni.so > "$tmp/lib/arm64-v8a/libgojni.so"
-"$b/aapt2" compile --dir "$src/res" -o "$tmp/res.zip"
+# Let a zh,en preferred list select Chinese before Android tries English.
+# Keep one editable Chinese catalog for both the default and the zh qualifier.
+cp -R "$src/res" "$tmp/res"
+mkdir -p "$tmp/res/values-zh"
+cp "$src/res/values/strings.xml" "$tmp/res/values-zh/strings.xml"
+"$b/aapt2" compile --dir "$tmp/res" -o "$tmp/res.zip"
 "$b/aapt2" link -o "$tmp/app.apk" -A "$tmp/assets" --manifest "$src/AndroidManifest.xml" -I "$jar" --java "$tmp/java" "$tmp/res.zip"
 mapfile -t sources < <(find "$src/src" "$tmp/java" -name '*.java')
 cpj="$jar:$tmp/islet.jar:$d/zxing.jar"

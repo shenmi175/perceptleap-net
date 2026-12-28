@@ -1,0 +1,35 @@
+{
+  "sparkline": "近 5 分钟 · {metric}",
+  "online": "{count} 台在线",
+  "noTraffic": "未采集流量",
+  "point": "{latency} · 丢包 {loss}%",
+  "untested": "未探测",
+  "more": {
+    "other": "另有 {count} 组 · 点击图表或按 Enter 查看全部"
+  },
+  "synchronized": "{time} · 同步查看",
+  "peak": "全网峰值 {rate}",
+  "both": "全网收发",
+  "waiting": "等待流量采样",
+  "marker": "{point} 丢包 {loss}%",
+  "loss": "丢包 {loss}%",
+  "jitter": "抖动 {latency}",
+  "qualityWindow": "{scope} · 近 5 分钟{samples}",
+  "node": "节点",
+  "sampled": {
+    "other": " · {count} 台有样本"
+  },
+  "paused": "等待控制端同步，已暂停探测",
+  "empty": "暂无探测样本",
+  "noHistory": "历史已关闭 · 最近 15 分钟内存采样",
+  "legend": "{period} · 实线接收 / 虚线发送{total}",
+  "total": " · 灰线全网合计",
+  "median": "{mode}中位延迟 · 红柱为丢包",
+  "medianHint": "近 5 分钟探测轮次的延迟中位数",
+  "jitterHint": "同一设备相邻有效探测轮次的平均延迟差",
+  "change": "近 5 分钟在线变化 {change}",
+  "pending": "等待采样",
+  "peakHint": "所选时段的全网单向速率峰值",
+  "rates": "节点 ↓ {down} ↑ {up}",
+  "noRate": "节点暂无速率"
+}

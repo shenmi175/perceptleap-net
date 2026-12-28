@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const version = "0.34.0"
+const version = "0.36.0"
 
 var instance atomic.Pointer[agent]
 
@@ -26,6 +26,18 @@ func setLocked(locked bool) {
 			a.cancel()
 		}
 		a.Unlock()
+	}
+}
+
+func resumeEngine() {
+	if a := instance.Load(); a != nil {
+		a.Lock()
+		a.resumed = true
+		a.Unlock()
+		select {
+		case a.wake <- struct{}{}:
+		default:
+		}
 	}
 }
 
@@ -83,7 +95,7 @@ func (a *agent) handle(ctx context.Context, q request) obj {
 				latest = max(latest, rows[len(rows)-1].Time)
 			}
 		}
-		return obj{"v": 1, "version": version, "sampleAt": a.at, "live": s.Live, "history": a.opts.History, "smart": a.opts.Smart, "probeAt": latest, "locked": a.locked || a.systemLocked, "points": len(a.traffic), "storageError": a.failed}
+		return obj{"v": 1, "version": version, "sampleAt": a.at, "live": s.Live, "continuity": a.continuityStatus(now), "recoveries": a.recoveries, "issue": a.issue, "history": a.opts.History, "smart": a.opts.Smart, "probeAt": latest, "locked": a.locked || a.systemLocked, "points": len(a.traffic), "storageError": a.failed}
 	case "storageDetails":
 		if s.Owner == "" || q.Site != s.Site || q.Owner != s.Owner {
 			return bad("scope")
@@ -104,6 +116,8 @@ func (a *agent) handle(ctx context.Context, q request) obj {
 			switch name {
 			case "flow", "flow_time":
 				sizes["flow"] += bytes
+			case "event_metadata", "events_lookup":
+				sizes["events"] += bytes
 			case "stats", "events", "samples", "spans":
 				sizes[name] += bytes
 			default:

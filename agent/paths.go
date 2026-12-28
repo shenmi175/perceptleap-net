@@ -29,8 +29,7 @@ func (a *agent) observePaths(s snapshot, now int64) {
 			continue
 		}
 		if previous.Path != "" && previous.Path != path {
-			label := map[string]string{"direct": "直连", "relay": "中继"}
-			a.record(now, "节点 "+short(id)+" · "+label[previous.Path]+" → "+label[path])
+			a.record(now, "peer.pathChanged", map[string]string{"peer": short(id), "from": previous.Path, "to": path})
 		}
 		next[id] = routeEvidence{n.ip(), path}
 	}
@@ -57,9 +56,9 @@ func (a *agent) saveProbe(id string, r sample) {
 	}
 	a.samples[id] = rows
 	if failures(rows, r.Time) == 2 {
-		a.record(r.Time, "节点 "+short(id)+" · 连续两轮私网无应答")
+		a.record(r.Time, "peer.unreachable", map[string]string{"peer": short(id)})
 	} else if r.Received > 0 && failures(rows[:len(rows)-1], r.Time) >= 2 {
-		a.record(r.Time, "节点 "+short(id)+" · 私网应答已恢复")
+		a.record(r.Time, "peer.recovered", map[string]string{"peer": short(id)})
 	}
 	a.changed()
 }

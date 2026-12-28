@@ -1,0 +1,24 @@
+{
+  "expired": "Expired",
+  "days": {
+    "one": "{count} day left",
+    "other": "{count} days left"
+  },
+  "hours": {
+    "one": "{count} hour left",
+    "other": "{count} hours left"
+  },
+  "minutes": {
+    "one": "{count} minute left",
+    "other": "{count} minutes left"
+  },
+  "soon": "Under a minute left",
+  "unknown": "Rotation status unavailable",
+  "failed": "Check failed. Contact an administrator.",
+  "stale": "No update in over 48 hours",
+  "auto": "Rotates automatically 14 days before expiry",
+  "date": "Expires {time}",
+  "noDate": "Expiry unavailable",
+  "checked": " · Last checked {time}",
+  "peers": "Other personal devices ({count})"
+}

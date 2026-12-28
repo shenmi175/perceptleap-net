@@ -1,0 +1,21 @@
+{
+  "unavailable": "Identity service unavailable",
+  "signedOut": "Signed out of the app. Authorized devices can still connect.",
+  "remembered": "This device is remembered",
+  "temporary": "This session ends when you quit the app",
+  "expiry": "{session} · Expires by {time}",
+  "others": "Other sessions",
+  "empty": "No other active sessions",
+  "used": "Last used {lastUsed} · Expires {expires}",
+  "revoke": "Revoke session",
+  "revokeFailed": "Could not revoke session",
+  "viewAll": "Open Account center for the full list of sessions.",
+  "verify": "Verify identity again",
+  "signIn": "Sign in to IsletLink",
+  "loadError": "Cannot load the identity service. Check the network or switch to the system browser in Settings.",
+  "other": "Other devices",
+  "changed": "Session changed. Refresh and try again.",
+  "confirmRevoke": "Revoke the session for “{name}”?",
+  "revokeHint": "Other apps may share this session. You will need to sign in again. Issued short-lived credentials may remain valid. Network devices will stay registered.",
+  "checkError": "Cannot verify sessions right now. Refresh or open Account center."
+}

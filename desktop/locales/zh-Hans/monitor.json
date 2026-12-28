@@ -1,0 +1,33 @@
+{
+  "engineUnavailable": "无法读取网络引擎",
+  "locked": "请解锁后重试",
+  "resumeDownload": "重新开启将恢复自动下载{reminder}。",
+  "reminders": "和安装提醒",
+  "resumeReminder": "恢复下载后将恢复安装提醒。",
+  "quality": "自动检测设备连接质量",
+  "passive": "关闭时只读取已有状态",
+  "unavailable": "后台服务不可用 · 自动监测已暂停，正在重试",
+  "paused": "已暂停主动探测",
+  "ready": "后台服务正常",
+  "waiting": "等待服务状态",
+  "totals": {
+    "other": "近 {count} 天 · 接收 {received} · 发送 {sent}{quality}"
+  },
+  "summary": " · 平均 {average} · 丢包 {loss}%",
+  "noChecks": " · 暂无探测",
+  "migration": "旧历史未能迁移，原文件已保留。",
+  "diskError": "历史记录无法写入，请检查本机磁盘和权限。",
+  "reduced": "已降低后台频率",
+  "normal": "正常频率",
+  "unmetered": "非计费网络",
+  "metered": "按流量计费",
+  "unknown": "网络费用未知",
+  "pending": "等待网络信息",
+  "localHistory": {
+    "other": "本地历史 · 近 {count} 小时 · {summary}"
+  },
+  "rounds": {
+    "other": "{count} 轮 · 平均 {average} · 丢包 {loss}% · 最近 {time}"
+  },
+  "empty": "暂无测量"
+}

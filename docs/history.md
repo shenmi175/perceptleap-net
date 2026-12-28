@@ -4,6 +4,10 @@
 
 历史记录描述当时的实现。各平台独立构建，版本号与 GitHub 已发布附件可能不同。
 
+**[v0.36.0](https://github.com/shenmi175/perceptleap-net/releases/tag/v0.36.0)** 和 **[Docker Agent 0.8.0](https://github.com/shenmi175/perceptleap-net/releases/tag/agent-v0.8.0)** 带来[桌面、Android、安装器和运维工具的中英文支持](localization.md)，并包含下列 0.35.0 试用功能。已有站点请先备份并更新[设备服务](../server/devices/README.md)。
+
+[0.35.0 本地试用 · 全网策略、挂失、自动恢复与私网服务](infrastructure-035.md)
+
 [0.34.0 私网测速、端口监测、路径切换与恢复](net-01-07.md)
 
 [0.33.0 访问策略矩阵、设备分组、UDP 与签名更新](access-033.md)
@@ -12,7 +16,7 @@
 
 0.26.0 试用版加入[桌面扫码配对、接入恢复与跨平台交付](cross-platform-026.md)。
 
-[Android 手机试用版与构建说明](../mobile/android/README.md)
+[Android 客户端与构建说明](../mobile/android/README.md)
 
 0.24.2 试用版固定本机连接卡片布局，过滤切换时迟到的连接状态。设备列表显示当前路径，探测结果、延迟和时间在设备详情查看。
 

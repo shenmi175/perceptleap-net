@@ -40,7 +40,7 @@ while read -r hash file; do
     unzip -qo ".cache/$file" -d "$dest"
     mkdir -p "$dest/resources/app/shell"
     mkdir -p "$dest/resources/app/settings"
-    cp -r desktop/fleet "$dest/resources/app/"
+    cp -r desktop/fleet desktop/locales desktop/i18n.js agent/legacy-events.json "$dest/resources/app/"
     cp -r desktop/vendor desktop/qr.js "$dest/resources/app/"
     cp desktop/settings/{view.js,style.css} "$dest/resources/app/settings/"
     cp desktop/shell/{window.js,mini-preload.js,mini.html,mini.js,mini.css,commands.js,layout.css} "$dest/resources/app/shell/"
@@ -95,6 +95,12 @@ CTRL
         cat > "$work/usr/share/applications/perceptleap-net.desktop" <<ENTRY
 [Desktop Entry]
 Name=IsletLink | 屿连
+Name[zh]=IsletLink | 屿连
+Name[en]=IsletLink
+GenericName=私有网络
+GenericName[en]=Private Network
+Comment=连接设备与私网服务
+Comment[en]=Connect devices and private services
 Type=Application
 Exec=/opt/perceptleap-net/launch
 Icon=perceptleap-net

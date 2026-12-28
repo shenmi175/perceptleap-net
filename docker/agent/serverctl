@@ -3,7 +3,37 @@ set +x
 set -euo pipefail
 cd "$(dirname "$0")"
 umask 077
-image=isletlink/agent:0.6.0
+# Distributed as a standalone file. Never evaluate message text as shell.
+case "${ISLETLINK_LANG:-${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}}" in
+  [eE][nN]|[eE][nN][_.@-]*) export ISLETLINK_LANG=en ;;
+  *) export ISLETLINK_LANG=zh-Hans ;;
+esac
+islet_message(){
+  local zh en
+  case "$1" in
+    invalid_node) zh="NODE_NAME 无效。"; en="Invalid NODE_NAME" ;;
+    invalid_net) zh="请使用自定义 Docker 网络。"; en="Use a user-defined Docker network" ;;
+    root) zh="请在 Linux amd64 上以 root 身份运行。"; en="Run as root on Linux amd64." ;;
+    dedicated) zh="请使用独立的 Docker 网络。"; en="Use a dedicated Docker network" ;;
+    missing) zh="缺少 $2"; en="Missing $2" ;;
+    different) zh="配置不同，已保留原安装。"; en="Configuration differs. Existing installation left unchanged." ;;
+    ready) zh="Compose 已就绪。首次接入请运行 ./serverctl join，已有身份请运行 ./serverctl up。"; en="Compose ready. Use ./serverctl join for first enrollment or ./serverctl up for an existing identity." ;;
+    pending) zh="发现已有身份或未完成的注册状态，已停止。请先检查 ./serverctl logs，不要删除状态卷。"; en="An identity or pending registration exists. Stopped. Check ./serverctl logs before proceeding. Keep the state volume." ;;
+    container) zh="已有容器，未重复注册。请检查 ./serverctl logs。"; en="Existing container found. Skipped registration. Check ./serverctl logs." ;;
+    tag) zh="所需的 Headscale 标签为 tag:islet-server-$2"; en="Required Headscale tag: tag:islet-server-$2" ;;
+    existing) zh="已有 Agent 容器，未重复注册。请检查 ./serverctl status 或 ./serverctl logs。"; en="An Agent container already exists. Skipped registration. Check ./serverctl status or ./serverctl logs." ;;
+    prompt) zh="组网码（输入隐藏）: "; en="Network code (hidden): " ;;
+    copy) zh="请复制主设备「添加设备」中的组网码。"; en="Copy the network code from “Add device” on your primary device." ;;
+    retry) zh="请核对组网码和所属站点，已使用或过期时请重新生成。"; en="Check the network code and site. Generate a new code if it was used or expired." ;;
+    key) zh="请通过管道传入新的一次性密钥。"; en="Pipe a new single-use key to enroll" ;;
+    up) zh="已有节点请使用 up。"; en="Use up for an existing node" ;;
+    incomplete) zh="启动未完成，已保留状态卷。请运行 ./serverctl logs 核对接入码、站点连接和注册状态。"; en="Startup incomplete. The state volume was kept. Use ./serverctl logs to check the code, connection and enrollment." ;;
+    keepalive) zh="请使用 keepalive on、off 或 status。"; en="Use keepalive on, off or status" ;;
+    *) return 2 ;;
+  esac
+  if [[ $ISLETLINK_LANG == en ]]; then printf '%s\n' "$en"; else printf '%s\n' "$zh"; fi
+}
+image=isletlink/agent:0.8.0
 key=credentials/server/auth.key
 compose(){ docker compose --env-file .env -f compose.server.yaml "$@"; }
 validate(){
@@ -13,29 +43,29 @@ validate(){
 import json,sys,subprocess,re
 cfg=json.load(sys.stdin)
 env=cfg["services"]["agent"]["environment"]
-if not re.fullmatch("[a-z][a-z0-9-]{0,46}",env["NODE_NAME"]):sys.exit("Invalid NODE_NAME")
+if not re.fullmatch("[a-z][a-z0-9-]{0,46}",env["NODE_NAME"]):sys.exit(sys.argv[1])
 network=cfg["networks"]["backend"]["name"]
-if network in {"host","bridge","none"} or not re.fullmatch("[a-zA-Z0-9][a-zA-Z0-9_.-]*",network):sys.exit("Use a user-defined Docker network")
+if network in {"host","bridge","none"} or not re.fullmatch("[a-zA-Z0-9][a-zA-Z0-9_.-]*",network):sys.exit(sys.argv[2])
 subprocess.run(["docker","network","inspect",network],check=True,stdout=subprocess.DEVNULL)
 subprocess.run(["docker","run","--rm","--network=none","--pull=never","--read-only","--cap-drop=ALL","--security-opt=no-new-privileges:true",
- *[x for k,v in env.items() for x in ("-e",k+"="+str(v))],cfg["services"]["agent"]["image"],"validate"],check=True)'
+ *[x for k,v in env.items() for x in ("-e",k+"="+str(v))],cfg["services"]["agent"]["image"],"validate"],check=True)' "$(islet_message invalid_node)" "$(islet_message invalid_net)"
 }
 # Never mix a shell's Compose overrides into a server identity.
 unset CONTROL_URL NODE_NAME APP_NETWORK TCP_SERVICES COMPOSE_PROJECT_NAME
 prepare(){
-  [[ $EUID == 0 && $(uname -sm) == 'Linux x86_64' ]] || { echo 'Run as root on Linux amd64.' >&2; exit 2; }
+  [[ $EUID == 0 && $(uname -sm) == 'Linux x86_64' ]] || { islet_message root >&2; exit 2; }
   [[ $# == 3 || $# == 4 ]] || exit 2
   local origin=$1 node=$2 net=$3 mappings=${4:-}
   [[ $origin =~ ^https://[a-z0-9.-]+(:[0-9]+)?$ && $node =~ ^[a-z]([a-z0-9-]{0,45}[a-z0-9])?$ && $net =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$ && $mappings =~ ^[a-z0-9,:=-]*$ ]] || exit 2
-  case "$net" in host|bridge|none) echo 'Use a dedicated Docker network' >&2; exit 2;; esac
-  for pkg in python3 flock docker; do command -v "$pkg" >/dev/null || { echo "Missing $pkg" >&2; exit 2; }; done
+  case "$net" in host|bridge|none) islet_message dedicated >&2; exit 2;; esac
+  for pkg in python3 flock docker; do command -v "$pkg" >/dev/null || { islet_message missing "$pkg" >&2; exit 2; }; done
   docker compose version
   docker info >/dev/null
   exec 8>.install.lock
   flock -n 8 || exit 1
   if [[ -e .env || -L .env ]]; then
     if [[ -L .env ]] || ! printf 'CONTROL_URL=%s\nNODE_NAME=%s\nAPP_NETWORK=%s\nTCP_SERVICES=%s\n' "$origin" "$node" "$net" "$mappings" | cmp -s .env -; then
-      echo 'Configuration differs. Existing installation left unchanged.' >&2; exit 1
+      islet_message different >&2; exit 1
     fi
   else
     ./serverctl init "$@"
@@ -49,7 +79,7 @@ prepare(){
     docker network create --driver bridge "$net" >/dev/null
   fi
   validate
-  echo 'Compose ready. Use ./serverctl join for first enrollment or ./serverctl up for an existing identity.'
+  islet_message ready
 }
 check_identity(){
   local project volume
@@ -60,7 +90,7 @@ check_identity(){
     docker run --rm --network none --read-only --cap-drop ALL --security-opt=no-new-privileges:true \
       --mount "type=volume,source=$volume,target=/state,readonly" --entrypoint python "$image" \
       -c 'from pathlib import Path; import sys; sys.exit(int(any(Path("/state").iterdir())))' || {
-        echo '发现已有身份或未完成的注册状态，已停止。请先检查 ./serverctl logs，不要删除状态卷。' >&2
+        islet_message pending >&2
         exit 1
       }
   fi
@@ -71,7 +101,7 @@ case ${1:-help} in
     prepare "$@"
     if [[ $mode == deploy ]]; then
       if [[ -n $(compose ps -aq agent) ]]; then
-        ./serverctl status || { echo '已有容器，未重复注册。请检查 ./serverctl logs。' >&2; exit 1; }
+        ./serverctl status || { islet_message container >&2; exit 1; }
       else
         ./serverctl join
       fi
@@ -86,29 +116,29 @@ case ${1:-help} in
     [[ $# == 4 || $# == 5 ]] || { echo 'init HTTPS_ORIGIN NAME NETWORK [PORT=alias:port,...]' >&2; exit 2; }
     [[ $2 =~ ^https://[a-z0-9.-]+(:[0-9]+)?$ && $3 =~ ^[a-z][a-z0-9-]*$ && $4 =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ && ${5:-} =~ ^[a-z0-9,:=-]*$ ]] || exit 2
     (set -C; printf 'CONTROL_URL=%s\nNODE_NAME=%s\nAPP_NETWORK=%s\nTCP_SERVICES=%s\n' "$2" "$3" "$4" "${5:-}" >.env)
-    echo "Required Headscale tag: tag:islet-server-$3"
+    islet_message tag "$3"
     ;;
   validate) validate ;;
   join)
     validate
     existing=$(compose ps -aq agent)
     if [[ -n $existing ]]; then
-      echo '已有 Agent 容器，未重复注册。请检查 ./serverctl status 或 ./serverctl logs。' >&2
+      islet_message existing >&2
       exit 1
     fi
     check_identity
     while true; do
-      IFS= read -rsp '组网码（输入隐藏）: ' invite || exit 2
+      IFS= read -rsp "$(islet_message prompt)" invite || exit 2
       echo >&2
       invite=${invite//[[:space:]]/}
       if [[ ! $invite =~ ^([a-zA-Z0-9.-]+/)?[2-9a-hj-np-zA-HJ-NP-Z]{4}-?[2-9a-hj-np-zA-HJ-NP-Z]{4}-?[2-9a-hj-np-zA-HJ-NP-Z]{4}$ ]]; then
-        echo '请复制主设备「添加设备」中的组网码。' >&2; continue
+        islet_message copy >&2; continue
       fi
       if printf '%s\n' "$invite" | ./serverctl pair; then break
       else
         rc=$?
         [[ $rc == 42 ]] || exit "$rc"
-        echo '请核对组网码和所属站点，已使用或过期时请重新生成。' >&2
+        islet_message retry >&2
       fi
     done
     ;;
@@ -119,8 +149,8 @@ case ${1:-help} in
     install -d -o 65532 -g 65532 -m700 credentials/server
     validate
     if [[ $1 != up ]]; then
-      [[ ! -t 0 && ! -e $key && ! -L $key ]] || { echo 'Pipe a new single-use key to enroll' >&2; exit 1; }
-      [[ -z $(compose ps -aq agent) ]] || { echo 'Use up for an existing node' >&2; exit 1; }
+      [[ ! -t 0 && ! -e $key && ! -L $key ]] || { islet_message key >&2; exit 1; }
+      [[ -z $(compose ps -aq agent) ]] || { islet_message up >&2; exit 1; }
       check_identity
       trap 'rm -f -- "$key"' EXIT
       if [[ $1 == pair ]]; then
@@ -132,14 +162,18 @@ case ${1:-help} in
       fi
     fi
     if ! compose up -d --wait --wait-timeout 100; then
-      echo '启动未完成，已保留状态卷。请运行 ./serverctl logs 核对接入码、站点连接和注册状态。' >&2
+      islet_message incomplete >&2
       exit 1
     fi
     compose exec -T agent python /opt/islet/agent.py status
     ;;
+  keepalive)
+    [[ $# -le 2 && ${2:-status} =~ ^(on|off|status)$ ]] || { islet_message keepalive >&2; exit 2; }
+    compose exec -T agent python /opt/islet/agent.py keepalive "${2:-status}"
+    ;;
   status|check) compose exec -T agent python /opt/islet/agent.py "$1" ;;
   logs) compose logs --tail=40 agent ;;
   down) compose down ;;
-  *) echo 'serverctl deploy|prepare HTTPS_ORIGIN NAME NETWORK [PORT=alias:port,...] | load | init HTTPS_ORIGIN NAME NETWORK [PORT=alias:port,...] | validate | join | enroll < auth.key | up | status | check | logs | down'
+  *) echo 'serverctl deploy|prepare HTTPS_ORIGIN NAME NETWORK [PORT=alias:port,...] | load | init HTTPS_ORIGIN NAME NETWORK [PORT=alias:port,...] | validate | join | enroll < auth.key | up | status | check | keepalive [on|off|status] | logs | down'
     [[ ${1:-help} == help ]] ;;
 esac

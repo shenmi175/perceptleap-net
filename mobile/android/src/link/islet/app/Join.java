@@ -10,7 +10,7 @@ import javax.net.ssl.HttpsURLConnection;
 import libtailscale.Libtailscale;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
-/** Guest only. No device administration or reusable key is issued to the phone. */
+/** Guest only. A reader signs catalog requests, never enrollment or administration. */
 final class Join {
     static final Pattern LINK=Pattern.compile("isletlink://pair/([a-z0-9.-]+)/([0-9]{9})/([a-f0-9]{64})#((?:[0-9]{6}|[2-9A-HJ-NP-Z]{8}|[2-9A-HJ-NP-Z]{12}))",Pattern.CASE_INSENSITIVE);
     static final Pattern GROUP=Pattern.compile("([a-z0-9.-]+)/([2-9A-HJ-NP-Z]{4}-?[2-9A-HJ-NP-Z]{4}-?[2-9A-HJ-NP-Z]{4})",Pattern.CASE_INSENSITIVE);
@@ -22,6 +22,7 @@ final class Join {
     byte[] seed;
     String ticket;
     int protocol=1;
+    boolean reader;
     long expires;
     static String random(int n){
         byte[] b=new byte[n];RNG.nextBytes(b);
@@ -77,7 +78,9 @@ final class Join {
                     throw new IOException(reason);
                 }
             try(InputStream in=c.getInputStream()){
-                byte[] buf=new byte[8193];int used=0,n;
+                int limit=body!=null&&"directory".equals(body.optString("action"))?131072:8192;
+                if(c.getContentLengthLong()>limit)throw new IOException("size");
+                byte[] buf=new byte[limit+1];int used=0,n;
                 while(used<buf.length&&(n=in.read(buf,used,buf.length-used))>0)used+=n;
                 if(used==buf.length)throw new IOException("size");
                 return new String(buf,0,used,UTF_8);
@@ -94,6 +97,7 @@ final class Join {
         JSONObject caps=signed.optJSONObject("capabilities");
         if(caps!=null){
             protocol=caps.optInt("pair",1);
+            reader=pairing()&&caps.optInt("directory")==1;
             if(pairing()&&(!caps.optBoolean("android")||protocol<1))throw new IOException("forbidden");
         }
     }
@@ -103,6 +107,7 @@ final class Join {
         if(op.equals("reserve")){
             seed=Libtailscale.pairSeed();
             body.put("code",code);cmd.put("number",number);
+            if(reader)cmd.put("directory","catalog-v1");
         }else{
             cmd.put("ticket",ticket);body.put("ticket",ticket);
             if(op.equals("attach"))cmd.put("retry",protocol>=2).put("authId",auth).put("name",name).put("os","android");
@@ -124,7 +129,7 @@ final class Join {
     void checkpoint(Engine engine,String auth)throws Exception{
         JSONObject v=new JSONObject().put("origin",origin).put("number",number).put("ticket",ticket)
             .put("seed",Base64.getEncoder().encodeToString(seed)).put("expires",expires)
-            .put("protocol",protocol).put("auth",auth);
+            .put("protocol",protocol).put("reader",reader).put("pin",pin).put("auth",auth);
         engine.encryptToPref("pending-pair",v.toString());
     }
     static Join restore(Engine engine,JSONObject v)throws Exception{
@@ -133,8 +138,39 @@ final class Join {
         if(!j.number.matches("[0-9]{9}"))throw new IOException("trust");
         j.seed=Base64.getDecoder().decode(v.getString("seed"));
         j.ticket=v.getString("ticket");j.protocol=v.optInt("protocol",1);
-        j.expires=v.getLong("expires");
+        j.expires=v.getLong("expires");j.reader=v.optBoolean("reader");j.pin=v.optString("pin","");
         return j;
+    }
+    void accept(Engine engine)throws Exception{
+        ticket=null;
+        if(reader&&seed!=null){
+            JSONObject v=new JSONObject().put("origin",origin).put("pin",pin)
+                .put("seed",Base64.getEncoder().encodeToString(seed));
+            engine.encryptToPref("directory-reader",v.toString());
+            reader=false;
+        }
+        engine.encryptToPref("pending-pair","");
+    }
+    static JSONArray directory(Tunnel t)throws Exception{
+        Engine e=t.engine;
+        if(e==null||t!=Tunnel.active||t.ending||!t.tun)throw new IOException("offline");
+        JSONObject v=new JSONObject(e.decryptFromPref("directory-reader"));
+        if(!e.origin.equals(v.getString("origin"))||!v.getString("pin").matches("[a-f0-9]{64}")||
+            !v.getString("pin").equals(Tunnel.prefs(t).getString("pin","")))throw new IOException("trust");
+        JSONObject s=e.status(),self=s.getJSONObject("Self");
+        if(!"Running".equals(s.optString("BackendState"))||!self.optBoolean("Online"))throw new IOException("offline");
+        String id=self.getString("ID");
+        JSONObject cmd=new JSONObject().put("op","directory").put("scope","catalog-v1").put("origin",e.origin)
+            .put("id",id).put("time",System.currentTimeMillis()).put("nonce",random(24));
+        byte[] key=Base64.getDecoder().decode(v.getString("seed"));
+        JSONObject body=new JSONObject().put("action","directory");
+        try{body.put("proof",new JSONObject(Libtailscale.pairProof(key,cmd.toString())));}
+        finally{Arrays.fill(key,(byte)0);}
+        String raw=new Join(e.origin,"").request("pair",body);
+        JSONObject dns=e.call("GET","dns-config",null);
+        String fresh=e.status().toString();
+        if(t!=Tunnel.active||!t.tun||t.ending)throw new IOException("offline");
+        return new JSONArray(Libtailscale.projectServices(raw,fresh,dns.toString(),id));
     }
     void release(){
         if(ticket!=null)try{send("withdraw","","");}catch(Exception ignored){}

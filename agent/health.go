@@ -83,8 +83,6 @@ func classify(s snapshot, dns any, now int64) string {
 	return ""
 }
 
-var labels = map[string]string{"resolver": "系统 DNS 配置文件不可用", "missing": "系统未解析私网域名", "dns": "私网 DNS 配置异常", "conflict": "域名返回陌生地址", "partial": "域名仅返回部分地址", "relay": "中继连接受限", "control": "控制连接中断", "offline": "本机网络不可用", "engine": "引擎报告其他提示", "expired": "设备需要重新登录", "firewall": "防火墙配置异常", "route": "网络路由配置异常"}
-
 func (a *agent) track(now int64) {
 	code := classify(a.s, a.dns, now)
 	if a.pendingScope != "" && a.s.Scope != "" {
@@ -101,10 +99,10 @@ func (a *agent) track(now int64) {
 					return
 				}
 				if matched(d["code"]) {
-					a.record(now, "引擎重启后私网域名验证通过")
+					a.record(now, "dns.verified")
 				}
 			} else {
-				a.record(now, "DNS 配置提示已清除，未主动查询域名")
+				a.record(now, "dns.cleared")
 			}
 			a.pendingScope = ""
 		}
@@ -127,13 +125,13 @@ func (a *agent) track(now int64) {
 					a.announced = false
 				}
 			} else {
-				a.record(now, "DNS 提示已消失，域名待验证")
+				a.record(now, "dns.unverified")
 				a.pendingScope = ""
 				a.announced = false
 			}
 		}
 		if a.announced && code == "" && a.s.Live {
-			a.record(now, labels[x.Code]+" · 已恢复")
+			a.record(now, "resolved."+x.Code)
 			if dnsFault(x.Code) {
 				a.pendingScope = ""
 			}
@@ -143,7 +141,7 @@ func (a *agent) track(now int64) {
 	}
 	if code != "" && !a.announced && (now-x.Since >= 8000 || code == "expired" || code == "conflict") {
 		a.announced = true
-		a.record(now, labels[code])
+		a.record(now, "issue."+code)
 	}
 }
 func (a *agent) diagnosis(now int64) obj {
@@ -153,7 +151,7 @@ func (a *agent) diagnosis(now int64) obj {
 		phase = "checking"
 		if a.announced {
 			phase = "limited"
-			if x.Attempts > 0 && now-x.Since < 45000 && x.Action != "failed" && a.opts.AutoRecover {
+			if x.Attempts > 0 && x.Action != "preserve" && now-x.Since < 45000 && x.Action != "failed" && a.opts.AutoRecover {
 				phase = "repairing"
 			}
 		}
@@ -179,7 +177,7 @@ func (a *agent) diagnosis(now int64) obj {
 			relay = "limited"
 		}
 	}
-	return obj{"resolverAt": a.resolverAt, "resolverOK": a.resolverOK, "phase": phase, "issue": x, "relay": relay, "peer": peer, "auto": a.opts.AutoRecover, "dnsAuto": a.opts.AutoDNS, "checking": a.checkDNS || a.resolving, "restartAfter": a.restartAfter}
+	return obj{"continuity": a.continuityStatus(now), "resolverAt": a.resolverAt, "resolverOK": a.resolverOK, "phase": phase, "issue": x, "relay": relay, "peer": peer, "auto": a.opts.AutoRecover, "dnsAuto": a.opts.AutoDNS, "checking": a.checkDNS || a.resolving, "restartAfter": a.restartAfter}
 }
 func (a *agent) requestCheck(now int64, repair bool) obj {
 	if a.locked || a.systemLocked || !running(a.s, now) {
@@ -248,6 +246,25 @@ func (a *agent) plan(t int64) string {
 	action := ""
 	switch x.Code {
 	case "control", "offline", "relay":
+		// Server unavailability is not permission to disturb a working path.
+		// The tunnel retries controller connections itself. After receiving data
+		// during a control outage leave it alone until a new local link event.
+		if !manual {
+			if a.noUplink || t < a.rebindAfter || a.linkCheck != 0 {
+				return ""
+			}
+			if x.Code == "control" && (x.Action == "preserve" || a.continuity.recent(t) && a.continuity.receivedAt >= x.Since) {
+				if x.Action != "preserve" {
+					a.record(t, "network.preserved")
+				}
+				x.Action = "preserve"
+				x.Next = 0
+				return ""
+			}
+			if x.Code == "relay" && a.continuity.recent(t) {
+				return ""
+			}
+		}
 		action = "rebind"
 	case "resolver", "dns", "missing":
 		if !a.s.Prefs.CorpDNS || a.engine.siteFile == "" || (!manual && !a.opts.AutoDNS && x.Code == "missing") {
@@ -287,6 +304,9 @@ func (a *agent) repair(ctx context.Context, s snapshot, t int64) {
 	if dnsFault(code) {
 		valid = valid && fresh.Prefs.CorpDNS && fresh.Live && (action != "restart" || configFailure(fresh.Status))
 	}
+	if !manual && !a.opts.AutoRecover {
+		valid = false
+	}
 	a.Unlock()
 	if !valid {
 		return
@@ -304,14 +324,14 @@ func (a *agent) repair(ctx context.Context, s snapshot, t int64) {
 	if gen != a.generation || a.s.Scope != s.Scope || a.issue.Code != code {
 		return
 	}
-	label := map[string]string{"rebind": "重新绑定网络接口", "refresh": "刷新私网 DNS 配置", "restart": "重启网络引擎以恢复 DNS"}[action]
+
 	if err != nil {
 		a.issue.Action = "failed"
-		a.record(t, label+" · 请求失败")
+		a.record(t, "failed."+action)
 	} else {
 		a.lastRecovery = t
 		a.recoveries++
-		a.record(t, "已请求"+label)
+		a.record(t, "repair."+action)
 	}
 	if dnsFault(code) {
 		a.lastDNS = 0

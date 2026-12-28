@@ -1,6 +1,7 @@
 package link.islet.app;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.hardware.Camera;
 import android.os.Bundle;
@@ -17,13 +18,16 @@ public final class Scan extends Activity implements SurfaceHolder.Callback {
     final ExecutorService worker=Executors.newSingleThreadExecutor();
     SurfaceView preview;
     TextView hint;
+    @Override protected void attachBaseContext(Context base){
+        super.attachBaseContext(AppLanguage.localized(base));
+    }
     public void onCreate(Bundle b){
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         FrameLayout root=new FrameLayout(this);
         preview=new SurfaceView(this);
         root.addView(preview);
-        hint=new TextView(this);hint.setText("将配对二维码放在画面中央");hint.setGravity(Gravity.CENTER);
+        hint=new TextView(this);hint.setText(getString(R.string.scan_hint));hint.setGravity(Gravity.CENTER);
         hint.setPadding(24,48,24,56);hint.setTextColor(0xffffffff);hint.setBackgroundColor(0xaa000000);
         root.addView(hint,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
         setContentView(root);preview.getHolder().addCallback(this);
@@ -36,7 +40,7 @@ public final class Scan extends Activity implements SurfaceHolder.Callback {
             if(p.getSupportedFocusModes().contains("continuous-picture"))p.setFocusMode("continuous-picture");
             camera.setParameters(p);camera.setDisplayOrientation(90);camera.setPreviewDisplay(preview.getHolder());
             camera.startPreview();frame();
-        }catch(Exception e){Toast.makeText(this,"无法使用相机，可直接粘贴链接",Toast.LENGTH_SHORT).show();finish();}
+        }catch(Exception e){Toast.makeText(this,getString(R.string.no_camera),Toast.LENGTH_SHORT).show();finish();}
     }
     void frame(){
         if(camera==null||isFinishing())return;
@@ -50,7 +54,7 @@ public final class Scan extends Activity implements SurfaceHolder.Callback {
                     if(Join.LINK.matcher(value).matches()){
                         runOnUiThread(()->{if(camera==c){setResult(RESULT_OK,new Intent().putExtra("link",value));finish();}});return;
                     }
-                    runOnUiThread(()->hint.setText("请扫描屿连完整配对链接的二维码"));
+                    runOnUiThread(()->hint.setText(getString(R.string.invalid_qr)));
                 }catch(Exception ignored){}
                 preview.postDelayed(()->{if(camera==c)frame();},160);
             });

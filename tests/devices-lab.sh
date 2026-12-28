@@ -15,7 +15,8 @@ cleanup(){
 }
 trap cleanup EXIT
 trap "exit 143" TERM INT
-docker network create --internal "$name" >/dev/null
+source tests/lab-network.sh
+lab_network "$name"
 common=(--network "$name" --pull=never --log-opt max-size=1m)
 docker run -d "${common[@]}" --name "$name-control" -v "$PWD/.cache/headscale-0298:/bin/hs:ro" "$base" sleep 900 >/dev/null
 ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$name-control")

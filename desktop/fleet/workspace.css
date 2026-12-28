@@ -1,0 +1,72 @@
+/* Keep both lists in the same pane. Only deliberate user navigation swaps them. */
+#workspace .network-tabs,#fleetEditor .fleet-tabs{display:flex;align-items:center;gap:3px;padding:3px;background:var(--fill);border-radius:10px}
+#workspace .network-tabs button,#fleetEditor .fleet-tabs button{white-space:nowrap;background:none;color:var(--muted);border:1px solid transparent;border-radius:7px;height:31px;padding:0 12px;font-size:14px;font-weight:550}
+#workspace .network-tabs button[aria-pressed=true],#fleetEditor .fleet-tabs button[aria-pressed=true]{color:var(--ink);background:var(--panel);border-color:var(--soft-line);box-shadow:0 1px 3px #0001}
+#workspace .network-tabs button:hover,#fleetEditor .fleet-tabs button:hover{color:var(--ink)}
+#workspace .network-tabs #count{font-weight:600;font-size:12px;min-width:20px;padding:0 5px;background:var(--tint);color:var(--accent)}
+#workspace #accessMatrix{padding-inline:6px}
+#workspace .filters .toolbar{gap:10px}
+#workspace .filters .toolbar:has(#deviceStamp:not(:empty)) #deviceStamp{white-space:nowrap}
+#workspace .filters .toolbar #deviceStamp:empty,.network-list:not(.service-mode) .service-search,
+.service-mode .filters :is(.search:not(.service-search),#filterButton,#resetFilter,[data-open="addDevice"]){display:none}
+#workspace .service-mode .filters #catalogAdmin{order:4}
+#servicePane{padding:0 16px;border-radius:var(--corner)}
+#serviceHint:not(:empty),#serviceItems .directory-empty{color:var(--muted);padding:28px 0;text-align:center}
+#serviceItems .service-item{display:grid;grid-template-columns:minmax(0,1fr) 130px 192px;align-items:center;gap:18px;min-height:74px;padding:12px 0}
+.service-item+.service-item,.audit-record+.audit-record,.catalog-record+.catalog-record{border-top:1px solid var(--soft-line)}
+.service-item .actions{justify-content:flex-end;gap:12px}
+.service-item .line{gap:8px;min-width:0}
+.service-item .service-name,.catalog-record>div:first-child,.audit-record>div:first-child{min-width:0}
+.service-name :is(strong,small),.catalog-record strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.service-item .service-status{font-size:12px;font-variant-numeric:tabular-nums;text-align:right;text-wrap:balance;white-space:pre-line}
+.service-item .protocol-badge{font-weight:600;color:var(--accent);background:var(--tint);padding:1px 6px;border-radius:5px;font-size:11px}
+.service-item small{margin-top:3px}
+.service-item .soft{height:32px;padding:6px 15px}
+#workspace #lossResult{display:flex;gap:10px;align-items:center;background:var(--tint);padding:10px 14px;margin-top:10px;border-radius:10px}
+#lossResult span{margin-right:auto}
+#lossResult button{white-space:nowrap}
+#fleetEditor .fleet-tabs{justify-self:start}
+#fleetEditor .line{justify-content:space-between}
+#fleetEditor .access-mode{display:flex;align-items:center;justify-content:space-between;background:var(--bg);border:1px solid var(--line);border-radius:var(--corner);padding:15px 16px;gap:16px}
+#fleetEditor .access-mode small{margin-top:3px}
+#fleetEditor .access-mode button{flex-shrink:0}
+#fleetEditor .line strong{flex:1}
+#fleetEditor .fleet-controls{display:grid;grid-template-columns:minmax(0,1fr) 98px 99px;gap:10px;align-items:end}
+#fleetEditor .fleet-controls label,#fleetEditor .catalog-field{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;color:var(--muted);font-size:13px}
+#fleetEditor :is(.fleet-controls,label) :is(select,input){min-width:0;width:100%;height:39px;padding:7px 9px;color:var(--ink);font-size:14px}
+#fleetEditor .fleet-devices input[type=checkbox]{width:16px;height:16px;padding:0;flex-shrink:0}
+#fleetEditor .fleet-devices small{margin-left:auto}
+#fleetEditor .actions>.primary:last-child{margin-left:auto}
+#fleetEditor .actions .danger{color:var(--danger);border:none;background:none}
+#fleetEditor .access-grid>p{text-align:center;padding-block:32px}
+#fleetEditor .access-grid th:first-child{max-width:250px}
+#fleetEditor .access-grid th .link{max-width:220px;display:block;text-overflow:ellipsis;overflow:hidden}
+#fleetEditor .access-grid th small{white-space:normal}
+#fleetEditor .access-grid tr:last-child>*{border-bottom:0}
+dialog:has(.audit-view,.directory-admin){width:min(660px,92vw)}
+#content:has(.audit-view,.directory-admin),#fleetEditor{grid-template-columns:minmax(0,1fr)}
+.audit-record,.catalog-record{display:flex;gap:14px;align-items:center;justify-content:space-between;padding:12px 2px}
+.audit-record .audit-time{text-align:right;color:var(--success);flex-shrink:0}
+.audit-time .warning{color:var(--warning)}
+.audit-rows{max-height:50vh;overflow:auto;padding-right:8px}
+.audit-rows>p{padding-block:16px}
+.catalog-record>div:first-child{flex:1}
+#fleetEditor.directory-admin{gap:4px}
+.directory-admin>.line{margin-bottom:10px}
+#fleetEditor .danger,#quick .danger,#info .link.danger{color:var(--danger)}
+@container(max-width:815px){
+ #workspace .filters .toolbar{flex-basis:100%;margin-right:0}
+ #workspace .filters .toolbar #accessMatrix{margin-left:auto}
+ #workspace .filters .search{max-width:none}
+}
+@container(max-width:700px){
+ #serviceItems .service-item{grid-template-columns:minmax(0,1fr) auto;gap:6px}
+ .service-item .service-status{grid-area:2 / 1;text-align:left;max-width:none}
+ .service-item .actions{grid-area:2 / 2;gap:6px}
+ .service-item .service-name{grid-column:1 / -1}
+}
+@media(max-width:660px){
+ #fleetEditor .access-mode{flex-wrap:wrap;gap:10px}
+ #fleetEditor .fleet-controls{grid-template-columns:1fr 1fr}
+ #fleetEditor .fleet-controls>label:first-child{grid-column:1 / -1}
+}

@@ -36,13 +36,16 @@ const commands=(()=>{
    const devices=manager.list().sort(shortcuts.rank)
    if(data.self?.nodeId)devices.unshift(manager.merge(data.self))
    entries=devices.filter(n=>n.nodeId&&[n.name,n.note,n.ip,n.dns,...n.addresses||[]].join(' ').toLowerCase().includes(q))
-     .map(n=>({name:n.name,info:[n.nodeId===data.self?.nodeId?'本机':presence(n),n.ip].filter(Boolean).join(' · '),id:n.nodeId,ip:n.ip}))
+     .map(n=>({name:n.name,info:[n.nodeId===data.self?.nodeId?L('common.self'):presence(n),n.ip].filter(Boolean).join(' · '),id:n.nodeId,ip:n.ip}))
    const actions=[
-     ['我的网络',()=>page('home')],['网络概览',()=>page('overview')],['网络健康与诊断',networkHealth.open],
-     ['添加设备',()=>openPanel('addDevice')],['托盘快速访问',()=>$('#miniOpen').click()],
-     ...Array.from(document.querySelectorAll('[data-section]:not([hidden])'),b=>['设置 · '+b.textContent.trim(),()=>{section(b.dataset.section);page('settings')}])
+     [L('common.network'),()=>{page('home');privateServices.show(false)}],
+     [L('common.services'),()=>{page('home');privateServices.show(true)}],
+     [L('settings.audit'),securityEvents.open],
+     ...($('#accessMatrix').hidden?[]:[[L('common.policy'),()=>fleet.matrix()]]),[L('common.overview'),()=>page('overview')],[L('search.health'),networkHealth.open],
+     [L('common.addDevice'),()=>openPanel('addDevice')],[L('settings.trayQuick'),()=>$('#miniOpen').click()],
+     ...Array.from(document.querySelectorAll('[data-section]:not([hidden])'),b=>[L('search.setting',{title:b.textContent.trim()}),()=>{section(b.dataset.section);page('settings')}])
    ]
-   entries.push(...[...settingsView.find(q),...actions.filter(([name])=>name.toLowerCase().includes(q))].map(([name,run])=>({name,info:'操作',run})))
+   entries.push(...[...settingsView.find(q),...actions.filter(([name])=>name.toLowerCase().includes(q))].map(([name,run])=>({name,info:L('search.action'),run})))
    query.removeAttribute('aria-activedescendant')
    list.replaceChildren(...entries.map((v,i)=>{
      const row=el('div')
@@ -53,7 +56,7 @@ const commands=(()=>{
      return row
    }))
    if(entries.length)select(0)
-   else list.append(el('p','没有匹配的设备或操作'))
+   else list.append(el('p',L('search.empty')))
  }
  async function execute(i,copyIP=false){
    const item=entries[i]
@@ -64,7 +67,7 @@ const commands=(()=>{
    if(copyIP){
      if(!n.ip)return
      const r=await network.call('copy',n.ip).catch(()=>null)
-     close();notify(r?.ok?'已复制 '+n.ip:'地址已变化，请重新选择设备')
+     close();notify(r?.ok?L('common.copied',{text:n.ip}):L('search.stale'))
      return
    }
    close();page('home')

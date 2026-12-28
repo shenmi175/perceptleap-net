@@ -175,7 +175,7 @@ func (a *agent) updateTick(ctx context.Context, t int64) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	u.cancel = cancel
 	auto := a.opts.AutoDownload
-	u.info = obj{"busy": true, "message": "后台正在检查更新…"}
+	u.info = updateStatus(obj{"busy": true}, "update.checking", "")
 	a.workers.Add(1)
 	go func() {
 		defer a.workers.Done()
@@ -189,7 +189,7 @@ func (a *agent) updateTick(ctx context.Context, t int64) {
 			return
 		}
 		if err != nil || ctx.Err() != nil {
-			u.info = obj{"message": "后台更新未完成，可在前台重试。"}
+			u.info = updateStatus(obj{}, "update.failed", "")
 			u.next = t + 3600000
 			return
 		}
@@ -214,12 +214,12 @@ func download(ctx context.Context, dir string, auto bool) (obj, error) {
 	if e != nil {
 		return nil, e
 	}
-	result := obj{"manifest": raw.String(), "ready": false, "message": "后台已核对公开版本 v" + m.Version}
+	result := updateStatus(obj{"manifest": raw.String(), "ready": false}, "update.checked", m.Version)
 	if !newer(m.Version) {
 		os.Remove(filepath.Join(dir, "update.bin"))
 		return result, nil
 	}
-	result["message"] = "发现新版 v" + m.Version
+	updateStatus(result, "update.available", m.Version)
 	if !auto {
 		return result, nil
 	}
@@ -243,6 +243,6 @@ func download(ctx context.Context, dir string, auto bool) (obj, error) {
 		return nil, err
 	}
 	result["ready"] = true
-	result["message"] = "v" + m.Version + " 已下载并校验，等待安装。"
+	updateStatus(result, "update.ready", m.Version)
 	return result, nil
 }

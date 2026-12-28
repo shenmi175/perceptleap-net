@@ -1,7 +1,7 @@
 name: islet-server-${NODE_NAME:?Set NODE_NAME}
 services:
   agent:
-    image: isletlink/agent:0.6.0
+    image: isletlink/agent:0.8.0
     pull_policy: never
     restart: unless-stopped
     read_only: true
@@ -10,6 +10,7 @@ services:
     tmpfs: [/tmp]
     stop_grace_period: 25s
     environment:
+      ISLETLINK_LANG: ${ISLETLINK_LANG:-zh-Hans}
       ROLE: server
       NODE_NAME: ${NODE_NAME:?Set NODE_NAME}
       CONTROL_URL: ${CONTROL_URL:?Set CONTROL_URL}

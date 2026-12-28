@@ -9,16 +9,17 @@ const automation=(()=>{
      const control=input(parent)
      input(key).closest('label').hidden=!control.checked||control.closest('label').hidden
    }
-   input('updatePolicy').textContent=!checked('autoCheck')&&checked('autoDownload')?'重新开启将恢复自动下载'+(checked('scheduledInstall')?'和安装提醒':'')+'。':checked('autoCheck')&&!checked('autoDownload')&&checked('scheduledInstall')?'恢复下载后将恢复安装提醒。':''
-   input('smartHint').textContent=checked('smart')?'自动检测设备连接质量':'关闭时只读取已有状态'
+   input('updatePolicy').textContent=!checked('autoCheck')&&checked('autoDownload')?L('monitor.resumeDownload',{reminder:checked('scheduledInstall')?L('monitor.reminders'):''}):checked('autoCheck')&&!checked('autoDownload')&&checked('scheduledInstall')?L('monitor.resumeReminder'):''
+   input('smartHint').textContent=checked('smart')?L('monitor.quality'):L('monitor.passive')
  }
  function message(msg){
    if(!msg)return
-   input('updateResult').textContent=msg.message
+   if(msg.code&&L.has('events.'+msg.code))L.show(input('updateResult'),'events.'+msg.code,{version:msg.version})
+   else input('updateResult').textContent=msg.message
    input('updateActions').hidden=!msg.available
-   input('installUpdate').textContent=msg.ready?'安装已验证的更新':'下载并安装'
+   L.show(input('installUpdate'),msg.ready?'updates.installVerified':'updates.install')
    input('stopCheck').hidden=!msg.busy
-   input('stopCheck').textContent=msg.busy?'取消':'取消检查'
+   L.show(input('stopCheck'),msg.busy?'common.cancel':'updates.stop')
    input('checkUpdates').disabled=!!msg.busy
  }
  function setup(prefs){
@@ -33,12 +34,12 @@ const automation=(()=>{
      prefs[key]=control[attr]
      control.onchange=async()=>{
        control.disabled=true
-       const r=await network.call('setting',{key,enabled:control[attr]}).catch(()=>({error:'设置保存失败'}))
+       const r=await network.call('setting',{key,enabled:control[attr]}).catch(()=>({error:L('common.saveFailed')}))
        control.disabled=false
        if(r.error){control[attr]=prefs[key];notify(r.error)}
        else{
          prefs[key]=control[attr]
-         if(r.pending)notify('偏好已保存，等待后台服务同步')
+         if(r.pending)notify(L('common.pendingSync'))
          if(configured)refresh()
        }
        dependencies()
@@ -62,18 +63,17 @@ const automation=(()=>{
  function sample(meta){
    current=meta||{}
    insights.status(current)
-   const serviceLabel=current.unavailable?'后台服务不可用 · 自动监测已暂停，正在重试':current.agent?(current.paused?'已暂停主动探测':'后台服务正常'):'等待服务状态'
+   const serviceLabel=current.unavailable?L('monitor.unavailable'):current.agent?(current.paused?L('monitor.paused'):L('monitor.ready')):L('monitor.waiting')
    if(input('agentState').textContent!==serviceLabel)input('agentState').textContent=serviceLabel
    input('historyStats').hidden=!current.stats
-   const volume=v=>(v/1048576).toFixed(2)+' MiB'
+   const volume=v=>L.fixed(v/1048576,2)+' MiB'
    input('statsRows').replaceChildren(...(current.stats||[]).map(r=>{
      const row=document.createElement('p')
-     row.textContent='近 '+r.days+' 天 · 接收 '+volume(r.down)+' · 发送 '+volume(r.up)+
-       (r.sent?' · 平均 '+(r.received?Math.round(r.average)+' ms':'—')+' · 丢包 '+Math.round(100*(1-r.received/r.sent))+'%':' · 暂无探测')
+     row.textContent=L('monitor.totals',{count:r.days,received:volume(r.down),sent:volume(r.up),quality:r.sent?L('monitor.summary',{average:r.received?Math.round(r.average)+' ms':'—',loss:Math.round(100*(1-r.received/r.sent))}):L('monitor.noChecks')})
      return row
    }))
-   input('resourceState').textContent=current.migrationError?'旧历史未能迁移，原文件已保留。':current.failed?'历史记录无法写入，请检查本机磁盘和权限。':
-     (current.slow?'已降低后台频率':'正常频率')+' · '+({free:'非计费网络',metered:'按流量计费',unknown:'网络费用未知'}[current.cost]||'等待网络信息')
+   input('resourceState').textContent=current.migrationError?L('monitor.migration'):current.failed?L('monitor.diskError'):
+     (current.slow?L('monitor.reduced'):L('monitor.normal'))+' · '+({free:L('monitor.unmetered'),metered:L('monitor.metered'),unknown:L('monitor.unknown')}[current.cost]||L('monitor.pending'))
    const changed=meta&&lastRevision!==undefined&&lastRevision!==meta.revision
    lastRevision=meta?.revision
    return changed
@@ -84,8 +84,8 @@ const automation=(()=>{
    label.hidden=!n||!past||past.id!==n.nodeId
    if(label.hidden)return
    const avg=past.received?Math.round(past.average)+' ms':'—'
-   label.textContent='本地历史 · 近 '+current.retention+' 小时 · '+(past.count?
-     past.count+' 轮 · 平均 '+avg+' · 丢包 '+Math.round(100*(1-past.received/(3*past.count)))+'% · 最近 '+new Date(past.time).toLocaleString():'暂无测量')
+   label.textContent=L('monitor.localHistory',{count:current.retention,summary:past.count?
+     L('monitor.rounds',{count:past.count,average:avg,loss:Math.round(100*(1-past.received/(3*past.count))),time:new Date(past.time).toLocaleString(L.locale)}):L('monitor.empty')})
  }
  return {saved:()=>current,setup,dependencies,sample,context,summary,smart:id=>current.agent&&current.smart&&(input("targets").value==="all"||shortcuts.pins().includes(id))}
 })()

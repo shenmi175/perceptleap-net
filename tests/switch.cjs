@@ -55,6 +55,9 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
    await p.click('#toggle');await p.waitForSelector('#state:text("已断开")')
    await capture('stopped-'+width)
    await p.click('#toggle');await p.waitForSelector('#state:text("正在连接")')
+   // The optimistic label is already visible while the mock connect call
+   // is still pending. Wait for the engine's Starting state before advancing it.
+   await p.waitForFunction(()=>!busy&&data.state==='Starting')
    await capture('starting-'+width)
    await app.evaluate(()=>{globalThis.mode='Running'})
    await p.click('#refresh');await p.waitForSelector('#state.online')

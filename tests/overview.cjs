@@ -17,7 +17,7 @@ const assert=require('node:assert/strict')
    await app.evaluate(({ipcMain,BrowserWindow})=>{
      const nodes=['studio','workstation','old-desktop','NAS'].map((name,i)=>({nodeId:String(i+1),name,
        os:i===1?'Windows':'Linux',dns:name+'.mesh.example.com',ip:'100.64.0.'+(i+1),addresses:['100.64.0.'+(i+1)],
-       path:i===1?'direct':i===3?'relay':'unknown',route:i===1?'直连':i===3?'中继 · SIN':'',
+       path:i===1?'direct':i===3?'relay':'unknown',region:i===3?'SIN':'',route:i===1?'直连':i===3?'中继 · SIN':'',
        online:i!==2,seen:1700000000000}))
      ipcMain.removeHandler('net')
      ipcMain.handle('net',(e,op,c)=>{

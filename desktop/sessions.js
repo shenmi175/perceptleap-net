@@ -1,3 +1,4 @@
+const L=require('./i18n')
 // Only the main process sees provider cookies, raw session IDs and user records.
 const {randomBytes,createHmac}=require('node:crypto')
 const {issuer}=require('./site')
@@ -30,7 +31,7 @@ async function read(partition,lookup){
     lookup?.set(key,s.uuid)
     return {
       id:key,
-      label:[ua?.os?.family,ua?.user_agent?.family].filter(Boolean).join(' · ')||'其他设备',
+      label:[ua?.os?.family,ua?.user_agent?.family].filter(Boolean).join(' · ')||L('session.other'),
       lastUsed:s.last_used,expires:s.expires
     }
   })
@@ -44,12 +45,12 @@ async function manage(partition,id,confirm){
     const info=await read(partition)
     if(id===undefined)return info
     const selected=info.sessions?.find(s=>s.id===id)
-    if(!selected)return {error:'会话已变化，请刷新后重试。'}
-    if(!await confirm('撤销「'+selected.label+'」的登录？','此身份会话也可能用于其他应用。撤销后需重新登录，已签发的短期凭据可能仍有效。不会移除组网设备。'))return {cancel:true}
+    if(!selected)return {error:L('session.changed')}
+    if(!await confirm(L('session.confirmRevoke',{name:selected.label}),L('session.revokeHint')))return {cancel:true}
     const lookup=new Map()
     await read(partition,lookup)
     const target=lookup.get(id)
-    if(!target)return {error:'会话已变化，请刷新后重试。'}
+    if(!target)return {error:L('session.changed')}
     const cookies=await partition.cookies.get({url:endpoint})
     const csrf=cookies.find(c=>c.name==='authentik_csrf'&&c.secure)
     if(!csrf)throw Error('CSRF unavailable')
@@ -57,6 +58,6 @@ async function manage(partition,id,confirm){
       headers:{'X-CSRFToken':csrf.value,Origin:issuer,Referer:issuer+'/'}})
     if(res.status!==204)throw Error('Rejected')
     return {ok:true}
-  }catch{return {error:'暂时无法核对身份会话，请刷新或前往账号中心。'}}
+  }catch{return {error:L('session.checkError')}}
 }
 module.exports={manage}

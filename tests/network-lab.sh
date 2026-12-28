@@ -8,7 +8,8 @@ name=islet-test-$(cat /proc/sys/kernel/random/uuid)
 base=python:3.10-slim-bookworm
 work=$(mktemp -d)
 trap 'docker rm -f "$name-a" "$name-b" "$name-control" >/dev/null 2>&1 || true; docker network rm "$name" >/dev/null; rm -rf "$work"' EXIT
-docker network create --internal "$name" >/dev/null
+source tests/lab-network.sh
+lab_network "$name"
 common=(--network "$name" --pull=never --log-opt max-size=1m)
 docker run -d "${common[@]}" --name "$name-control" -v "$PWD/.cache/headscale-0298:/bin/hs:ro" "$base" sleep 600 >/dev/null
 ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$name-control")

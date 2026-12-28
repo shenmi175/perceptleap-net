@@ -18,6 +18,7 @@ const assert=require('node:assert/strict')
      ipcMain.removeHandler('net')
      ipcMain.handle('net',(_,op,v)=>{
        if(op==='backup'&&v.passive&&v.op==='status')return {denied:true}
+       if(op==='fleet'&&v.passive===true&&v.op==='list')return {denied:true}
        globalThis.commands.push(op)
        if(op==='status')return globalThis.snapshot
        if(op==='pair')return {ok:true,primary:true,number:'123456789',rotation:{state:'healthy',checkedAt:Date.now()/1000,expiresAt:Date.now()/1000+86400*65.5}}
@@ -93,7 +94,7 @@ const assert=require('node:assert/strict')
    assert.equal(await p.locator('dialog[open]').count(),0)
    await p.waitForTimeout(2100)
    const actions=await app.evaluate(()=>globalThis.commands)
-   assert.ok(actions.every(op=>['status','diagnoseDNS','devices','pair','identitySessions','context'].includes(op)))
+   assert.ok(actions.every(op=>['status','diagnoseDNS','devices','pair','identitySessions','context'].includes(op)),JSON.stringify([...new Set(actions)]))
    console.log('NoState recovery, DNS conflict and explicit stop on resume OK')
  }finally{await app.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})

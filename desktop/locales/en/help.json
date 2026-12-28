@@ -1,0 +1,13 @@
+{
+  "pairing": "On the primary device, choose Add device to see the network code and QR code. Enter the code or scan it on the new device, then confirm on the primary device.",
+  "shortcuts": "Keyboard shortcuts",
+  "shortcutHint": "Ctrl + 1 / 2 / 3 switches pages. Ctrl + F finds a device. Esc closes details. Favorites stay at the top.",
+  "management": "Select a device in My network to see details. After signing in, you can rename personal devices, edit notes, or remove them. Removal revokes network access. Shared devices are read-only.",
+  "services": "In My network, open Private services to launch permitted HTTPS apps. The service name must resolve correctly and this device must trust the certificate.",
+  "loss": "Lost device",
+  "lossHint": "Select the lost device on another computer, choose Report lost, and verify your account again. Review sign-ins in other apps as well.",
+  "unattended": "Ubuntu uses a system service to maintain the connection. Windows can keep running in the tray or use unattended access on personal computers. Reconnect manually after disconnecting.",
+  "dns": "Private domains",
+  "dnsHint": "Open local details or a device row. Check system DNS to compare resolved addresses with the device addresses. If IPv6 is missing, use the device's IPv6 address directly.",
+  "uninstall": "In Settings, choose Uninstall app and follow the system prompts. An administrator can require a previous device to sign in again."
+}

@@ -37,9 +37,10 @@ async function check(current,platform=process.platform,signal=AbortSignal.timeou
     let body=''
     for await(const chunk of res){
       body+=chunk
-      if(body.length>16384)throw Error('Manifest too large')
+      if(body.length>16384)throw Object.assign(Error('Manifest too large'),{code:'ISLET_UPDATE_MANIFEST'})
     }
-    return verify(body,current,platform)
+    try{return verify(body,current,platform)}
+    catch(cause){throw Object.assign(Error('Invalid manifest',{cause}),{code:'ISLET_UPDATE_MANIFEST'})}
   },routes)
 }
 async function download(release,dir,signal,progress,get,platform=process.platform,routes){
@@ -75,4 +76,5 @@ async function download(release,dir,signal,progress,get,platform=process.platfor
   if(get)return save(await get(url,signal))
   return withFallback(url,signal,trusted,save,routes)
 }
-module.exports={files,compare,check,verify,download,trusted}
+const invalidResponse=error=>['ISLET_UPDATE_MANIFEST','ISLET_UPDATE_URL','ERR_INVALID_URL'].includes(error?.code)
+module.exports={files,compare,check,verify,download,trusted,invalidResponse}

@@ -1,3 +1,4 @@
+const L=require('./i18n')
 // Internal view of one site. Never use display names or IPs as device identities.
 const {isIP,BlockList}=require('node:net')
 const {lookup}=require('node:dns').promises
@@ -24,10 +25,10 @@ function node(n){
   const path=!n.Online?'unknown':n.CurAddr?'direct':n.Active&&n.Relay?'relay':'unknown'
   const nodeId=typeof n.ID==='string'&&n.ID.length?n.ID:null
   return {nodeId,addresses,ip:addresses.find(a=>isIP(a)===4)||addresses[0]||'',dns,
-    name:dns.split('.')[0]||n.HostName||'未命名设备',online:!!n.Online,os,
+    name:dns.split('.')[0]||n.HostName||L('devices.unnamed'),online:!!n.Online,os,
     type:['Android','iOS'].includes(os)?'mobile':['Windows','Linux','macOS'].includes(os)?'computer':'unknown',
     version:n.Version?.split('-')[0]||'',seen:deadline(n.LastSeen)?.at||0,expiry:deadline(n.KeyExpiry)?.at||0,path,
-    idle:!!n.Online&&!n.Active&&!n.CurAddr,route:path==='direct'?'直连':path==='relay'?'中继 · '+n.Relay.toUpperCase():''}
+    idle:!!n.Online&&!n.Active&&!n.CurAddr,region:path==='relay'?n.Relay.toUpperCase():''}
 }
 function project(status,prefs){
   if(status.BackendState==='NoState')return {state:'NoState',peers:[]}
@@ -56,9 +57,9 @@ function project(status,prefs){
     shared.push({...node(n),role,...(n.Tags?.length?{type:'server'}:{})})
   }
   const local=node(self)
-  const stale=self.Online===false||(status.Health||[]).some(msg=>/not connected to.*control|unable to connect to.*control|not in sync|network is down|no internet/i.test(msg))
+  const stale=self.Online===false||(status.Health||[]).some(msg=>/not connected to.*control|(?:unable to|could not|cannot|failed to) connect to.*control|not in sync|network is down|no internet/i.test(msg))
   if(stale)for(const peer of [...peers,...shared]){
-    peer.online=null;peer.path='unknown';peer.route=''
+    peer.online=null;peer.path='unknown';peer.region=''
   }
   if(state==='Stopped'&&!local.nodeId&&typeof prefs.Config?.NodeID==='string')local.nodeId=prefs.Config.NodeID
   return {siteId,state,stale,account:profile?.LoginName||profile?.DisplayName||'',self:local,peers,shared,traffic,

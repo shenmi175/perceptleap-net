@@ -72,7 +72,7 @@ function identity(parent){
     const wc=view.webContents
     const entry=active={view,wc,url,step,partition,silent:!!resolve&&!step,resolve}
     const current=()=>active===entry&&alive()&&!wc.isDestroyed()
-    const title=step?'重新验证身份':url===accountURL?'账号中心':url===base+'login'?'登录屿连':'登录并注册设备'
+    const kind=step?'verify':url===accountURL?'account':url===base+'login'?'login':'register'
     wc.setWindowOpenHandler(()=>({action:'deny'}))
     for(const event of ['will-navigate','will-redirect','will-frame-navigate']){
       wc.on(event,(e,target)=>{if(!current()||!allowed(e.url||target))e.preventDefault()})
@@ -99,7 +99,7 @@ function identity(parent){
         if(here===base+'required'||here.startsWith(base+'callback'))end(entry)
         return
       }
-      send('identity-view',title,false,new URL(here).hostname)
+      send('identity-view',kind,false,new URL(here).hostname)
     })
     if(entry.silent){
       // Never attach the background SSO view, even when interaction is required.
@@ -109,7 +109,7 @@ function identity(parent){
       view.setBackgroundColor(require('electron').nativeTheme.shouldUseDarkColors?'#191b1e':'#ffffff')
       parent.contentView.addChildView(view)
       resize()
-      send('identity-view',title,true)
+      send('identity-view',kind,true)
       wc.focus()
     }
     function navigate(target){

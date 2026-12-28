@@ -6,7 +6,7 @@
 
 ## 安装
 
-[获取 Linux 原生包与校验文件](https://github.com/shenmi175/perceptleap-net/releases/tag/v0.34.0) · [配置服务器管理员](../docs/servers.md#授予服务器管理权限) · [启用测速和 MTU 响应](../docs/net-01-07.md#启用原生响应端)
+[获取 Linux 原生包与校验文件](https://github.com/shenmi175/perceptleap-net/releases/tag/v0.36.0) · [配置服务器管理员](../docs/servers.md#授予服务器管理权限) · [启用测速和 MTU 响应](../docs/net-01-07.md#启用原生响应端)
 
 在构建机运行 `./native/build.sh`，将 dist 下的 tar.gz 和 .sha256 通过可信通道传到服务器。校验和用于检查传输，请独立核对可信构建机的摘要。桌面及设备服务需要支持原生 Agent。主设备账号需具备服务器管理权限。
 
@@ -15,10 +15,12 @@ sha256sum -c isletlink-native-linux-amd64.tar.gz.sha256
 tar -xzf isletlink-native-linux-amd64.tar.gz
 cd isletlink-native-linux-amd64
 sudo ./install.sh
-sudo isletctl join cloud-01
+sudo isletctl join app-one
 ```
 
 在主设备打开「添加设备」。在服务器终端粘贴完整组网码一次，核对站点域名、设备名和原生网卡类型，在主设备批准。仅使用自己生成的码，码内域名决定接入站点。首次配对由 HTTPS 校验站点证书。不要把组网码写进命令行或日志。省略名称将使用短主机名，需小写字母开头、字母数字或连字符，最长 47 位。
+
+自 0.35.0 起，可在[访问策略](../docs/infrastructure-035.md)里添加从本服务器到其他受管服务器的单向授权。后台会容忍短暂的引擎接口超时，持续约 90 秒无响应时由系统服务重启恢复，沿用原身份。若仅为控制端暂不可用，先确认现有私网业务是否仍在传输。
 
 ## 授权与诊断
 
@@ -49,20 +51,20 @@ sudo systemctl restart isletlink-native
 ```sh
 sudo systemctl disable --now isletlink-native
 sudo mv /var/lib/isletlink-native "/var/lib/isletlink-native.retired-$(date +%s)"
-sudo isletctl join cloud-01
+sudo isletctl join app-one
 ```
 
 旧凭据应保持 root 私有，确认新身份正常后按本地密钥保管要求处理。重新接入后需要重新授权服务器端口。
 
 ## 从 Docker 迁移
 
-仅支持标准路径、已配对、无服务映射的托管服务器。请使用独立管理通道，先记录旧编号和地址。在安装脚本完成后，跳过 join，在解压目录执行 `sudo ./migrate.sh cloud-01`。脚本停止原容器，保留原卷并禁用 Compose 文件，冷复制完整身份，再启动原生服务。启动检查失败时尝试恢复旧容器。核对编号、地址、网络策略和业务连接后再新增授权。
+仅支持标准路径、已配对、无服务映射的托管服务器。请使用独立管理通道，先记录旧编号和地址。在安装脚本完成后，跳过 join，在解压目录执行 `sudo ./migrate.sh app-one`。脚本停止原容器，保留原卷并禁用 Compose 文件，冷复制完整身份，再启动原生服务。启动检查失败时尝试恢复旧容器。核对编号、地址、网络策略和业务连接后再新增授权。
 
-回退前撤销新增的宿主机端口规则，确认旧卷仍然有效。下列示例假设服务器名为 cloud-01。旧卷是迁移时的快照，长期运行或身份轮换后需重新核实有效性。
+回退前撤销新增的宿主机端口规则，确认旧卷仍然有效。下列示例假设服务器名为 app-one。旧卷是迁移时的快照，长期运行或身份轮换后需重新核实有效性。
 
 ```sh
 sudo systemctl disable --now isletlink-native
-cd /opt/isletlink-agent-cloud-01
+cd /opt/isletlink-agent-app-one
 sudo mv compose.server.yaml.disabled compose.server.yaml
 sudo docker compose -f compose.server.yaml up -d agent
 sudo ./serverctl status

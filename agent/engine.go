@@ -86,7 +86,7 @@ func (n *node) path() string {
 }
 func (s snapshot) key(n *node) string { return hash(encode([]string{s.Scope, n.ID, n.ip()})) }
 
-var stale = regexp.MustCompile("(?i)not connected to.*control|unable to connect to.*control|not in sync|network is down|no internet")
+var stale = regexp.MustCompile("(?i)not connected to.*control|(?:unable to|could not|cannot|failed to) connect to.*control|not in sync|network is down|no internet")
 
 func (e engine) read(ctx context.Context) (snapshot, error) {
 	var s snapshot
@@ -122,7 +122,7 @@ func (e engine) read(ctx context.Context) (snapshot, error) {
 		account = u.DisplayName
 	}
 	s.Scope = encode([]string{s.Site, s.Owner, account})
-	s.Live = s.Owner != "" && s.Prefs.WantRunning && s.Status.BackendState == "Running" && me.Online && !stale.MatchString(strings.Join(s.Status.Health, " "))
+	s.Live = running(s, time.Now().UnixMilli()) && me.Online && !stale.MatchString(strings.Join(s.Status.Health, " "))
 	s.Nodes = map[string]*node{}
 	for _, n := range s.Status.Peer {
 		if n == nil || !n.InNetworkMap || n.ID == "" || n.ID == s.Owner {
@@ -148,7 +148,7 @@ var latency = regexp.MustCompile("(?m)^pong from .*? in <?([0-9.]+)(ns|µs|us|ms
 
 func (e engine) probe(ctx context.Context, s snapshot, n *node) (sample, error) {
 	ip := n.ip()
-	result := sample{IP: ip, Sent: 3, Route: map[string]string{"relay": "中继", "direct": "直连"}[n.path()]}
+	result := sample{IP: ip, Sent: 3, Route: n.path()}
 	var total float64
 	for i := 0; i <= 3; i++ {
 		fresh, err := e.read(ctx)

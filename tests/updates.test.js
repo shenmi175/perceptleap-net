@@ -103,3 +103,13 @@ test('Android uses a signed, version-specific APK entry',()=>{
  assert.throws(()=>verify(body,'0.25.0','linux',publicKey))
  assert.throws(()=>verify(JSON.stringify(signed),'0.25.0','android',publicKey))
 })
+
+test('classify update failures by code even when diagnostic text changes',async()=>{
+ const {check,invalidResponse}=require('../desktop/updates')
+ assert.equal(invalidResponse(Error('Invalid signature')),false)
+ assert.equal(invalidResponse({code:'ISLET_UPDATE_URL',message:'different wording'}),true)
+ const response=body=>async()=>Object.assign(Readable.from([body]),{statusCode:200})
+ for(const body of ['not-json','a'.repeat(16385),JSON.stringify(signed)]){
+   await assert.rejects(check('0.5.0',process.platform,new AbortController().signal,{direct:response(body)}),invalidResponse)
+ }
+})

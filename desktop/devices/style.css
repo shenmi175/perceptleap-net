@@ -54,9 +54,12 @@
 #card #step .ip{flex:0 1 auto;min-width:0}
 #card #step .ip span,#card #step p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 #card #step .ip i{flex:none}
-#card #step .healthMessage{flex:1 1 0;min-width:72px;color:var(--warning)}
+#card #step .healthMessage{flex:1 1 0;min-width:96px;color:var(--warning);container:health-hint / inline-size}
 #card #step .healthMessage p,#card #step .healthMessage button{color:inherit}
 #card #step .healthMessage p{flex:1 1 0;margin:0}
+@container health-hint (max-width:210px){
+ #card #step .healthMessage p{display:none}
+}
 #card #step .primary{padding:6px 10px}
 #card #step>p{margin:0;flex:1}
 #card #state{white-space:nowrap}
@@ -90,7 +93,6 @@
 }
 @container(max-width:460px){
  #card #step{padding-left:0}
- #card #step .healthMessage p{display:none}
  #card #step .primary{padding-inline:5px}
 }
 @media(max-width:849px){

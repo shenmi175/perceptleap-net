@@ -2,11 +2,13 @@
 
 适合把现有 Docker 服务通过单独私网地址提供给指定设备。Agent 作为独立用户态节点接入，不会把宿主机整体加入私网。只转发显式配置的 TCP 流，不监听宿主机公网端口。TLS、登录、应用授权由后端负责。目标看到的是 Agent 发起的连接。
 
-[获取 Docker 0.6.0 离线包](https://github.com/shenmi175/perceptleap-net/releases/tag/agent-v0.6.0) · [从源码打包](../../docs/build.md#docker-agent) · [配置服务器管理员](../../docs/servers.md#授予服务器管理权限)
+[获取 Docker 0.8.0 离线包](https://github.com/shenmi175/perceptleap-net/releases/tag/agent-v0.8.0) · [从源码打包](../../docs/build.md#docker-agent) · [配置服务器管理员](../../docs/servers.md#授予服务器管理权限)
+
+0.8.0 支持中英文终端提示和监控进程独立恢复。可在安装命令前指定 `ISLETLINK_LANG=en` 或 `ISLETLINK_LANG=zh-Hans`。请从同一版本获取安装脚本、压缩包和 SHA256SUMS。引擎的本地接口持续失去响应约 90 秒后，容器退出，由 Compose 重启。控制端短时中断时保留现有引擎和状态卷。
 
 ## 主设备配对
 
-1. 需要 Linux amd64、Docker Compose v2、Python 3、curl、tar、sha256sum、flock 和 root 权限。将 Agent 0.6.0 的安装脚本和压缩包放在同一目录，核对 SHA256SUMS 后执行 `bash install-agent.sh https://net.example.org cloud-01 islet-apps`，替换为自己的站点、节点名和网络名。可选第四参数如 `443=web:8443`。已安装时直接在安装目录运行 `./serverctl join`。
+1. 需要 Linux amd64、Docker Compose v2、Python 3、curl、tar、sha256sum、flock 和 root 权限。将同一版本的安装脚本和压缩包放在同一目录，核对 SHA256SUMS 后执行 `bash install-agent.sh https://net.example.org app-one islet-apps`，替换为自己的站点、节点名和网络名。可选第四参数如 `443=web:8443`。已安装时直接在安装目录运行 `./serverctl join`。
 2. 在已设为主设备的桌面客户端打开「添加设备」，在终端输入一个组网码。组网码五分钟有效，仅可使用一次。不要放进命令、环境变量或日志。
 3. 主设备核对服务器名称和服务映射，点一次「允许加入」。服务端验证主设备签名和服务器管理权限，无需登录。拒绝或过期后重新配对。
 4. 回到「我的网络」，选择新服务器，在设备详情中逐端口勾选允许访问的设备，保存并验证身份。可用筛选器只看服务器。未授权的设备默认没有新增放行规则。撤销时取消勾选并保存。实际访问仍受网络其他规则和应用本身权限影响。
@@ -20,10 +22,10 @@
 
 ## 部署选项
 
-- 离线安装：从可信机器下载同一版本的压缩包与 SHA256SUMS，核对后复制到服务器的独立目录。解压后执行`./serverctl deploy https://net.example.org cloud-01 islet-apps`。可用 SSH 的 scp 或管理面板传递文件。
-- Compose 分步操作：解压后执行`./serverctl prepare https://net.example.org cloud-01 islet-apps`，随后可用 docker compose --env-file .env -f compose.server.yaml config 审查。首次启动运行 ./serverctl join，组网码不会写入 .env。日后可用 ./serverctl up、status、check、logs 或 down。不要使用 down -v，否则会删除身份卷。
+- 离线安装：从可信机器下载同一版本的压缩包与 SHA256SUMS，核对后复制到服务器的独立目录。解压后执行`./serverctl deploy https://net.example.org app-one islet-apps`。可用 SSH 的 scp 或管理面板传递文件。
+- Compose 分步操作：解压后执行`./serverctl prepare https://net.example.org app-one islet-apps`，随后可用 docker compose --env-file .env -f compose.server.yaml config 审查。首次启动运行 ./serverctl join，组网码不会写入 .env。日后可用 ./serverctl up、status、check、logs 或 down。不要使用 down -v，否则会删除身份卷。
 
-在线安装先下载 [安装脚本](https://github.com/shenmi175/perceptleap-net/releases/download/agent-v0.6.0/install-agent.sh)，核验可信摘要后也可单独执行以下命令。请选择发布页中的成品安装脚本，源码模板没有填入校验值。以 root 身份运行，替换站点、节点名和网络名。如只需预置，添加 --prepare 作为第一个参数。
+在线安装先下载 [安装脚本](https://github.com/shenmi175/perceptleap-net/releases/download/agent-v0.8.0/install-agent.sh)，核验可信摘要后也可单独执行以下命令。请选择发布页中的成品安装脚本，源码模板没有填入校验值。以 root 身份运行，替换站点、节点名和网络名。如只需预置，添加 --prepare 作为第一个参数。
 
 ```bash
 bash install-agent.sh https://net.yourdomain.org cloud-one private-apps 443=web:8443
@@ -56,7 +58,7 @@ docker network connect --alias api private-apps my-api
 ```bash
 umask 077
 .local/hs policy get > .local/before.json
-python3 access/server.py cloud-one --client 100.64.0.12 --client fd7a:115c:a1e0::c \
+python3 access/server.py cloud-one --client 100.64.0.45 --client fd7a:115c:a1e0::2d \
   --port 443 --port 8080 < .local/before.json > .local/cloud-one.json
 ```
 
@@ -76,3 +78,21 @@ set -o pipefail
 - `./serverctl logs` 查看近期引擎状态。控制端不可达或授权失效时请先排查，不会自行申请新密钥。
 - 调整映射时先收紧旧访问规则，修改 .env 的 TCP_SERVICES，执行 `./serverctl validate && ./serverctl up`，确认后再授权新增端口。重建时保留原名称、控制地址和状态卷。升级时先备份 .env 和卷，在原目录更新公开文件并执行 load、up。勿把旧卷复制给另一个节点。
 - `./serverctl down` 只移除容器。完全撤销时先从控制端核对并删除对应节点，撤销专用策略，确认无须保留身份后再删除该项目的专属卷。不要删除现有业务网络或其他应用数据。
+
+### 空闲后经常需要重新建连
+
+先检查私网 DNS、目标端口授权和证书。若持续访问正常，但间隔几分钟后的首次连接偶尔超时，提供 TCP 映射的 Docker 服务器可以试用**链路保活**。默认关闭。使用装有 0.8.0 镜像的服务器，在该 Agent 目录中执行。无须重新配对或重启。
+
+```bash
+./serverctl keepalive status
+./serverctl keepalive on
+# 正常使用应用后，再查看计数
+./serverctl keepalive status
+# 不再需要时关闭
+./serverctl keepalive off
+```
+
+- 状态卷只保存开关。仅统计当前容器运行期间的活动，重启后等新的数据传输。约 5 秒采样一次，只有同一私网节点在一次采样间隔内双向字节都增加且增量合计至少 16 KiB 才会加入。最多维护最近 8 台。
+- 空闲约 45 秒后，使用 [Tailscale CLI](https://tailscale.com/docs/reference/tailscale-cli) 的 `ping --tsmp` 检查私网链路，不连接应用端口。每次采样最多启动一次检查。持续有上述流量时推迟检测，10 分钟无新活动后停止。探测本身不能延长保活。检测可能增加中继流量或唤醒手机。
+- 发现引擎、控制同步、身份、地址或在线状态异常时放弃原目标。单次探测失败也会暂停，等待新的实际传输。停止后已发出的检测仍可能在几秒内完成。撤销某个端口且还有其他互联授权时，网络节点可能仍在彼此的映射中。
+- `enabled` 是开关，`active` 是暂时维护的节点数，`sent` 和 `answered` 为本次运行的发送和应答计数。统计不含对端名称、地址或业务内容。保活不能代替应用登录、请求重试、端口授权或业务健康检查。

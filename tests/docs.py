@@ -13,10 +13,10 @@ from unittest.mock import patch
 root = Path(__file__).resolve().parents[1]
 os.chdir(root)
 guides = """README.md AGENTS.md GEMINI.md CLAUDE.md llms.txt
-docs/ai-deploy.md docs/build.md docs/servers.md docs/getting-started.md
+docs/ai-deploy.md docs/localization.md docs/build.md docs/servers.md docs/getting-started.md
 docs/troubleshooting.md docs/history.md docs/pairing.md docs/net-01-07.md
-docs/access-033.md server/README.md server/devices/README.md
-docker/agent/SERVER.md native/README.md mobile/android/README.md""".split()
+packaging/TRIAL.md docs/access-033.md docs/infrastructure-035.md server/README.md server/devices/README.md
+docker/agent/README.md docker/agent/SERVER.md docker/nas/README.md native/README.md mobile/android/README.md""".split()
 links = 0
 for name in guides:
     doc = Path(name)

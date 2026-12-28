@@ -16,6 +16,8 @@ export function pairing(request,file,origin,now=Date.now,fleet){
   const db=new DatabaseSync(file)
   db.exec(`CREATE TABLE IF NOT EXISTS masters(subject TEXT PRIMARY KEY, id TEXT, machine TEXT, pub TEXT UNIQUE, number TEXT UNIQUE);
     CREATE TABLE IF NOT EXISTS audit(at INTEGER, actor TEXT, event TEXT, node TEXT);
+    CREATE TABLE IF NOT EXISTS readers(pub TEXT PRIMARY KEY, subject TEXT NOT NULL, id TEXT UNIQUE, machine TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS recovery(actor TEXT PRIMARY KEY, cutoff INTEGER NOT NULL, locked INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS used(nonce TEXT PRIMARY KEY, expiry INTEGER)`)
   const master=sub=>db.prepare('SELECT * FROM masters WHERE subject=?').get(sub)
   // Only hashes of the temporary code and guest ticket reach disk. A
@@ -42,13 +44,14 @@ export function pairing(request,file,origin,now=Date.now,fleet){
     clean()
     db.prepare('DELETE FROM receipts WHERE expiry<=?').run(now())
     db.prepare('DELETE FROM used WHERE expiry<=?').run(now())
-    db.prepare('DELETE FROM audit WHERE at<?').run(now()-90*86400000)
+    db.prepare('DELETE FROM audit WHERE at<? OR rowid<=(SELECT rowid FROM audit ORDER BY rowid DESC LIMIT 1 OFFSET 5000)').run(now()-90*86400000)
   }
   prune()
   if(file!==':memory:')setInterval(prune,60000).unref()
   function audit(sub,event,node=''){
     const actor=hash(sub).slice(0,16)
     db.prepare('INSERT INTO audit VALUES (?,?,?,?)').run(now(),actor,event,node)
+    fleet?.audit?.record(sub,'pairing',event,{id:node})
     console.info(JSON.stringify({at:now(),actor,event,node}))
   }
   function signed(envelope,expected,consume=true){
@@ -125,7 +128,13 @@ export function pairing(request,file,origin,now=Date.now,fleet){
       const number=body.number,item=verifyPin(body,ip)
       const claim=signed(body.proof,null,false)
       ensure(claim.op==='reserve'&&claim.number===number)
+      if(claim.directory==='catalog-v1'){
+        // A directory reader is a per-device key, never a second role for a primary key.
+        ensure(!db.prepare('SELECT 1 FROM masters WHERE pub=? UNION ALL SELECT 1 FROM readers WHERE pub=?')
+          .get(body.proof.pub,body.proof.pub),403,'proof')
+      }
       item.guest=body.proof.pub
+      item.directory=claim.directory==='catalog-v1'
       delete item.digest
       const ticket=token()
       item.ticket=hash(ticket)
@@ -189,10 +198,12 @@ export function pairing(request,file,origin,now=Date.now,fleet){
     ensure(cmd.op===body.action&&(!device||cmd.scope==='pair-v1'),403,'proof')
     if(set){
       step()
+      ensure(!db.prepare('SELECT 1 FROM readers WHERE pub=?').get(body.proof.pub),403,'proof')
       const n=await owner(cmd.id,sub)
       const number=String(randomInt(100000000,1000000000))
       db.prepare('INSERT INTO masters VALUES (?,?,?,?,?) ON CONFLICT(subject) DO UPDATE SET id=excluded.id,machine=excluded.machine,pub=excluded.pub,number=excluded.number')
         .run(sub,cmd.id,n.machineKey,body.proof.pub,number)
+      db.prepare('UPDATE recovery SET locked=0 WHERE actor=?').run(hash(sub))
       if(m)drop(m.number)
       audit(sub,'primary-set',cmd.id)
       return {ok:true,primary:true,number}
@@ -274,6 +285,12 @@ export function pairing(request,file,origin,now=Date.now,fleet){
       const {node}=await request('auth/register','POST',{user:n.user.name,authId:item.authId})
       ensure(personal(node,sub)&&String(node.user.id)===String(n.user.id),502,'owner')
       item.nodeId=String(node.id)
+      // A guest opts in to a read-only proof. Never copy a primary key,
+      // account cookie or bearer token to the guest.
+      const machine=node.machineKey??node.machine_key
+      if(item.directory&&machine&&!db.prepare('SELECT 1 FROM masters WHERE pub=? UNION ALL SELECT 1 FROM readers WHERE pub=?').get(item.guest,item.guest)){
+        db.prepare('INSERT OR REPLACE INTO readers VALUES(?,?,?,?)').run(item.guest,sub,item.nodeId,machine)
+      }
       item.result='approved'
       item.until=now()+300000
       save(m.number,item)
@@ -283,17 +300,56 @@ export function pairing(request,file,origin,now=Date.now,fleet){
     }catch(e){item.result='uncertain';save(m.number,item);audit(sub,'failed',m.id);throw e}
   }
   let queue=Promise.resolve()
-  function enqueue(...args){
-    const op=queue.then(()=>handle(...args))
+  function serialize(task){
+    const op=queue.then(task)
     queue=op.catch(()=>{})
     return op
   }
-  return {guest,agent,handle:enqueue,device:body=>enqueue(null,body,null,true),primaryId:sub=>master(sub)?.id,async canWrite(sub,command){
+  const enqueue=(...args)=>serialize(()=>handle(...args))
+  const recovery=sub=>db.prepare('SELECT cutoff,locked FROM recovery WHERE actor=?').get(hash(sub))
+  async function canWrite(sub,command){
     const m=master(sub)
-    if(!m)return true
+    if(!m)return !recovery(sub)?.locked
     if(!command.proof)return false
     const cmd=signed(command.proof,m.pub)
     const {proof,...rest}=command
     return (await owner(m.id,sub)).machineKey===m.machine&&cmd.op==='manage'&&cmd.id===m.id&&JSON.stringify(cmd.command)===JSON.stringify(rest)
-  }}
+  }
+  function revoke(sub,id,lost){
+    const m=master(sub)
+    if(m&&(lost||m.id===id)){
+      drop(m.number)
+      db.prepare('DELETE FROM receipts WHERE number=?').run(m.number)
+    }
+    if(lost||m?.id===id){
+      const lock=+(m?.id===id||!!recovery(sub)?.locked)
+      db.prepare('INSERT OR REPLACE INTO recovery VALUES (?,?,?)').run(hash(sub),
+        lost?Math.floor(now()/1000)+1:recovery(sub)?.cutoff||0,lock)
+    }
+    if(m?.id===id)db.prepare('DELETE FROM masters WHERE subject=?').run(sub)
+    db.prepare('DELETE FROM readers WHERE id=? AND subject=?').run(id,sub)
+    audit(sub,'keys-revoked',id)
+    if(lost||m?.id===id)return fleet?.cancelPending?.(sub)
+  }
+  // The primary may itself be missing. A single-use, fresh account
+  // verification can report a loss without signing on the missing device.
+  function mutate(sub,command,authorize,run){
+    return serialize(async()=>{
+      const lost=command.action==='lost'
+      authorize(lost)
+      if(!lost)ensure(await canWrite(sub,command),403,'primary')
+      return run(()=>revoke(sub,command.id,lost))
+    })
+  }
+  async function directory(body){
+    const pub=body.proof?.pub
+    ensure(fleet?.directory&&typeof pub==='string'&&pub.length===60,403,'scope')
+    const reader=db.prepare('SELECT subject,id,machine FROM readers WHERE pub=? UNION ALL SELECT subject,id,machine FROM masters WHERE pub=?').get(pub,pub)
+    ensure(reader,403,'owner')
+    const cmd=signed(body.proof,pub)
+    ensure(cmd.op==='directory'&&cmd.scope==='catalog-v1'&&cmd.id===reader.id,403,'scope')
+    return fleet.directory(reader.subject,reader.id,reader.machine)
+  }
+  return {guest,agent,handle:enqueue,directory:body=>serialize(()=>directory(body)),device:body=>enqueue(null,body,null,true),primaryId:sub=>master(sub)?.id,
+    cutoff:sub=>recovery(sub)?.cutoff||0,locked:sub=>!!recovery(sub)?.locked,canWrite,mutate}
 }

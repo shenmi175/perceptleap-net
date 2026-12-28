@@ -1,0 +1,12 @@
+{
+  "development": "Development mode cannot remove the installed app.",
+  "title": "Uninstall IsletLink?",
+  "unconfigured": "No server is configured on this device.",
+  "options": "Both choices disconnect this device and keep its server record. Keeping its identity lets you restore the device on reinstall. {details}Erase the identity before giving this computer to someone else.",
+  "windows": "Windows will keep the disabled dedicated service and its configuration. ",
+  "linux": "Local keys and site settings will be kept. ",
+  "action": "Uninstall",
+  "preserve": "Keep identity and uninstall",
+  "erase": "Erase identity and uninstall",
+  "failed": "Uninstall was canceled or could not start. Check system permissions or use the system app manager."
+}

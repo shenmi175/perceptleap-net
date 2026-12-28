@@ -1,3 +1,4 @@
+const L=require('../i18n')
 // Only a live network-map identity may select the destination. Never return raw CLI output.
 const {resolveDevice}=require('../network')
 function latency(output){
@@ -9,7 +10,7 @@ function latency(output){
 function connectionTest(status,cli){
  let busy=false
  return async ref=>{
-   if(busy)return {error:'请等待上一次测试完成'}
+   if(busy)return {error:L('overview.wait')}
    busy=true
    try{
      const target=async()=>{
@@ -33,7 +34,7 @@ function connectionTest(status,cli){
      }
      if(ip!==await target())throw Error('Changed')
      return {ms:times.length?times.reduce((a,b)=>a+b)/times.length:null,received:times.length,sent:3}
-   }catch{return {error:'无法完成测试，请刷新后重试'}}
+   }catch{return {error:L('overview.failed')}}
    finally{busy=false}
  }
 }

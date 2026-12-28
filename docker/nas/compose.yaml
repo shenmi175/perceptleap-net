@@ -1,0 +1,48 @@
+# Linux amd64. No host port, host network, Docker socket or TUN device.
+name: islet-gateway-${EDGE_NETWORK:?Dedicated Agent network}
+services:
+  gateway:
+    image: caddy:2.11.9-alpine@sha256:fc9cbc100585871d18d4e451cca7021785c90a7006087427ae5ceb3e4efe6424
+    platform: linux/amd64
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+    restart: unless-stopped
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp]
+    environment:
+      MESH_HOST: ${MESH_HOST:?Set the fully qualified private DNS name}
+      APP_ALIAS: ${APP_ALIAS:?Set a Docker service alias on the application network}
+      APP_PORT: ${APP_PORT:?Set the application container port}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - pki:/data
+    networks:
+      edge:
+        aliases: [islet-gateway]
+      application: {}
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          test "$$(curl -q --noproxy '*' --max-time 5 --fail --silent --show-error
+          --cacert /data/caddy/pki/authorities/local/root.crt
+          --resolve "$${MESH_HOST}:8443:127.0.0.1" --output /dev/null --write-out '%{http_code}'
+          "https://$${MESH_HOST}:8443/_islet/gateway-health")" = 204
+      interval: 30s
+      timeout: 7s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: local
+      options: {max-size: 2m, max-file: "2"}
+networks:
+  edge:
+    external: true
+    name: ${EDGE_NETWORK:?Dedicated Agent network}
+  application:
+    external: true
+    name: ${APP_NETWORK:?Existing application network}
+volumes:
+  pki: {}

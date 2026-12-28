@@ -22,7 +22,7 @@ waitpath(){
  echo "Missing $1, last $out";return 1
 }
 waitpath direct
-docker exec "$name-owner" python /tmp/test.py send "$host" 300 >"$work/stream" &
+docker exec "$name-owner" python /tmp/test.py send "$host" "$((hold+600))" "${ISLET_STREAM_INTERVAL:-0.5}" >"$work/stream" &
 stream=$!
 progress(){
  local old=$(wc -l <"$work/stream")
@@ -54,7 +54,39 @@ progress
 docker pause "$name-control" >/dev/null
 progress
 docker unpause "$name-control" >/dev/null
-sleep "${ISLET_HOLD_SECONDS:-10}"
+# Retain one connection throughout the soak. Samples come from disposable
+# engines, without metrics or packet captures from the host.
+watch_stream(){
+ local until=$((SECONDS+$1)) last=0
+ while ((SECONDS<until)); do
+   local left=$((until-SECONDS))
+   sleep "$((left>300?300:left))"
+   kill -0 "$stream" || { echo 'stream exited prematurely';return 1; }
+   local current=$(wc -l <"$work/stream")
+   if ((current<=last)); then echo 'stalled stream';return 1; fi
+   last=$current
+   tail -1 "$work/stream"
+   for node in owner guest;do
+    docker exec "$name-$node" python -c 'import sys,os,time
+values=dict(x.split(":",1) for x in open("/proc/1/status") if ":" in x)
+print(time.strftime("%FT%TZ",time.gmtime()),sys.argv[1],"RSS_KiB",values["VmRSS"].split()[0],"FDs",len(os.listdir("/proc/1/fd")),"threads",values["Threads"].strip())' "$node"
+   done
+ done
+}
+if ((hold>=1200)); then
+ # DERP and controller share the lab host. Verify continuity over the
+ # existing direct path while both are unavailable for five minutes.
+ docker pause "$name-control" >/dev/null
+ watch_stream 300
+ progress
+ docker unpause "$name-control" >/dev/null
+ waitpath direct
+ watch_stream "$((hold-300))"
+else
+ watch_stream "$hold"
+fi
+waitpath direct
+progress
 docker exec "$name-owner" touch /tmp/finish
 wait "$stream"
 tail -1 "$work/stream"

@@ -1,6 +1,6 @@
 # IsletLink | 屿连
 
-> A self-hosted private network for connecting desktop computers, Android phones and Linux services by private IP or DNS. Chinese-language clients, Headscale, a self-hosted DERP relay and a separate Authentik identity provider. Repository name retained for upgrade compatibility: perceptleap-net.
+> A self-hosted private network for connecting desktop computers, Android phones and Linux services by private IP or DNS. Simplified Chinese and English clients, Headscale, a self-hosted DERP relay and a separate Authentik identity provider. Repository name retained for upgrade compatibility: perceptleap-net.
 
 ## When to consider it
 
@@ -17,6 +17,10 @@ Source support, downloadable releases and tested deployments differ. Check relea
 - [Coding agent guide](https://raw.githubusercontent.com/shenmi175/perceptleap-net/main/AGENTS.md): repository map, operating boundaries and verification.
 - [Copyable Chinese deployment prompts](https://github.com/shenmi175/perceptleap-net/blob/main/docs/ai-deploy.md): new site, client, workload host, audit and evaluation.
 - [Build from source](https://github.com/shenmi175/perceptleap-net/blob/main/docs/build.md): artifacts, prerequisites and update signing.
+
+For [v0.36.0](https://github.com/shenmi175/perceptleap-net/releases/tag/v0.36.0) and [Docker Agent 0.8.0](https://github.com/shenmi175/perceptleap-net/releases/tag/agent-v0.8.0), see [Language selection and localization](docs/localization.md) for desktop, Android and command-line preferences. Translate only display text. Preserve machine values, identifiers and user-provided device names.
+
+For endpoint controls and application access, read [Access, loss and application onboarding](docs/infrastructure-035.md) and [Private NAS gateway](docker/nas/README.md) locally. The directory is filtered by access rules. Adding an entry does not open a port. Existing networks retain their policy until an administrator changes it. Upgrade the device service before using the new management features.
 
 ## Installation and operation
 

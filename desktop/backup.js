@@ -1,3 +1,4 @@
+const L=require('./i18n')
 // Recovery passwords stay in the desktop process. Never forward the renderer object.
 const crypto=require('node:crypto')
 const asyncCall=require('node:util').promisify
@@ -21,15 +22,15 @@ async function protect(password){
 }
 let busy=false,lastSession
 async function handle(value,auth,confirm,dialog,win){
-  if(busy)return {error:'备份操作进行中。'}
+  if(busy)return {error:L('backup.busy')}
   const {op,id,revision,enabled,keep,period,time,password,warning}=value
   if(!['status','save','manual','check','export'].includes(op))throw Error('Invalid input')
   busy=true
   try{
     const cmd={action:'backup',op,id,revision,enabled,keep,period,time}
     const sensitive=['save','manual','export'].includes(op)
-    if(sensitive&&!await confirm({save:'保存备份计划？',manual:'立即创建备份？',export:'导出加密恢复包？'}[op],
-      (warning||'')+'请重新验证管理员身份。恢复口令无法通过账号重置。'))return {cancel:true}
+    if(sensitive&&!await confirm({save:L('backup.confirmSchedule'),manual:L('backup.confirmCreate'),export:L('backup.confirmExport')}[op],
+      L('backup.confirmHint',{warning:warning||''})))return {cancel:true}
     if(password&&['save','manual'].includes(op))cmd.keys=await protect(password)
     const session=sensitive||value.login?await auth.stepUp():lastSession||auth.partition
     if(!session)return {cancel:true}

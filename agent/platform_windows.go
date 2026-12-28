@@ -70,7 +70,7 @@ func (service) Execute(_ []string, in <-chan svc.ChangeRequest, out chan<- svc.S
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- serve(ctx, e, filepath.Join(root, "agent-state"), listener, false) }()
-	running := svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown | svc.AcceptSessionChange}
+	running := svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown | svc.AcceptSessionChange | svc.AcceptPowerEvent}
 	out <- running
 	for {
 		select {
@@ -86,6 +86,11 @@ func (service) Execute(_ []string, in <-chan svc.ChangeRequest, out chan<- svc.S
 				cancel()
 				<-done
 				return false, 0
+			case svc.PowerEvent:
+				// PBT_APMRESUMEAUTOMATIC and PBT_APMRESUMESUSPEND.
+				if r.EventType == 18 || r.EventType == 7 {
+					resumeEngine()
+				}
 			case svc.SessionChange:
 				if r.EventType == 7 || r.EventType == 8 {
 					setLocked(r.EventType == 7)

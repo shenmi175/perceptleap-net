@@ -6,6 +6,7 @@ trap 'rm -rf -- "$tmp"' EXIT
 cp "$(dirname "$0")/../docker/agent/serverctl" "$tmp/"
 cd "$tmp"
 export PATH="$PWD:$PATH"
+export ISLETLINK_LANG=zh-Hans
 mkdir -p credentials/server
 cat >docker <<'MOCK'
 #!/bin/bash
@@ -15,6 +16,7 @@ case " $* " in
  *' ps -aq agent '*) if test -f existing; then echo existing; fi ;;
  *' agent claim '*) if ! test -f retry; then touch retry; exit 42; fi ;;
  *' up -d '*) touch started ;;
+ *' exec -T agent python /opt/islet/agent.py keepalive '*) echo "${!#}" ;;
 esac
 MOCK
 printf '#!/bin/bash\nexit 0\n' > install
@@ -31,4 +33,16 @@ test ! -e credentials/server/auth.key
 touch existing
 if ./serverctl join </dev/null >out 2>&1; then exit 1; fi
 grep -q 已有 out
+if ISLETLINK_LANG=en ./serverctl join </dev/null >out 2>&1; then exit 1; fi
+grep -q "container already exists" out
+test ! -s credentials/server/auth.key
+unlink existing
+printf 'bad\n%s\n' "$code" | ISLETLINK_LANG=en ./serverctl join >out 2>&1
+grep -q 'Copy the network code' out
+if grep -q "$code" out; then exit 1; fi
+test "$(./serverctl keepalive)" = status
+for action in on off status; do test "$(./serverctl keepalive "$action")" = "$action"; done
+if ./serverctl keepalive unknown >out 2>&1; then exit 1; fi
+if ./serverctl keepalive on extra >out 2>&1; then exit 1; fi
+echo 'Bounded path option and status OK'
 echo 'Input retry, rejection, secret cleanup, EOF and existing container OK'

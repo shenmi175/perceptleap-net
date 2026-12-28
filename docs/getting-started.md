@@ -4,6 +4,8 @@
 
 **已有组网码**的用户完成安装后直接看[加入已有网络](#加入已有网络)。**自己管理站点**的用户先完成[云端部署](../server/README.md)，再[初始化首台电脑](#初始化首台电脑)。
 
+[v0.36.0](https://github.com/shenmi175/perceptleap-net/releases/tag/v0.36.0) 支持简体中文与英文。电脑可在首次接入时选择语言，之后在「设置 → 常规 → 语言」切换。Android 打开「设置 → 语言」。详见[语言设置](localization.md)。
+
 ## 安装客户端
 
 从[发布页](https://github.com/shenmi175/perceptleap-net/releases)或站点管理员取得适用于本机的安装包和可信摘要。核对文件名、平台和版本。旧版可能没有单码配对功能，缺包时见[构建指南](build.md)。

@@ -1,0 +1,37 @@
+{
+  "sparkline": "Last 5 min · {metric}",
+  "online": "{count} online",
+  "noTraffic": "No traffic data",
+  "point": "{latency} · Loss {loss}%",
+  "untested": "No probe",
+  "more": {
+    "one": "{count} more group · Click the chart or press Enter to see all",
+    "other": "{count} more groups · Click the chart or press Enter to see all"
+  },
+  "synchronized": "{time} · Linked",
+  "peak": "Peak {rate}",
+  "both": "All devices",
+  "waiting": "Waiting for traffic data",
+  "marker": "{point} Loss {loss}%",
+  "loss": "Loss {loss}%",
+  "jitter": "Jitter {latency}",
+  "qualityWindow": "{scope} · Last 5 min{samples}",
+  "node": "Device",
+  "sampled": {
+    "one": " · {count} device sampled",
+    "other": " · {count} devices sampled"
+  },
+  "paused": "Waiting for sync. Probes paused",
+  "empty": "No probe data",
+  "noHistory": "History off · Last 15 min in memory",
+  "legend": "{period} · Solid receive / dashed send{total}",
+  "total": " · Gray line for total",
+  "median": "{mode}Median latency · Red bars indicate loss",
+  "medianHint": "Median round-trip time in the last 5 minutes",
+  "jitterHint": "Average latency change between consecutive successful probes for one device",
+  "change": "Online change · 5 min: {change}",
+  "pending": "Waiting for data",
+  "peakHint": "Highest one-way rate across the network in the selected period",
+  "rates": "Device ↓ {down} ↑ {up}",
+  "noRate": "No device rate yet"
+}

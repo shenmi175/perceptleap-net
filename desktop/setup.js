@@ -5,17 +5,17 @@ function setupServers(prefs){
  const review=document.querySelector('#pairReview')
  network.onPairReview(({id,host,match})=>{
    const accept=review.querySelector('#pairAccept'),back=review.querySelector('#pairBack')
-   review.querySelector('#pairReviewTitle').textContent=match?'批准新电脑加入网络？':'确认组网服务器'
-   review.querySelector('#pairHost').textContent=match?'核对数字　'+match:'https://'+host
-   review.querySelector('p').textContent=match?'请核对新电脑上的六位数字。批准后，它可按网络策略访问同账号的个人设备。':'请核对上方域名。确认后，屿连将验证站点签名并发送配对请求。只在自己的电脑上操作。'
-   accept.textContent=match?'确认允许加入':'确认并配对'
-   back.textContent=match?'返回核对':'取消'
+   review.querySelector('#pairReviewTitle').textContent=match?L('setup.approve'):L('setup.confirmSite')
+   review.querySelector('#pairHost').textContent=match?L('setup.match',{digits:match}):'https://'+host
+   review.querySelector('p').textContent=match?L('setup.verifyHint'):L('setup.confirmHint')
+   accept.textContent=match?L('setup.approveAction'):L('setup.pair')
+   back.textContent=match?L('setup.review'):L('common.cancel')
    let decided=false
    function decide(action){
      if(decided)return
      decided=true
      review.close()
-     network.call('pairDecision',{id,action}).catch(()=>feedback('确认失败，请重新配对。',true))
+     network.call('pairDecision',{id,action}).catch(()=>feedback(L('setup.error'),true))
    }
    accept.onclick=()=>decide('approve')
    back.onclick=()=>decide('cancel')
@@ -27,6 +27,11 @@ function setupServers(prefs){
  const submit=form.querySelector('.primary'),status=form.querySelector('[role=status]')
  const account=field('loginId'),host=field('networkHost'),pin=field('sitePin')
  let mode
+ const hint=document.querySelector('#serverHint')
+ function updateHint(){
+   if(prefs.configured)return
+   hint.textContent=mode==='server'?L('setup.initializeHint'):prefs.issuer?L('setup.restore',{host:prefs.host}):L('setup.joinHint')
+ }
  function feedback(text,error=false){
    status.textContent=text
    status.classList.toggle('problem',error)
@@ -38,11 +43,12 @@ function setupServers(prefs){
    const value=account.value.trim()
    const manual=value.includes('/')&&!value.startsWith('https://')
    mode=setup?'server':manual||/^isletlink:\/\//i.test(value)?'pair':'account'
+   updateHint()
    form.noValidate=mode==='pair'
    field('accountFields').hidden=account.disabled=setup
    field('serverFields').hidden=host.disabled=pin.disabled=!setup
-   field('useServer').textContent=setup?'返回加入网络':'首次部署？验证站点公钥'
-   submit.textContent=setup?'验证并登录':mode==='pair'?'请求配对':value?'继续登录':'继续'
+   field('useServer').textContent=setup?L('setup.back'):L('setup.first')
+   submit.textContent=setup?L('setup.verify'):mode==='pair'?L('audit.request'):value?L('common.continueLogin'):L('common.continue')
    status.textContent=''
  }
  account.oninput=()=>{
@@ -54,20 +60,22 @@ function setupServers(prefs){
    ;(mode==='server'?host:account).focus()
  }
  select(prefs.configured?'server':'join')
- const hint=document.querySelector('#serverHint')
  if(prefs.configured){
-   document.querySelector('#serverHeading').textContent='服务器'
+   document.querySelector('#serverHeading').textContent=L('common.server')
    hint.hidden=true;form.hidden=true;settingsView.site(prefs)
    field('useServer').hidden=true
    host.value=prefs.host
    field('identityHost').value=prefs.issuer
    field('identityHost').parentElement.hidden=false
    host.readOnly=pin.readOnly=true
-   pin.value=prefs.fingerprint||'开发环境'
+   pin.value=prefs.fingerprint||L('setup.development')
    field('pinHelp').hidden=submit.hidden=true
  }else{
    document.body.classList.add('welcome')
-   hint.textContent=(prefs.issuer?'请用原站点 '+prefs.host+' 的账号验证，原设备身份将保留。':'输入完整组网码后自动请求加入。也可以直接登录。')
+   L.onChange(()=>{
+     if(submit.disabled)updateHint()
+     else select(mode)
+   })
    if(prefs.issuer){host.value=prefs.host;host.readOnly=true}
  }
  form.onsubmit=async e=>{
@@ -78,15 +86,15 @@ function setupServers(prefs){
    const controls=[...form.querySelectorAll('button:enabled,input:enabled')]
    controls.forEach(el=>el.disabled=true)
    const pairing=mode==='pair'
-   if(pairing)submit.textContent='正在请求配对…'
-   feedback(pairing?'正在验证组网码…':'正在验证站点…')
+   if(pairing)submit.textContent=L('pairing.requesting')
+   feedback(pairing?L('pairing.codeCheck'):L('setup.checking'))
    try{
      const result=await network.call('configure',input)
      if(result?.first){host.value=account.value.trim().split('@')[1]||'';select('server')}
-     feedback(result?.error||(result?.cancel?'已取消，未发送请求。':'正在重启屿连…'),!!result?.error)
-   }catch{feedback('无法验证站点，请重试。',true)}
+     feedback(result?.error||(result?.cancel?L('setup.cancelled'):L('setup.restarting')),!!result?.error)
+   }catch{feedback(L('setup.retry'),true)}
    finally{
-     if(pairing)submit.textContent='请求配对'
+     if(pairing)submit.textContent=L('audit.request')
      controls.forEach(el=>el.disabled=false)
      const message=status.textContent;select(mode);status.textContent=message
    }

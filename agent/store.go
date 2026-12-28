@@ -31,6 +31,9 @@ func openStore(file string) (store, error) {
  CREATE TABLE IF NOT EXISTS flow(k TEXT,p INTEGER,t INTEGER,d REAL,u REAL,ms INTEGER,n INTEGER,PRIMARY KEY(k,p,t)) WITHOUT ROWID;
  CREATE INDEX IF NOT EXISTS flow_time ON flow(p,t);
  PRAGMA user_version=3;`)
+	if e == nil {
+		e = (store{db}).prepareEvents()
+	}
 	if e != nil {
 		db.Close()
 	}
@@ -68,7 +71,7 @@ func (d store) prune(now int64, hours int) error {
 		{"DELETE FROM flow WHERE p=300000 AND t<=?", now - 7*day},
 		{"DELETE FROM spans WHERE finish<=?", now - day},
 		{"DELETE FROM samples WHERE t<=?", now - int64(hours)*3600000},
-		{"DELETE FROM events WHERE t<=? AND label NOT LIKE '% 上线' AND label NOT LIKE '% 离线'", now - 14*day},
+		{"DELETE FROM events WHERE t<=? AND NOT EXISTS (SELECT 1 FROM event_metadata m WHERE m.scope=events.scope AND m.t=events.t AND m.label=events.label AND m.code IN ('peer.online','peer.offline'))", now - 14*day},
 		{"DELETE FROM events WHERE t<=?", now - 30*day},
 		{"DELETE FROM stats WHERE period=60000 AND t<=?", now - 7*day},
 		{"DELETE FROM stats WHERE t<=?", now - 30*day},
@@ -134,27 +137,6 @@ func (d store) report(scope string, now int64) []map[string]any {
 		result = append(result, map[string]any{"days": days, "down": down, "up": up, "sent": sent, "received": received, "average": total / float64(max(received, 1))})
 	}
 	return result
-}
-
-type event struct {
-	At    int64  `json:"at"`
-	Label string `json:"event"`
-}
-
-func (d store) events(scope string) []event {
-	rows, e := d.Query("SELECT t,label FROM events WHERE scope=? ORDER BY t DESC,rowid DESC LIMIT 100", scope)
-	if e != nil {
-		return nil
-	}
-	defer rows.Close()
-	var list []event
-	for rows.Next() {
-		var x event
-		if rows.Scan(&x.At, &x.Label) == nil {
-			list = append(list, x)
-		}
-	}
-	return list
 }
 
 var digest = regexp.MustCompile("^[0-9a-f]{64}$")

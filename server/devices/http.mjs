@@ -2,6 +2,7 @@ import {open} from 'node:fs/promises'
 import {createServer} from 'node:http'
 import {Failure,ensure} from './inventory.mjs'
 import {prefix} from './session.mjs'
+import {completePage} from './messages.mjs'
 
 export function api(origin,auth,manage,site,pairs,rotation=()=>null,backup,fleet,releaseDir='/data/native-release'){
   return createServer({requestTimeout:15000},async(req,res)=>{
@@ -23,8 +24,7 @@ export function api(origin,auth,manage,site,pairs,rotation=()=>null,backup,fleet
         if(route==='callback')return await auth.callback(req,res,url)
         if(route==='complete'){
           auth.subject(req)
-          res.setHeader('content-type','text/plain; charset=utf-8')
-          return res.end('设备管理已授权，可以关闭此窗口。')
+          return completePage(req,res)
         }
       }
       ensure((route==='v1'||(fleet&&route==='agent')||(pairs&&['pair','primary'].includes(route)))&&req.method==='POST',404,'missing')
@@ -37,6 +37,7 @@ export function api(origin,auth,manage,site,pairs,rotation=()=>null,backup,fleet
       let command
       try{command=JSON.parse(Buffer.concat(chunks))}catch{}
       ensure(command&&typeof command==='object')
+      if(route==='v1')ensure(auth.subject(req)===subject,401,'login')
       if(route==='agent'&&pairs&&['pairStart','pairPoll'].includes(command.op))
         return res.end(JSON.stringify(await pairs.agent(command,req.headers['x-real-ip']||req.socket.remoteAddress)))
       if(route==='agent'&&command.op==='update'){
@@ -63,19 +64,43 @@ export function api(origin,auth,manage,site,pairs,rotation=()=>null,backup,fleet
         if(command.action==='primaryStatus')result.rotation=rotation()
         return res.end(JSON.stringify(result))
       }
+      if(route==='pair'&&command.action==='directory')
+        return res.end(JSON.stringify(await pairs.directory(command)))
+      if(route==='v1'&&command.action==='directory'){
+        ensure(fleet?.directory,404,'unsupported')
+        return res.end(JSON.stringify(await fleet.directory(subject,command.id)))
+      }
       if(route==='pair')return res.end(JSON.stringify(pairs.guest(command,req.headers['x-real-ip']||req.socket.remoteAddress)))
       if(pairs&&['primaryStatus','setPrimary','unsetPrimary','issue','pending','cancel','approve','reject'].includes(command.action)){
         return res.end(JSON.stringify(await pairs.handle(subject,command,()=>auth.consumeStep(req))))
       }
-      if(pairs&&['rename','note','expire','delete'].includes(command.action))
-        ensure(await pairs.canWrite(subject,command),403,'primary')
+      if(route==='v1'&&command.action==='events'){
+        ensure(fleet?.audit,404,'unsupported')
+        return res.end(JSON.stringify(await fleet.audit.list(subject,command)))
+      }
+      if(pairs&&['rename','note','expire','delete','lost'].includes(command.action)){
+        const task=()=>pairs.mutate(subject,command,lost=>{
+          ensure(auth.subject(req)===subject,401,'login')
+          if(lost)auth.consumeStep(req)
+        },revoke=>manage(subject,command,()=>{
+          const pending=revoke()
+          if(command.action==='lost')auth.revoke(subject,req)
+          return pending
+        }))
+        const result=fleet?.audit?await fleet.audit.track(subject,'device',command.action,command,task):await task()
+        return res.end(JSON.stringify(result))
+      }
       if(site&&command.action==='enroll'){
         const {devices}=await manage(subject,{action:'list'})
         return res.end(JSON.stringify(site.enroll(command.fingerprint,command.id,devices)))
       }
       if(command.action==='logout'){auth.clear(req,res);return res.end('{"ok":true}')}
       const result=await manage(subject,command)
-      if(pairs&&command.action==='list')result.primaryId=pairs.primaryId(subject)
+      if(pairs&&command.action==='list'){
+        result.primaryId=pairs.primaryId(subject)
+        result.primaryRequired=pairs.locked(subject)
+        result.recovery=!!fleet?.audit
+      }
       res.end(JSON.stringify(result))
     }catch(e){
       const known=e instanceof Failure

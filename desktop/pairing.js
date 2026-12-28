@@ -1,3 +1,4 @@
+const L=require('./i18n')
 // Main process only. Renderer never receives signing keys, the pending
 // Headscale registration URL, the guest claim ticket or session cookies.
 const {app,safeStorage,powerMonitor,clipboard}=require('electron')
@@ -9,12 +10,12 @@ const {generate,proof,publicKey,parsePair}=require('./pair-keys')
 const discovery=require('./discovery')
 const site=require('./site')
 const store=name=>path.join(app.getPath('userData'),name+'.bin')
-const errors={fleetAdmin:'这台主设备所属账号没有服务器管理权限。',duplicate:'该服务器名称已被使用，请检查设备列表。',policy:'网络策略与服务器标签冲突，未批准加入。',unsupported:'请先升级设备服务。',primary:'本机授权已被撤销或转移，请核对主设备。',owner:'无法核实主设备身份，请确认设备在线且未过期。',match:'数字不匹配，请重新核对新设备上的六位数字。',controller:'控制端未完成注册，请检查设备列表后重新配对。',replay:'请求已处理，请刷新状态。',code:'组网码错误、已使用或已过期。',limit:'尝试次数过多，请稍后重试。',ended:'配对已结束，请重新生成组网码。',
-  incomplete:'配对链接缺少 # 后的临时码。请重新复制组网码。',
-  dns:'找不到组网域名，请检查 DNS 和网络连接。',timeout:'连接组网服务器超时，请检查网络或代理设置。',unreachable:'无法连接组网服务器，请检查 HTTPS 连接和代理设置。',
-  mismatch:'站点签名或指纹不匹配，已停止配对。',proof:'配对签名验证失败，请同步系统时间后重新生成组网码。',
-  pairFormat:'请输入完整组网码。',secure:'请解锁系统密钥环后重试。',site:'站点不匹配，请核对组网域名。',
-  offline:'请先连接本机并确认设备在线。',locked:'请解锁主设备并将屿连窗口切回前台，再次确认。',busy:'正在验证身份，请稍候。',failed:'配对服务暂时不可用，请刷新重试。'}
+const errors=L.table(()=>({fleetAdmin:L('pairing.admin'),duplicate:L('pairing.duplicate'),policy:L('pairing.conflict'),unsupported:L('errors.unsupported'),primary:L('pairing.primaryChanged'),owner:L('pairing.identity'),match:L('pairing.mismatch'),controller:L('pairing.controller'),replay:L('pairing.processed'),code:L('pairing.invalidCode'),limit:L('pairing.limit'),ended:L('pairing.expiredCode'),
+  incomplete:L('pairing.truncated'),
+  dns:L('pairing.dns'),timeout:L('pairing.timeout'),unreachable:L('pairing.unreachable'),
+  mismatch:L('pairing.siteMismatch'),proof:L('pairing.signature'),
+  pairFormat:L('pairing.fullCode'),secure:L('pairing.secure'),site:L('pairing.site'),
+  offline:L('pairing.connect'),locked:L('pairing.unlock'),busy:L('pairing.busy'),failed:L('pairing.serviceError')}))
 function save(name,value){
  if(!safeStorage.isEncryptionAvailable()||(process.platform==='linux'&&safeStorage.getSelectedStorageBackend?.()==='basic_text'))throw Error('secure')
  const tmp=store(name)+'.'+randomBytes(8).toString('hex')
@@ -47,12 +48,12 @@ async function reserve(input,reviewPair,progress=()=>{}){
  if(site.server&&site.server!=='https://'+host)throw Error('site')
  if(site.fingerprint&&pin&&pin!==site.fingerprint)throw Error('mismatch')
  if(number!=='000000000'&&!await reviewPair(host))return
- progress('正在验证站点签名…')
+ progress(L('pairing.signatureCheck'))
  const config=await discovery.discover(host,site.fingerprint||pin).catch(e=>{throw connectionError(e)})
  if(!config.enrolled||site.server&&(site.server!==config.server||site.issuer!==config.issuer))throw Error('site')
- progress('正在验证组网码…')
+ progress(L('pairing.codeCheck'))
  const key=generate()
- const result=await post(config.server,{action:'reserve',number,code,proof:proof(key,config.server,{op:'reserve',number})})
+ const result=await post(config.server,{action:'reserve',number,code,proof:proof(key,config.server,{op:'reserve',number,directory:'catalog-v1'})})
  if(!/^[0-9a-f]{48}$/.test(result.ticket)||!Number.isSafeInteger(result.until))throw Error('failed')
  const assigned=number==='000000000'?result.number:number
  if(!/^[1-9][0-9]{8}$/.test(assigned))throw Error('failed')
@@ -75,7 +76,7 @@ function pairing(win,net,auth,verifyLogin,confirm,reviewPair){
    let r=await request(session||auth.partition,command)
    if(r.login&&session){session=null;r=await request(auth.partition,command)}
    if(r.login&&await auth.renew())r=await request(auth.partition,command)
-   return r.login?{error:'请在「账号与帮助」登录本机组网账号。',login:true}:r
+   return r.login?{error:L('pairing.login'),login:true}:r
  }
  async function primary(input){
    const {op,ref}=input
@@ -84,7 +85,7 @@ function pairing(win,net,auth,verifyLogin,confirm,reviewPair){
    if(!id||s.state!=='Running'||s.self.online===false)throw Error('offline')
    if(op==='setPrimary'){
      unlocked()
-     if(!await confirm('将本机设为主设备？','请重新登录同一账号。原主设备将失去授权资格，未完成的配对也会取消。此后仅本机可修改个人设备或批准配对。'))return {cancel:true}
+     if(!await confirm(L('pairing.confirmPrimary'),L('pairing.confirmPrimaryHint')))return {cancel:true}
      const key=generate()
      save('pair-next',{key,id,fingerprint:site.fingerprint})
      try{
@@ -98,11 +99,11 @@ function pairing(win,net,auth,verifyLogin,confirm,reviewPair){
    }
    const key=masterKey(id)
    if(op==='primaryStatus'&&!key)return call({action:op,id,pub:''})
-   if(!key)return {code:'primary',error:'请在已指定的主设备上发码，或将本机设为主设备。'}
+   if(!key)return {code:'primary',error:L('pairing.usePrimary')}
    if(['pending','primaryStatus'].includes(op)){
      if(locked||powerMonitor.getSystemIdleState(600)==='locked')throw Error('locked')
    }else unlocked()
-   if(op==='unsetPrimary'&&!await confirm('取消本机的主设备资格？','待处理的配对会失效，已接入的设备保留。'))return {cancel:true}
+   if(op==='unsetPrimary'&&!await confirm(L('pairing.unsetConfirm'),L('pairing.unsetHint')))return {cancel:true}
    const command={action:op,proof:proof(key,site.server,{scope:'pair-v1',op,id,ref,single:true,server:input.server===true,invite:op==='pending'?input.invite:undefined,followServer:op==='pending'&&input.followServer===true})}
    let result
    try{
@@ -148,6 +149,7 @@ function pairing(win,net,auth,verifyLogin,confirm,reviewPair){
      const authId=url?.split('/').pop()
      if(!authId||!/^hskey-authreq-[\w-]{24}$/.test(authId))throw Error('failed')
      Object.assign(cmd,{authId,retry:c.pairVersion>=2,name:os.hostname().replace(/[^\p{L}\p{N}_.-]/gu,'-').slice(0,64)||'Computer',os:process.platform})
+     save('directory-reader',{key,fingerprint:site.fingerprint,server:site.server})
      if(c.pairVersion>=2)save('pair-claim',{...c,attached:true})
    }
    const r=await post(site.server,{number,ticket,action:op,proof:proof(key,site.server,cmd)})
@@ -178,7 +180,24 @@ function pairing(win,net,auth,verifyLogin,confirm,reviewPair){
      busy=true
      try{return await primary(input)}finally{busy=false}
    },
+   async directory(id){
+     const reader=load('directory-reader')
+     const key=masterKey(id)||(reader?.server===site.server&&reader.fingerprint===site.fingerprint&&reader.key)
+     if(key){
+       try{
+         return await post(site.server,{action:'directory',proof:proof(key,site.server,{op:'directory',scope:'catalog-v1',id})})
+       }catch(e){
+         if(!['owner','proof','failed'].includes(e.message))throw e
+       }
+     }
+     return call({action:'directory',id})
+   },
    async send(partition,command){
+     if(command.action==='lost'){
+       const result=await request(partition,command)
+       if(result.ok||result.partial)session=partition
+       return result
+     }
      if(['rename','note','expire','delete'].includes(command.action)){
        const id=(await net.status()).self?.nodeId,key=masterKey(id)
        if(key)command={...command,proof:proof(key,site.server,{op:'manage',id,command})}

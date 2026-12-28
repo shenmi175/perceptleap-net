@@ -138,6 +138,7 @@ def rollback():
 
 
 def main():
+    from fleet import text
     os.umask(0o077)
     with (ROOT / '.update-lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -148,9 +149,9 @@ def main():
             folder = Path(tmp)
             if stage(folder):
                 apply(folder)
-                print('Updated and verified')
+                print(text('updated'))
             else:
-                print('Already current')
+                print(text('current'))
 
 
 if __name__ == '__main__':

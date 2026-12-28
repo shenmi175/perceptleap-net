@@ -1,0 +1,36 @@
+{
+  "engineUnavailable": "Cannot read network engine status",
+  "locked": "Unlock and try again",
+  "resumeDownload": "Turning this back on resumes automatic downloads{reminder}.",
+  "reminders": " and installation reminders",
+  "resumeReminder": "Resuming downloads also restores installation reminders.",
+  "quality": "Check device connection quality automatically",
+  "passive": "When off, only available status is read",
+  "unavailable": "Service unavailable · Monitoring paused, retrying",
+  "paused": "Active probes paused",
+  "ready": "Background service running",
+  "waiting": "Waiting for service status",
+  "totals": {
+    "one": "Last {count} day · Received {received} · Sent {sent}{quality}",
+    "other": "Last {count} days · Received {received} · Sent {sent}{quality}"
+  },
+  "summary": " · Avg. {average} · Loss {loss}%",
+  "noChecks": " · No probes yet",
+  "migration": "Old history could not be imported. The original file was kept.",
+  "diskError": "Cannot save history. Check disk space and permissions.",
+  "reduced": "Reduced frequency",
+  "normal": "Normal frequency",
+  "unmetered": "Unmetered",
+  "metered": "Metered",
+  "unknown": "Unknown network cost",
+  "pending": "Waiting for network information",
+  "localHistory": {
+    "one": "Local history · Last {count} hour · {summary}",
+    "other": "Local history · Last {count} hours · {summary}"
+  },
+  "rounds": {
+    "one": "{count} round · Avg. {average} · Loss {loss}% · Last {time}",
+    "other": "{count} rounds · Avg. {average} · Loss {loss}% · Last {time}"
+  },
+  "empty": "No measurements yet"
+}

@@ -3,12 +3,9 @@ package main
 import (
 	"context"
 	"errors"
-	"net"
 
 	"slices"
-	"sort"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 )
@@ -34,6 +31,9 @@ type point struct {
 	Up   *float64 `json:"up"`
 }
 type agent struct {
+	continuity        continuity
+	resumed, noUplink bool
+
 	watches                            map[string]portWatch
 	portBusy, testing                  bool
 	benchAfter, rebindAfter, linkCheck int64
@@ -93,6 +93,7 @@ func newAgent(e engine, db store, dir string) *agent {
 }
 func (a *agent) reset() {
 	a.routes = nil
+	a.continuity = continuity{}
 	a.watches = map[string]portWatch{}
 	a.linkCheck = 0
 	a.generation++
@@ -119,16 +120,6 @@ func (a *agent) check(e error) {
 		a.failed = true
 	}
 }
-func (a *agent) record(t int64, label string) {
-	a.events = append([]event{{t, label}}, a.events...)
-	if len(a.events) > 32 {
-		a.events = a.events[:32]
-	}
-	if a.opts.History && a.s.Owner != "" {
-		_, e := a.db.Exec("INSERT INTO events VALUES(?,?,?)", hash(a.s.Scope), t, label)
-		a.check(e)
-	}
-}
 func short(id string) string {
 	return hash(id)[:8]
 }
@@ -153,6 +144,8 @@ func (a *agent) observe(s snapshot, now int64) {
 		}
 	}
 	a.s = s
+	a.continuity.update(old, s, a.at, now)
+	keepFlow := running(s, now) && meshAddress(s.Status.Self.ip())
 	a.occupancy(s, now)
 	a.observePaths(s, now)
 	a.changed()
@@ -161,13 +154,13 @@ func (a *agent) observe(s snapshot, now int64) {
 		return
 	}
 	if old.Scope != s.Scope || old.Live != s.Live || old.Status.BackendState != s.Status.BackendState {
-		msg := "等待引擎"
+		msg := "engine.wait"
 		if !s.Prefs.WantRunning || s.Status.BackendState == "Stopped" {
-			msg = "已停止连接"
+			msg = "network.stopped"
 		} else if s.Live {
-			msg = "本机在线"
+			msg = "network.online"
 		} else if s.Status.BackendState == "Running" {
-			msg = "等待网络恢复"
+			msg = "control.wait"
 		}
 		a.record(now, msg)
 		if !s.Live {
@@ -177,8 +170,10 @@ func (a *agent) observe(s snapshot, now int64) {
 			}
 			a.samples = map[string][]sample{}
 			a.last = map[string]int64{}
-			a.traffic = nil
-			a.board = dashboard{}
+			if !keepFlow {
+				a.traffic = nil
+				a.board = dashboard{}
+			}
 			a.dns = nil
 			a.lastDNS = 0
 			a.checkDNS = false
@@ -190,17 +185,20 @@ func (a *agent) observe(s snapshot, now int64) {
 		var date string
 		k := "expiry/" + hash(s.Scope)
 		if !a.db.get(k, &date) || date != me.KeyExpiry.String() {
-			a.record(now, "本机授权将在 7 天内到期")
+			a.record(now, "device.expiring")
 			a.check(a.db.set(k, me.KeyExpiry.String()))
 		}
 	}
-	if !s.Live {
+	if !s.Live && !keepFlow {
+		a.traffic = nil
+		a.board = dashboard{}
+		a.linkCheck = 0
 		return
 	}
-	if old.Live && s.Scope == old.Scope {
+	if s.Live && old.Live && s.Scope == old.Scope {
 		for id := range old.Nodes {
 			if s.Nodes[id] == nil {
-				a.record(now, "节点 "+short(id)+" 已移出网络视图")
+				a.record(now, "peer.removed", map[string]string{"peer": short(id)})
 			}
 		}
 	}
@@ -208,11 +206,13 @@ func (a *agent) observe(s snapshot, now int64) {
 	valid := false
 	for id, n := range s.Nodes {
 		before := old.Nodes[id]
-		if before == nil || !old.Live || old.Scope != s.Scope || before.ip() != n.ip() {
+		if before == nil || old.Scope != s.Scope || before.ip() != n.ip() || before.UserID != n.UserID ||
+			(!old.Live || !s.Live) && (!running(old, now) || !keepFlow || old.Status.Self.ip() != me.ip() || !n.InNetworkMap || !before.InNetworkMap ||
+				!meshAddress(n.ip()) || n.ip() == me.ip() || n.KeyExpiry != nil && !n.KeyExpiry.IsZero() && n.KeyExpiry.UnixMilli() <= now) {
 			continue
 		}
-		if n.Online != before.Online {
-			a.record(now, "节点 "+short(id)+map[bool]string{true: " 上线", false: " 离线"}[n.Online])
+		if s.Live && old.Live && n.Online != before.Online {
+			a.record(now, map[bool]string{true: "peer.online", false: "peer.offline"}[n.Online], map[string]string{"peer": short(id)})
 
 		}
 		if n.RxBytes >= before.RxBytes && n.TxBytes >= before.TxBytes && elapsed > 0 && elapsed < 60000 {
@@ -244,7 +244,10 @@ func (a *agent) observe(s snapshot, now int64) {
 		v.Down = &d
 		v.Up = &u
 	}
-	a.capture(now, elapsed, v)
+	// Preserve byte counters but never count stale peers as online.
+	if s.Live {
+		a.capture(now, elapsed, v)
+	}
 	a.traffic = append(a.traffic, v)
 	for len(a.traffic) > 100 || a.traffic[0].Time < now-300000 {
 		a.traffic = a.traffic[1:]
@@ -345,16 +348,13 @@ func (a *agent) tick(ctx context.Context) {
 		s = snapshot{}
 	}
 	now := time.Now().UnixMilli()
-	addrs, _ := net.InterfaceAddrs()
-	var names []string
-	for _, v := range addrs {
-		names = append(names, v.String())
-	}
-	sort.Strings(names)
-	links := strings.Join(names, ",")
+	links, usable := linkSignature()
 	a.Lock()
-	changed := a.links != "" && links != a.links
-	a.links = links
+	changed := links != "" && a.links != "" && links != a.links
+	if links != "" {
+		a.links = links
+		a.noUplink = !usable
+	}
 	if changed || now-a.lastCost >= 60000 || now < a.lastCost {
 		a.lastCost = now
 		a.Unlock()
@@ -364,9 +364,11 @@ func (a *agent) tick(ctx context.Context) {
 		a.battery = b
 	}
 	a.slow = a.opts.BatterySaver && a.battery || a.opts.MeteredSaver && a.cost != "free"
-	resumed := a.at != 0 && (now-a.at > 20000 || now < a.at)
+	resumed := a.at != 0 && (a.resumed || now-a.at > 20000 || now < a.at)
+	a.resumed = false
 	if changed || resumed {
 		a.routes = nil
+		a.continuity = continuity{}
 	}
 	previous := a.s
 	a.observe(s, now)
@@ -378,11 +380,11 @@ func (a *agent) tick(ctx context.Context) {
 	}
 	if changed || resumed {
 		if resumed {
-			a.record(now, "采集恢复，重新检查网络")
+			a.record(now, "monitor.resumed")
 		} else {
-			a.record(now, "网络接口变化")
+			a.record(now, "network.changed")
 		}
-		if previous.Scope == s.Scope && previous.Live && running(s, now) {
+		if previous.Scope == s.Scope && running(previous, now) && running(s, now) && !a.noUplink {
 			a.linkCheck = now + 3000
 		}
 		a.resetWatchEvidence()

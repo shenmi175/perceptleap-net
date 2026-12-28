@@ -1,0 +1,28 @@
+{
+	admin off
+	persist_config off
+	auto_https disable_redirects
+	skip_install_trust
+	local_certs
+	renew_interval 5m
+	servers {
+		protocols h1 h2
+		strict_sni_host
+	}
+}
+
+https://{$MESH_HOST}:8443 {
+	tls {
+		issuer internal {
+			lifetime 12h
+		}
+	}
+	# Loopback probes exercise the served certificate without calling the app.
+	@localcheck {
+		path /_islet/gateway-health
+		remote_ip 127.0.0.1 ::1
+	}
+	respond @localcheck 204
+	header -Server
+	reverse_proxy {$APP_ALIAS}:{$APP_PORT}
+}

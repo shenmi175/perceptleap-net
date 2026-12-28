@@ -35,3 +35,6 @@ server/devices/data/
 !agent/update-public.pem
 
 /report/
+
+!docker/nas/example.env
+docker/nas/*.crt

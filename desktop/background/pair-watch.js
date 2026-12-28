@@ -1,3 +1,4 @@
+const L=require('../i18n')
 // A single, bounded read-only watch belongs to the current pairing dialog.
 // Approval, rejection and withdrawal always require separate actions.
 function pairWatch({read,emit,paused}){
@@ -16,7 +17,7 @@ function pairWatch({read,emit,paused}){
      try{result=await read({op,invite,followServer})}catch{}
      if(active!==job)return
      if(paused()){job.timer=setTimeout(tick,2500);return}
-     result||={code:'unreachable',error:'暂时无法连接配对服务。'}
+     result||={code:'unreachable',error:L('pairing.serviceUnavailable')}
      if(result.ok)job.failures=0
      const delay=Math.min(result.ok?2500:Math.min(10000,1000*2**Math.min(4,++job.failures)),Math.max(0,deadline-Date.now()))
      emit({id,result,delay})

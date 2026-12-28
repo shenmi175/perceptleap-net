@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Manage an isolated HTTP-to-private-HTTPS gateway without changing IsletLink permissions."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import ssl
+import subprocess
+import sys
+
+HERE = Path(__file__).resolve().parent
+LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+FIELDS = {"MESH_HOST", "APP_ALIAS", "APP_PORT", "EDGE_NETWORK", "APP_NETWORK"}
+
+
+MESSAGES = {
+    "zh-Hans": {
+        "dotenv": "每行填写一个 KEY=value，参见 example.env。",
+        "fields": "请填全 .env 中的五个字段。",
+        "domain": "请填写完整的私网域名，不含协议、端口、通配符或路径。",
+        "alias": "请填写 HTTP 应用容器的 Docker DNS 别名。",
+        "port": "APP_PORT 必须在 1 到 65535 之间。",
+        "networks": "请使用两个不同的专用 Docker 网络名，均为小写。",
+        "taken": "islet-gateway 别名已被占用，请使用独立网络。",
+        "exposed": "后端别名也出现在 Agent 网络中。",
+        "published": "应用也发布了宿主机端口，请单独核对外部访问权限。",
+        "backend": "请先在 APP_NETWORK 上启动并仅保留一个使用 APP_ALIAS 的后端。",
+        "copy": "请先复制 example.env 为 .env，再编辑配置。",
+        "example": "请将示例 DNS 名称替换为私网域名。",
+        "network": "请使用专用网桥网络。",
+        "internal": "当前网桥仅供内部使用。Agent 需要另外的网络连接控制端。",
+        "ok": "网关配置和 Docker 网络检查通过。",
+        "invalid": "根证书无效。",
+        "probe": "本机 HTTPS 探测失败。",
+        "plan": "Agent 网络 {name}，映射 443=islet-gateway:8443",
+        "fingerprint": "根证书 SHA256",
+        "tls": "网关 {host} 的 TLS 检查通过。后端服务和私网访问需要单独验证。",
+        "help": "管理独立的 HTTP 到私网 HTTPS 网关，不改变屿连访问策略。"
+    },
+    "en": {
+        "dotenv": "Use one KEY=value per line, as in example.env.",
+        "fields": "Complete all five fields in .env.",
+        "domain": "Use a complete private domain without scheme, port, wildcard or path.",
+        "alias": "Use the HTTP app container's Docker DNS alias.",
+        "port": "APP_PORT must be 1–65535.",
+        "networks": "Use two distinct, dedicated lowercase Docker network names.",
+        "taken": "The islet-gateway alias is already in use. Use dedicated networks.",
+        "exposed": "Backend alias also present on the Agent network.",
+        "published": "Warning: the app also publishes host ports. Review external access separately.",
+        "backend": "Start exactly one backend with APP_ALIAS on APP_NETWORK first.",
+        "copy": "Copy example.env to .env and edit it first.",
+        "example": "Replace the example DNS name with your private one.",
+        "network": "Expected a dedicated bridge network.",
+        "internal": "Internal bridge: the Agent needs a separate network for its controller.",
+        "ok": "Gateway configuration and Docker networks OK.",
+        "invalid": "Invalid root certificate.",
+        "probe": "Local HTTPS probe failed.",
+        "plan": "Agent network: {name}  Mapping: 443=islet-gateway:8443",
+        "fingerprint": "Root CA SHA256:",
+        "tls": "Gateway TLS OK for {host}. Backend and mesh access need separate verification.",
+        "help": "Manage an isolated HTTP-to-private-HTTPS gateway without changing IsletLink permissions."
+    }
+}
+
+
+def message(key, **values):
+    raw = next((os.environ[k] for k in ('ISLETLINK_LANG','LC_ALL','LC_MESSAGES','LANG') if os.environ.get(k)), '')
+    lang = re.split(r'[-_.@]', raw, 1)[0].lower()
+    code = next((name for name in MESSAGES if name.split('-')[0]==lang),'zh-Hans')
+    return MESSAGES[code][key].format(**values)
+
+
+def parse(text):
+    cfg = {}
+    for line in text.splitlines():
+        if not line or line.startswith("#"):
+            continue
+        key, sep, value = line.partition("=")
+        if not sep or key in cfg or key not in FIELDS:
+            raise ValueError(message('dotenv'))
+        cfg[key] = value
+    if cfg.keys() != FIELDS:
+        raise ValueError(message('fields'))
+    domain = cfg["MESH_HOST"]
+    if len(domain) > 253 or not re.fullmatch(r"(?:" + LABEL + r"\.){2,}[a-z]{2,63}", domain):
+        raise ValueError(message('domain'))
+    alias = cfg["APP_ALIAS"]
+    if not re.fullmatch(LABEL, alias) or alias.isdigit() or alias in {"localhost", "gateway", "islet-gateway", "agent", "ip6-localhost"}:
+        raise ValueError(message('alias'))
+    if not re.fullmatch(r"[1-9][0-9]{0,4}", cfg["APP_PORT"]) or int(cfg["APP_PORT"]) > 65535:
+        raise ValueError(message('port'))
+    networks = {cfg["APP_NETWORK"], cfg["EDGE_NETWORK"]}
+    if len(networks) != 2 or networks.intersection({"bridge", "host", "none"}) or not all(
+        re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", net) for net in networks
+    ):
+        raise ValueError(message('networks'))
+    return cfg
+
+
+def check_members(docker, cfg, project, network):
+    """Read only network names and port mappings, never container environments."""
+    edge = network["Name"] == cfg["EDGE_NETWORK"]
+    targets = 0
+    for cid, container in network.get("Containers", {}).items():
+        fmt = ('[{{json .NetworkSettings.Networks}},{{json .HostConfig.PortBindings}},'
+               '{{json (index .Config.Labels "com.docker.compose.project")}},'
+               '{{json (index .Config.Labels "com.docker.compose.service")}}]')
+        networks, ports, owner, role = json.loads(docker(["docker", "inspect", "--type", "container",
+                                                         "--format", fmt, cid], True))
+        own = owner == project and role == "gateway"
+        endpoint = networks[network["Name"]]
+        names = {container.get("Name"), *(endpoint.get("Aliases") or []), *(endpoint.get("DNSNames") or [])}
+        if not own and "islet-gateway" in names:
+            raise ValueError(message('taken'))
+        if cfg["APP_ALIAS"] in names:
+            if edge or own:
+                raise ValueError(message('exposed'))
+            targets += 1
+            if ports:
+                print(message('published'), file=sys.stderr)
+    if not edge and targets != 1:
+        raise ValueError(message('backend'))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=message('help'))
+    parser.add_argument("operation", choices=["plan", "check", "up", "status", "ca", "down"])
+    args = parser.parse_args()
+    config = HERE / ".env"
+    if not config.is_file() or config.is_symlink():
+        sys.exit(message('copy'))
+    cfg = parse(config.read_text())
+    if args.operation == "plan":
+        print("https://{MESH_HOST}/ → Agent 443 → islet-gateway:8443 → http://{APP_ALIAS}:{APP_PORT}".format(**cfg))
+        print(message('plan',name=cfg['EDGE_NETWORK']))
+        return
+    if cfg["MESH_HOST"].endswith(".example.com"):
+        sys.exit(message('example'))
+    env = {k: v for k, v in os.environ.items() if not k.startswith("COMPOSE_")}
+    env.update(cfg)
+    project = "islet-gateway-" + cfg["EDGE_NETWORK"]
+    compose = ["docker", "compose", "--project-name", project, "--env-file", "/dev/null", "-f", str(HERE / "compose.yaml")]
+
+    def docker(cmd, capture=False):
+        return subprocess.run(cmd, cwd=HERE, env=env, check=True, text=True,
+                              stdout=subprocess.PIPE if capture else None).stdout
+
+    if args.operation in {"check", "up"}:
+        docker([*compose, "config", "-q"])
+        for key in ["APP_NETWORK", "EDGE_NETWORK"]:
+            info, = json.loads(docker(["docker", "network", "inspect", cfg[key]], True))
+            if info["Name"] != cfg[key] or info["Driver"] != "bridge":
+                sys.exit(message('network'))
+            check_members(docker, cfg, project, info)
+            if key == "EDGE_NETWORK" and info["Internal"]:
+                print(message('internal'), file=sys.stderr)
+        print(message('ok'))
+        if args.operation == "up":
+            docker([*compose, "up", "-d", "--wait", "--wait-timeout", "60"])
+    elif args.operation == "ca":
+        pem = docker([*compose, "exec", "-T", "gateway", "cat", "/data/caddy/pki/authorities/local/root.crt"], True)
+        if pem.count("-----BEGIN") != 1 or not pem.startswith("-----BEGIN CERTIFICATE-----"):
+            sys.exit(message('invalid'))
+        print(message('fingerprint'), hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest(), file=sys.stderr)
+        print(pem.rstrip())
+    elif args.operation == "status":
+        docker([*compose, "ps"])
+        # Read the live leaf, never the private key or anything from the app.
+        host = cfg["MESH_HOST"]
+        report = docker([*compose, "exec", "-T", "gateway", "curl", "-q",
+                         "--noproxy", "*", "--max-time", "5", "--fail", "--silent", "--show-error",
+                         "--cacert", "/data/caddy/pki/authorities/local/root.crt",
+                         "--resolve", f"{host}:8443:127.0.0.1", "--output", "/dev/null",
+                         "--write-out", "%{http_code}\n%{certs}", f"https://{host}:8443/_islet/gateway-health"], True)
+        if not report.startswith("204\n"):
+            sys.exit(message('probe'))
+        print(message('tls',host=host))
+        for line in report.splitlines():
+            if line.startswith("-----END CERTIFICATE-----"):
+                break
+            if line.startswith(("Start date:", "Expire date:", "Serial Number:")):
+                print(line)
+    else:
+        docker([*compose, "down"])  # Keep CA and issued certificates for restart.
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (KeyError, ValueError, OSError, subprocess.CalledProcessError) as exc:
+        sys.exit(str(exc))

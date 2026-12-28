@@ -1,3 +1,4 @@
+const L=require('../i18n')
 // User-session tasks stay in Electron. No periodic probes, recovery or downloads here.
 const {scheduler}=require('./scheduler')
 function runtime({net,p,agent,readDevices,primary,renew,emit,visible}){
@@ -55,7 +56,7 @@ function runtime({net,p,agent,readDevices,primary,renew,emit,visible}){
      // Confirm a disagreement with the same engine used by the switch.
      if(verify||!s||(last.state&&s.state!==last.state))s=await net.status()
      if(!stopped&&started===epoch){verify=false;accept(s);emit(s,view(s))}
-   }catch{if(!stopped&&started===epoch)emit({error:'无法读取网络引擎'},view({}))}
+   }catch{if(!stopped&&started===epoch)emit({error:L('monitor.engineUnavailable')},view({}))}
    finally{
      reading=false
      if(!stopped&&!switching){
@@ -66,12 +67,12 @@ function runtime({net,p,agent,readDevices,primary,renew,emit,visible}){
      }
    }
  }
- return {transition,accept,view,session:(k,ms,fn,force=false)=>locked||stopped?Promise.resolve({error:'请解锁后重试'}):jobs.run(k,ms,fn,()=>{},force),
+ return {transition,accept,view,session:(k,ms,fn,force=false)=>locked||stopped?Promise.resolve({error:L('monitor.locked')}):jobs.run(k,ms,fn,()=>{},force),
    invalidate,devices,master:()=>jobs.run('primary',60000,primary),
    test:agent.test,context:c=>agent.context(c,visible()),configure:()=>agent.change(),forget:k=>jobs.forget(k),
    clearHistory:async s=>{await agent.clearHistory(s);local=[];revision++},
    history:()=>[...local,...agent.history()].sort((a,b)=>b.at-a.at).slice(0,100),
-   record:event=>{local.unshift({event,at:Date.now()});local=local.slice(0,32)},
+   record:(code,severity="info")=>{local.unshift({code,severity,at:Date.now()});local=local.slice(0,32)},
    start(){timer=setTimeout(tick,250)},stop(){stopped=true;clearTimeout(timer);agent.close()},
    wake(){if(stopped)return;agent.wake();clearTimeout(timer);timer=setTimeout(tick,420)},
    lock(value){locked=value;agent.lock(value);invalidate()}}

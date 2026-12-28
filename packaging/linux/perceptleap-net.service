@@ -1,8 +1,7 @@
 [Unit]
 Description=IsletLink private network
 After=network.target dbus.service systemd-resolved.service
-StartLimitIntervalSec=300
-StartLimitBurst=5
+StartLimitIntervalSec=0
 [Service]
 Environment=TS_NO_LOGS_NO_SUPPORT=true
 Environment=TS_LOGS_DIR=/var/lib/perceptleap-net
@@ -13,7 +12,9 @@ ExecStartPre=/opt/perceptleap-net/wait-dns
 ExecStart=/opt/perceptleap-net/engine/tailscaled --no-logs-no-support --statedir=/var/lib/perceptleap-net --socket=/run/perceptleap-net/engine.sock --state=/var/lib/perceptleap-net/state --port=0
 ExecStartPost=/opt/perceptleap-net/configure
 ExecStopPost=/opt/perceptleap-net/engine/tailscaled --no-logs-no-support --statedir=/var/lib/perceptleap-net --cleanup
-Restart=on-failure
+Restart=always
 RestartSec=5
+RestartSteps=4
+RestartMaxDelaySec=80
 [Install]
 WantedBy=multi-user.target

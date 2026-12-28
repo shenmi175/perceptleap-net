@@ -266,13 +266,13 @@ func (a *agent) checkPorts(ctx context.Context, now int64) {
 			w.DNS = dns
 			if code == "connected" {
 				if w.Failures >= 2 {
-					a.record(w.At, "节点 "+short(id)+" · TCP "+strconv.Itoa(w.Port)+" 已恢复")
+					a.record(w.At, "peer.portRecovered", map[string]string{"peer": short(id), "port": strconv.Itoa(w.Port)})
 				}
 				w.Failures = 0
 			} else {
 				w.Failures++
 				if w.Failures == 2 {
-					a.record(w.At, "节点 "+short(id)+" · TCP "+strconv.Itoa(w.Port)+" 连续两次不可达")
+					a.record(w.At, "peer.portFailed", map[string]string{"peer": short(id), "port": strconv.Itoa(w.Port)})
 				}
 			}
 			a.watches[id] = w
@@ -289,14 +289,16 @@ func (a *agent) resetWatchEvidence() {
 }
 
 // Rebind once after an interface transition even if the control view still says
-// "online". Never issue up, reset credentials or restart for one failed peer.
+// "online". This also runs without a user session. It only refreshes the
+// engine's local sockets. Active tests stay suspended while locked. Never
+// issue up, reset credentials or restart for one failed peer.
 func (a *agent) linkDue(now int64) bool {
 	if a.linkCheck == 0 || now < a.linkCheck {
 		return false
 	}
 	due := a.linkCheck
 	a.linkCheck = 0
-	return now-due < 30000 && now >= a.rebindAfter && now-a.lastRecovery >= 30000 && a.opts.AutoRecover && !a.locked && !a.systemLocked && a.s.Live && running(a.s, now)
+	return now-due < 30000 && now >= a.rebindAfter && now-a.lastRecovery >= 30000 && a.opts.AutoRecover && !a.noUplink && running(a.s, now) && (a.s.Live || meshAddress(a.s.Status.Self.ip())) && !a.continuity.recent(now)
 }
 func (a *agent) recoverLink(ctx context.Context, now int64) {
 	a.Lock()
@@ -311,7 +313,7 @@ func (a *agent) recoverLink(ctx context.Context, now int64) {
 	defer cancel()
 	fresh, err := a.engine.read(c)
 	a.Lock()
-	valid := err == nil && fresh.Live && running(fresh, now) && fresh.Scope == scope && a.generation == gen && a.opts.AutoRecover && !a.locked && !a.systemLocked
+	valid := err == nil && running(fresh, now) && fresh.Scope == scope && a.generation == gen && a.opts.AutoRecover && !a.noUplink && (fresh.Live || meshAddress(fresh.Status.Self.ip())) && !a.continuity.recent(now)
 	a.Unlock()
 	if !valid {
 		return
@@ -323,13 +325,13 @@ func (a *agent) recoverLink(ctx context.Context, now int64) {
 		return
 	}
 	if err == nil {
-		a.record(now, "切网后已重新绑定，复查端口与私网 DNS")
+		a.record(now, "network.rebound")
 		a.recoveries++
 		a.lastRecovery = now
 		a.lastDNS = 0
 		a.resetWatchEvidence()
 	} else {
-		a.record(now, "切网后重新绑定失败，等待引擎恢复")
+		a.record(now, "network.rebindFailed")
 	}
 	a.changed()
 }

@@ -6,7 +6,7 @@ import sys
 mode, ip, number = sys.argv[1:4]
 port = int(number)
 if mode == "listen":
-    server = socket.create_server((ip, port))
+    server = socket.create_server((ip, port), family=socket.AF_INET6 if ":" in ip else socket.AF_INET)
     if port == 8443:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain("/lab.crt", "/server.key")

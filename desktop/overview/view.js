@@ -1,8 +1,8 @@
 const overview=(()=>{
  const history=trafficHistory(),filter=$('#pathFilter'),metrics=$('#metrics')
  const categories=[
-   ['online','在线设备','devices'],['direct','直连','direct'],
-   ['relay','中继','relay'],['offline','离线设备','offline']
+   ['online','overview.online','devices'],['direct','common.direct','direct'],
+   ['relay','common.relay','relay'],['offline','overview.offline','offline']
  ]
  const pageSize=5
  let pageIndex=0,minutes=5,stamp,scope,ids=[],testing=null
@@ -14,7 +14,7 @@ const overview=(()=>{
  const format=v=>{
    if(v==null)return '—'
    const i=v>0?Math.min(3,Math.max(0,Math.floor(Math.log(v)/Math.log(1024)))):0
-   return (v/1024**i).toFixed(i?1:0)+' '+['B','KB','MB','GB'][i]+'/s'
+   return L.fixed(v/1024**i,i?1:0)+' '+['B','KB','MB','GB'][i]+'/s'
  }
  for(const [key,label,glyph] of categories){
    const b=button('',()=>{
@@ -24,7 +24,9 @@ const overview=(()=>{
      $('.paths').scrollIntoView({block:'nearest'})
    })
    b.dataset.kind=key
-   b.append(icon(glyph),el('span',label),el('strong','—'))
+   const caption=el('span',L(label))
+   L.onChange(()=>{caption.textContent=L(label)})
+   b.append(icon(glyph),caption,el('strong','—'))
    metrics.append(b)
  }
  function sample(s,counters,meta){
@@ -71,7 +73,7 @@ const overview=(()=>{
    state.className='badge '+$('#state').className
    const facts=$('#localFacts')
    facts.replaceChildren()
-   for(const [label,value] of [['本机',self.name],['私网 IP',self.ip]]){
+   for(const [label,value] of [[L('common.self'),self.name],[L('common.privateIp'),self.ip]]){
      const row=el('div')
      const text=el('strong',value||'—')
      text.title=text.textContent
@@ -79,13 +81,13 @@ const overview=(()=>{
      facts.append(row)
    }
    const action=$('#localAction')
-   action.textContent=connected()?'本机详情 →':'前往我的网络 →'
+   action.textContent=connected()?L('overview.localDetails'):L('overview.networkLink')
    action.onclick=()=>connected()?openNode(self):page('home')
  }
  const select=$('#qualityTarget'),toggle=$('#monitor')
 
  function choose(next){
-   if(next.length>3){notify('每次最多对比 3 台设备');draw();return}
+   if(next.length>3){notify(L('overview.limit'));draw();return}
    if(next[0]!==monitor?.id||next.length!==1)leave()
    ids=next;board.reset();draw();automation.context()
  }
@@ -103,26 +105,26 @@ const overview=(()=>{
  function quality(nodes){
    const available=nodes.filter(n=>n.nodeId)
    ids=ids.filter(id=>available.some(n=>n.nodeId===id))
-   const key=JSON.stringify(available.map(n=>[n.nodeId,n.name,n.ip]))
+   const key=L.locale+JSON.stringify(available.map(n=>[n.nodeId,n.name,n.ip]))
    if(key!==optionsKey){
      optionsKey=key
-     select.replaceChildren(new Option('选择节点',''),...available.map(n=>new Option(n.name+' · '+n.ip,n.nodeId)))
+     select.replaceChildren(new Option(L('overview.select'),''),...available.map(n=>new Option(n.name+' · '+n.ip,n.nodeId)))
    }
    select.value=ids.length===1?ids[0]:''
    let n=available.find(n=>n.nodeId===select.value)
    const meta=insights.state()
    if(monitor&&n&&!n.online){ids=[];select.value="";n=null}
    if(monitor&&(!n?.online||monitor.id!==n.nodeId||monitor.ip!==n.ip||meta.unavailable||meta.paused))leave()
-   toggle.textContent=monitor?'停止检测':'临时检测'
-   toggle.title='选择一个在线节点后每 10 秒检测，离开页面停止'
+   toggle.textContent=monitor?L('overview.stop'):L('overview.quickCheck')
+   toggle.title=L('overview.quickHint')
    toggle.disabled=!monitor&&(!n?.online||!n.ip||!!testing||!!meta.unavailable||!!meta.paused)
    toggle.hidden=!n?.online
    $('#resetSeries').setAttribute('aria-pressed',String(!ids.length))
    $('#compareLegend').replaceChildren(...ids.map((id,i)=>{
      const chip=button(available.find(x=>x.nodeId===id).name+' ×',()=>choose(ids.filter(v=>v!==id)))
-     chip.title='取消对比';chip.style.color=['var(--accent)','var(--blue)','var(--warning)'][i];return chip
+     chip.title=L('overview.cancelCompare');chip.style.color=['var(--accent)','var(--blue)','var(--warning)'][i];return chip
    }))
-   const mode=meta.unavailable?'监测服务不可用':meta.paused?'检测暂停':monitor?'每 10 秒检测':n&&automation.smart(n.nodeId)?'后台监测中':''
+   const mode=meta.unavailable?L('health.unavailableService'):meta.paused?L('overview.paused'):monitor?L('overview.interval'):n&&automation.smart(n.nodeId)?L('overview.monitoring'):''
    board.render({nodes,ids,meta,minutes,history,connected:connected(),mode})
    automation.summary(n)
    insights.availability(n||available.find(x=>x.nodeId===ids[0]),nodes)
@@ -144,7 +146,7 @@ const overview=(()=>{
    const request=testing={siteId:data.siteId,nodeId:n.nodeId,ip:n.ip}
    reach.repaint()
    if(view==='overview')draw()
-   const result=await network.call('testConnection',{siteId:data.siteId,nodeId:n.nodeId}).catch(()=>({error:'测试失败'}))
+   const result=await network.call('testConnection',{siteId:data.siteId,nodeId:n.nodeId}).catch(()=>({error:L('overview.failure')}))
    if(testing!==request)return
    testing=null
    if(mapped().some(p=>p.nodeId===n.nodeId&&p.online&&n.ip===p.ip)){
@@ -174,15 +176,15 @@ const overview=(()=>{
    $('#prevPath').disabled=!pageIndex
    $('#nextPath').disabled=pageIndex+1>=pages
    if(!rows.length){
-     box.append(el('p',data.stale?'等待引擎同步，暂不判断对端离线':!connected()?'连接后查看设备路径':nodes.length?'没有符合筛选条件的设备':'暂无可见对端','no-path'))
+     box.append(el('p',data.stale?L('overview.waitingSync'):!connected()?L('overview.connect'):nodes.length?L('overview.filterEmpty'):L('overview.noPeers'),'no-path'))
      return
    }
    const origin=button('',()=>openNode(data.self),'origin')
-   origin.title='查看本机详情'
-   origin.append(icon('laptop'),el('strong','本机'))
+   origin.title=L('overview.local')
+   origin.append(icon('laptop'),el('strong',L('common.self')))
    const tree=el('div',null,'tree')
    const header=el('div',null,'node-head')
-   header.append(...['','设备','路径','接收 / 发送','延迟 / 丢包','近 5 分钟'].map(x=>el('span',x)))
+   header.append(...['',L('common.device'),L('overview.path'),L('overview.rates'),L('overview.delay'),L('overview.window')].map(x=>el('span',x)))
    tree.append(header)
    box.append(origin,tree)
    for(const n of rows.slice(pageIndex*pageSize,(pageIndex+1)*pageSize)){
@@ -190,10 +192,10 @@ const overview=(()=>{
      const target=button('',()=>openNode(n),'destination')
      target.dataset.focus='node-'+n.nodeId
      const name=el('span')
-     name.append(el('strong',n.name),el('small',n.ip||n.os||'暂无地址'))
+     name.append(el('strong',n.name),el('small',n.ip||n.os||L('overview.addressPending')))
      target.append(icon(n.role||n.type==='server'?'server':n.type==='mobile'?'phone':'laptop'),name)
-     target.title=n.name+' · 查看详情'
-     const route=button(!n.online?'离线':n.route||'路径未确认',()=>{
+     target.title=L('overview.device',{name:n.name})
+     const route=button(!n.online?L('common.offline'):n.route||L('devices.unconfirmedPath'),()=>{
        if(monitor)return
        select.value=n.nodeId
        select.onchange()
@@ -202,34 +204,34 @@ const overview=(()=>{
      },'badge'+(n.online?' online':''))
      route.disabled=!!monitor
      route.dataset.focus='quality-'+n.nodeId
-     route.setAttribute('aria-label',n.name+(n.online?' · 查看链路质量':' · 查看离线历史'))
-     route.title=n.idle&&n.route?n.route+'，当前没有活动路径':n.online?'查看 '+n.name+' 的链路质量':'查看离线历史'
+     route.setAttribute('aria-label',n.name+(n.online?L('overview.qualitySuffix'):L('overview.historySuffix')))
+     route.title=n.idle&&n.route?L('overview.noActive',{route:n.route}):n.online?L('overview.qualityFor',{name:n.name}):L('overview.historyFor')
      row.dataset.path=n.online?n.path:'offline'
-     if(n.path==='relay'&&n.online)route.title='经过中继 · '+(n.route||'中继站点待确认')+' · 点击查看链路'
-     row.title='勾选对比 · 点击设备名称查看详情'
+     if(n.path==='relay'&&n.online)route.title=L('overview.relayHint',{route:n.route||L('overview.relayPending')})
+     row.title=L('overview.compareHint')
      const meta=insights.state()
      const speed=meta.agent?meta.rates?.[n.nodeId]:history.rate(n.nodeId)
      const rates=el('div',null,'node-rate')
      if(n.online&&speed)rates.append(el('small','↓ '+format(speed.down)),el('small','↑ '+format(speed.up)))
-     else rates.append(el('small',!n.online&&n.seen?'最近在线 '+new Date(n.seen).toLocaleDateString():'—'))
+     else rates.append(el('small',!n.online&&n.seen?L('overview.lastSeen',{date:new Date(n.seen).toLocaleDateString(L.locale)}):'—'))
      const test=resultFor(n)
      const cell=el('div',null,'probe-cell')
      if(n.online&&n.nodeId&&n.ip){
        const running=testing?.nodeId===n.nodeId
-       const b=button(running?'测试中…':'测试连接',()=>probe(n),'link')
+       const b=button(running?L('overview.testing'):L('diagnostics.test'),()=>probe(n),'link')
        b.dataset.focus='probe-'+n.nodeId
        b.disabled=!!testing||!!monitor
        if(test&&!running){
-         const detail=test.error?'测试失败':test.received?
-           (test.ms<1?'<1':Math.round(test.ms))+' ms · 丢包 '+Math.round(100*(1-test.received/test.sent))+'%':'无响应 · 丢包 100%'
+         const detail=test.error?L('overview.failure'):test.received?
+           L('overview.latency',{ms:test.ms<1?'<1':Math.round(test.ms),loss:Math.round(100*(1-test.received/test.sent))}):L('overview.noResponse')
          b.textContent=detail
-         b.title=clock(test.time)+' · '+(test.error||'重新测试')
+         b.title=clock(test.time)+' · '+(test.error||L('overview.retry'))
        }
        cell.append(b)
      }else cell.append(el('small','—'))
      const pin=el('input')
      pin.type='checkbox';pin.checked=ids.includes(n.nodeId);pin.disabled=!n.nodeId
-     pin.setAttribute('aria-label','对比 '+n.name)
+     pin.setAttribute('aria-label',L('overview.compare',{name:n.name}))
      pin.dataset.focus='compare-'+n.nodeId
      pin.onchange=()=>choose(pin.checked?[...ids,n.nodeId]:ids.filter(id=>id!==n.nodeId))
      pin.dataset.focus='compare-'+n.nodeId
@@ -238,8 +240,8 @@ const overview=(()=>{
      row.style.setProperty('--weight',Math.min(5,1+Math.log10(1+((speed?.down||0)+(speed?.up||0))/1024))+'px')
      const sample=meta.samples?.find(x=>x.id===n.nodeId)?.quality
      if(!test&&sample?.sent&&cell.firstElementChild&&n.online&&!testing){
-       cell.firstElementChild.textContent=(sample.ms==null?'无响应':Math.round(sample.ms)+' ms')+' · '+Math.round(sample.loss)+'%'
-       cell.firstElementChild.title='近 5 分钟 · '+clock(sample.time)+' · 点击重新测试'
+       cell.firstElementChild.textContent=(sample.ms==null?L('overview.timeout'):Math.round(sample.ms)+' ms')+' · '+Math.round(sample.loss)+'%'
+       cell.firstElementChild.title=L('overview.sample',{time:clock(sample.time)})
      }
      row.append(pin,target,route,rates,cell,board.spark(n.nodeId))
      tree.append(row)
@@ -250,7 +252,7 @@ const overview=(()=>{
    const nodes=mapped()
    for(const [id,test] of tests)if(Date.now()-test.time>60000||!nodes.some(n=>n.online&&n.nodeId===id&&n.ip===test.ip))tests.delete(id)
    const at=insights.state().sampleAt||stamp
-   $('#overviewStamp').textContent=at?(Date.now()-at>15000?'上次采样 ':'采样 ')+clock(at):'正在读取…'
+   $('#overviewStamp').textContent=at?(Date.now()-at>15000?L('overview.previousSample'):L('overview.latestSample'))+clock(at):L('common.reading')
    insights.events()
    for(const b of metrics.children){
      const key=b.dataset.kind
@@ -259,7 +261,7 @@ const overview=(()=>{
    }
    const current=metrics.firstElementChild
    current.dataset.total=connected()?' / '+nodes.length:''
-   current.setAttribute('aria-label',connected()?'在线 '+nodes.filter(n=>n.online).length+' 台，共 '+nodes.length+' 台':'在线状态未知')
+   current.setAttribute('aria-label',connected()?L('overview.onlineCount',{online:nodes.filter(n=>n.online).length,total:nodes.length}):L('overview.unknown'))
    const problem=reach.problem(),attention=$('#attention')
    const issue=nodes.find(n=>n.nodeId===problem?.id&&n.ip===problem.ip)
    const failures=new Set((insights.state().samples||[]).filter(x=>x.quality?.state==='unanswered').map(x=>x.id))
@@ -267,9 +269,9 @@ const overview=(()=>{
    const target=issue||failed
    attention.hidden=!target
    if(!attention.hidden){
-     const label=target?target.name+(issue?' · TCP '+problem.port+' 未连接，请检查服务与访问规则':' · 连续两轮无应答，请检查对端网络'):$('#state').textContent+' · 查看连接状态与恢复记录'
+     const label=target?target.name+(issue?L('overview.serviceWarning',{port:' · TCP '+problem.port}):L('overview.unreachable')):L('overview.statusHint',{status:$('#state').textContent})
      attention.title=label
-     attention.replaceChildren(el('span',label),button(target?'查看设备':'诊断与帮助',()=>{
+     attention.replaceChildren(el('span',label),button(target?L('overview.show'):L('settings.help'),()=>{
        if(target)openNode(target)
        else{section('support');page('settings')}
      },'link'))

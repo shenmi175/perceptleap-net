@@ -41,13 +41,16 @@ if [[ -f compose.yaml ]]; then
     cp -p compose.yaml "$backup/"
     test -d app
 fi
+route_changed=false
 recover() {
     trap - ERR
     set +e
     echo "Restoring previous devices deployment from $backup" >&2
-    if [[ -f $backup/route ]]; then cp -p "$backup/route" "$route"
-    elif [[ -e $route ]]; then mv "$route" "$stage/failed-route"; fi
-    nginx -t && systemctl reload nginx
+    if $route_changed; then
+        if [[ -f $backup/route ]]; then cp -p "$backup/route" "$route"
+        elif [[ -e $route ]]; then mv "$route" "$stage/failed-route"; fi
+        nginx -t && systemctl reload nginx
+    fi
     if [[ -f $backup/compose.yaml ]]; then
         if [[ -d $backup/app ]]; then
             if [[ -d app ]]; then mv app "$stage/failed-app"; fi
@@ -68,9 +71,14 @@ mv "$stage/app" app
 install -m644 "$stage/compose.yaml" compose.yaml
 docker compose up -d --force-recreate devices
 curl --retry 10 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:18783/_islet/devices/health
-install -Dm644 "$stage/location.conf" "$route"
-nginx -t
-systemctl reload nginx
+if ! cmp -s "$stage/location.conf" "$route"; then
+    route_changed=true
+    install -Dm644 "$stage/location.conf" "$route"
+    nginx -t
+    systemctl reload nginx
+else
+    echo "Devices route unchanged. Skipped Nginx reload."
+fi
 curl --retry 5 --retry-all-errors -fsS --resolve net.example.com:443:127.0.0.1 \
     "https://net.example.com/_islet/devices/discovery?nonce=$(openssl rand -hex 32)" >/dev/null
 trap - ERR

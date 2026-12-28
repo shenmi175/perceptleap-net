@@ -1,3 +1,4 @@
+const L=require('../i18n')
 // IPC v1 has a fixed local endpoint. Never forward arbitrary renderer commands.
 const net=require('node:net')
 const fs=require('node:fs')
@@ -83,7 +84,8 @@ function client({p,file,version,notify,install,focused,call=request}){
    if(last!==id){
      last=id
      ready=info.ready&&release?.available?release.sha256:''
-     notify({message:info.message,busy:!!info.busy,available:!!release?.available,ready:!!ready},release)
+     const code=info.code||(info.busy?'update.checking':!release?'update.failed':ready?'update.ready':release.available?'update.available':'update.checked')
+     notify({code,version:release?.latest,message:info.message,busy:!!info.busy,available:!!release?.available,ready:!!ready},release)
    }
    const date=new Date()
    if(ready&&p.scheduledInstall&&p.autoDownload&&focused()&&date.getHours()===Number(p.installHour)&&attempt!==date.toDateString()){
@@ -108,7 +110,7 @@ function client({p,file,version,notify,install,focused,call=request}){
      error=false
      meta={...r.meta,pins:r.pins,migrationError};events=r.events||[]
      sendContext(visible)
-     try{update(r.update)}catch{notify({message:'后台更新校验失败。'})}
+     try{update(r.update)}catch{notify({message:L('updates.verification')})}
      // Login URLs and write authorization always come from the user engine session.
      if(['Running','Stopped'].includes(r.status?.BackendState)&&r.status.Self&&r.prefs?.ControlURL){
        const s=require('../engine').project(r.status,r.prefs)

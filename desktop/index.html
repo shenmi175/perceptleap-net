@@ -2,7 +2,7 @@
 <html lang="zh-Hans">
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; object-src 'none'">
-<title>IsletLink | 屿连</title>
+<title data-i18n="common.brand"></title>
 <link rel="icon" href="icon.png">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="devices/style.css">
@@ -13,267 +13,285 @@
 <link rel="stylesheet" href="overview/board.css">
 <link rel="stylesheet" href="settings/style.css">
 <link rel="stylesheet" href="fleet/style.css">
+<link rel="stylesheet" href="fleet/workspace.css">
 <body>
 <header class="appbar">
-  <div class="brand"><img src="icon.png" alt="">IsletLink <span>| 屿连</span></div>
-  <nav aria-label="主导航">
-    <button data-page="home" class="selected"><i data-icon="network"></i>我的网络</button>
-    <button data-page="overview"><i data-icon="overview"></i>网络概览</button>
-    <button data-page="settings"><i data-icon="settings"></i>设置</button>
+  <div class="brand"><img src="icon.png" alt="">IsletLink <span data-i18n="common.brandSuffix"></span></div>
+  <nav data-i18n-aria-label="common.mainNavigation">
+    <button data-page="home" class="selected"><i data-icon="network"></i><!--i18n:common.network--></button>
+    <button data-page="overview"><i data-icon="overview"></i><!--i18n:common.overview--></button>
+    <button data-page="settings"><i data-icon="settings"></i><!--i18n:common.settings--></button>
   </nav>
   <div class="host"><i data-icon="server"></i><span id="serverName"></span></div>
-  <button id="commandOpen" aria-label="搜索设备、设置和操作" aria-keyshortcuts="Control+K" title="搜索设备和操作 (Ctrl + K)"><i data-icon="search"></i><kbd>Ctrl K</kbd></button>
-  <button id="profile" title="账号与安全"><i data-icon="shield"></i><span>账号</span></button>
+  <button id="commandOpen" data-i18n-aria-label="common.commandSearch" aria-keyshortcuts="Control+K" data-i18n-title="common.commandHint"><i data-icon="search"></i><kbd>Ctrl K</kbd></button>
+  <button id="profile" data-i18n-title="common.security"><i data-icon="shield"></i><span data-i18n="common.account"></span></button>
 </header>
 <main>
 <div id="overview" hidden>
  <div class="overview-inner">
   <div class="line overview-heading">
-   <h1>网络概览</h1>
+   <h1 data-i18n="common.overview"></h1>
    <span id="overviewStamp"></span>
-   <div id="period" aria-label="图表时间范围"><button data-minutes="1" aria-pressed="false">实时</button><button data-minutes="5" aria-pressed="true">5 分钟</button><button data-minutes="60">1 小时</button><button data-minutes="360">6 小时</button><button data-minutes="1440">24 小时</button></div>
-   <button id="overviewRefresh" title="刷新网络概览" aria-label="刷新网络概览"><i data-icon="refresh"></i></button>
+   <div id="period" data-i18n-aria-label="overview.timeRange"><button data-minutes="1" aria-pressed="false" data-i18n="overview.live"></button><button data-minutes="5" aria-pressed="true" data-i18n="overview.fiveMinutes"></button><button data-minutes="60" data-i18n="overview.oneHour"></button><button data-minutes="360" data-i18n="overview.sixHours"></button><button data-minutes="1440" data-i18n="overview.oneDay"></button></div>
+   <button id="overviewRefresh" data-i18n-title="overview.refresh" data-i18n-aria-label="overview.refresh"><i data-icon="refresh"></i></button>
   </div>
 <div class="board-head">
   <section id="healthPanel">
-   <div class="line"><h3>网络健康</h3><span id="healthBadge" role="status"></span><button id="healthOpen" class="link" popovertarget="healthDetails" aria-haspopup="dialog">详情</button></div>
+   <div class="line"><h3 data-i18n="overview.health"></h3><span id="healthBadge" role="status"></span><button id="healthOpen" class="link" popovertarget="healthDetails" aria-haspopup="dialog" data-i18n="common.details"></button></div>
    <div id="healthChecks"></div>
   </section>
-  <section id="metrics" aria-label="按连接状态筛选设备"></section>
+  <section id="metrics" data-i18n-aria-label="overview.filterByStatus"></section>
  </div>
  <div id="healthDetails" popover role="dialog" aria-labelledby="healthTitle">
-   <div class="line"><h3 id="healthTitle">网络健康详情</h3><button class="link" id="healthClose" popovertarget="healthDetails" popovertargetaction="hide" autofocus>关闭</button></div>
+   <div class="line"><h3 id="healthTitle" data-i18n="overview.healthDetails"></h3><button class="link" id="healthClose" popovertarget="healthDetails" popovertargetaction="hide" autofocus data-i18n="common.close"></button></div>
    <div id="checkDetails"></div>
    <div class="local"><span id="overviewState" class="sr"></span><div id="localFacts"></div><button class="link" id="localAction"></button></div>
    <p id="healthDescription"></p><div id="healthInfo"></div>
    <div class="line">
-    <button id="healthCheck" disabled title="通过系统 DNS 查询本机私网域名，解析配置异常时查询可能离开私网">复查连接与 DNS</button>
-    <button id="healthRepair" hidden>修复连接</button><button id="healthLogin" hidden>重新登录</button>
-    <button class="link" id="healthEvents">恢复记录</button><button class="link" id="healthExport">导出脱敏报告</button>
+    <button id="healthCheck" disabled data-i18n-title="overview.dnsPrivacy" data-i18n="overview.checkDns"></button>
+    <button id="healthRepair" hidden data-i18n="overview.repair"></button><button id="healthLogin" hidden data-i18n="common.signInAgain"></button>
+    <button class="link" id="healthEvents" data-i18n="overview.recovery"></button><button class="link" id="healthExport" data-i18n="overview.exportReport"></button>
    </div>
   </div>
-  <div class="board-tools line"><button id="resetSeries">全网</button><div id="compareLegend"></div><div id="attention" hidden></div>
-  <select id="qualityTarget" aria-label="聚焦节点"></select><button id="monitor">临时检测</button></div>
+  <div class="board-tools line"><button id="resetSeries" data-i18n="overview.network"></button><div id="compareLegend"></div><div id="attention" hidden></div>
+  <select id="qualityTarget" data-i18n-aria-label="overview.focus"></select><button id="monitor" data-i18n="overview.quickCheck"></button></div>
   <div class="overview-grid">
    <section class="traffic">
-    <div class="line"><h3>全网流量</h3><small id="trafficPeak"></small></div>
+    <div class="line"><h3 data-i18n="overview.traffic"></h3><small id="trafficPeak"></small></div>
     <div class="rates"><span>↓ <b id="rx"></b></span><span>↑ <b id="tx"></b></span></div>
-    <div id="plot" tabindex="0" role="group" aria-label="收发速率，左右键查看同步时间线">
+    <div id="plot" tabindex="0" role="group" data-i18n-aria-label="overview.trafficAria">
      <div id="series"></div><div id="plotHint" hidden></div>
     </div><output id="reading"></output>
    </section>
    <section class="quality">
-    <div class="line"><h3>链路质量</h3><small id="coverage"></small><span id="qualityPath"></span></div>
+    <div class="line"><h3 data-i18n="overview.quality"></h3><small id="coverage"></small><span id="qualityPath"></span></div>
     <div id="qualityStats"><strong id="qualityLatency"></strong><span id="qualityLoss"></span><span id="jitter"></span></div>
-    <div id="latencyPlot" tabindex="0" role="group" aria-label="往返延迟与丢包，左右键查看同步时间线"><div id="qualityBars"></div><span id="qualityNote"></span></div>
-    <output id="readQuality"></output><button id="monitorSettings" class="link" hidden>设置后台监测</button>
+    <div id="latencyPlot" tabindex="0" role="group" data-i18n-aria-label="overview.qualityAria"><div id="qualityBars"></div><span id="qualityNote"></span></div>
+    <output id="readQuality"></output><button id="monitorSettings" class="link" hidden data-i18n="overview.monitorSettings"></button>
    </section>
-   <div id="eventHistory" popover role="dialog" aria-label="附近事件"><div class="line"><h3>附近事件</h3><button class="link" popovertarget="eventHistory" popovertargetaction="hide" autofocus>关闭</button></div><ol></ol></div>
+   <div id="eventHistory" popover role="dialog" data-i18n-aria-label="overview.nearby"><div class="line"><h3 data-i18n="overview.nearby"></h3><button class="link" popovertarget="eventHistory" popovertargetaction="hide" autofocus data-i18n="common.close"></button></div><ol></ol></div>
    <div id="crosshair" role="status" hidden></div>
   </div>
   <section class="paths">
-   <div class="line"><h3>节点监控</h3><small id="pathCount"></small>
-    <button id="pathHelp" popovertarget="pathNote" aria-label="连接与测试说明"><i data-icon="help"></i></button>
+   <div class="line"><h3 data-i18n="overview.nodes"></h3><small id="pathCount"></small>
+    <button id="pathHelp" popovertarget="pathNote" data-i18n-aria-label="overview.help"><i data-icon="help"></i></button>
     <div id="pathPages" hidden>
-     <button id="prevPath" aria-label="上一页">‹</button><small id="pathIndex"></small><button id="nextPath" aria-label="下一页">›</button>
+     <button id="prevPath" data-i18n-aria-label="common.previous">‹</button><small id="pathIndex"></small><button id="nextPath" data-i18n-aria-label="common.next">›</button>
     </div>
-    <select id="sparkMode" aria-label="迷你趋势"><option value="rate">流量趋势</option><option value="ms">延迟趋势</option><option value="loss">丢包趋势</option><option value="on">在线趋势</option></select>
-    <button id="layoutToggle" aria-pressed="false">节点图</button><select id="pathFilter" aria-label="连接拓扑筛选">
-     <option value="all">全部设备</option><option value="issue">异常设备</option><option value="pins">收藏设备</option><option value="online">在线设备</option>
-     <option value="direct">直连</option><option value="relay">中继</option>
-     <option value="unknown">空闲或未确认</option><option value="offline">离线设备</option>
+    <select id="sparkMode" data-i18n-aria-label="overview.sparkline"><option value="rate" data-i18n="overview.rateTrend"></option><option value="ms" data-i18n="overview.delayTrend"></option><option value="loss" data-i18n="overview.lossTrend"></option><option value="on" data-i18n="overview.uptimeTrend"></option></select>
+    <button id="layoutToggle" aria-pressed="false" data-i18n="overview.topology"></button><select id="pathFilter" data-i18n-aria-label="overview.topologyFilter">
+     <option value="all" data-i18n="common.allDevices"></option><option value="issue" data-i18n="overview.issues"></option><option value="pins" data-i18n="overview.favorites"></option><option value="online" data-i18n="overview.online"></option>
+     <option value="direct" data-i18n="common.direct"></option><option value="relay" data-i18n="common.relay"></option>
+     <option value="unknown" data-i18n="overview.idleOrPending"></option><option value="offline" data-i18n="overview.offline"></option>
     </select>
    </div>
    <div id="branches"></div>
-   <div class="route-key" hidden><span>直连</span><span>中继</span><span>无活动路径</span></div>
-<div id="availability" hidden><div class="line"><strong id="availabilityTitle">在线记录</strong><select id="availabilityNode" aria-label="查看设备在线历史"></select><small>近 24 小时</small></div><div id="spans"></div><small id="spanText"></small><small id="qualityHistory" hidden></small></div>
+   <div class="route-key" hidden><span data-i18n="common.direct"></span><span data-i18n="common.relay"></span><span data-i18n="overview.noPath"></span></div>
+<div id="availability" hidden><div class="line"><strong id="availabilityTitle" data-i18n="overview.presence"></strong><select id="availabilityNode" data-i18n-aria-label="overview.presenceAria"></select><small data-i18n="overview.lastDay"></small></div><div id="spans"></div><small id="spanText"></small><small id="qualityHistory" hidden></small></div>
    <div id="pathNote" popover>
-    <strong>连接与测试说明</strong>
-    <p>勾选最多三台设备对比，点击路径聚焦该节点。仅统计本机网络映射中的其他设备。在线设备可能暂时没有活动路径。箭头表示本机接收和发送速率。</p>
-    <p>测试会向选中的设备发送 3 次私网探测。首次无应答后会自动复查一次。结果保留 1 分钟，显示近 5 分钟往返延迟和本次丢包率。私网可达不代表具体服务可用。</p>
+    <strong data-i18n="overview.help"></strong>
+    <p data-i18n="overview.compareHelp"></p>
+    <p data-i18n="overview.probeHelp"></p>
    </div>
   </section>
-  <div class="qualityGrid"><section class="recent"><h3>最近事件</h3><ol id="recentEvents"></ol><button id="allEvents" class="link">全部事件 →</button></section></div>
- <details id="historyStats" hidden><summary>全网历史统计</summary><div id="statsRows"></div></details></div>
+  <div class="qualityGrid"><section class="recent"><h3 data-i18n="overview.recentEvents"></h3><ol id="recentEvents"></ol><button id="allEvents" class="link" data-i18n="overview.allEvents"></button></section></div>
+ <details id="historyStats" hidden><summary data-i18n="overview.history"></summary><div id="statsRows"></div></details></div>
 </div>
 
 <div id="settings" hidden>
-<nav class="categories" aria-label="设置分类">
-<h1>设置</h1><button data-section="general"><i data-icon="settings"></i>常规</button>
+<nav class="categories" data-i18n-aria-label="settings.categories">
+<h1 data-i18n="common.settings"></h1><button data-section="general"><i data-icon="settings"></i><!--i18n:settings.general--></button>
 
-<button data-section="identity"><i data-icon="shield"></i>账号与安全</button>
-<button data-section="servers"><i data-icon="server"></i>服务器</button>
-<button data-section="network"><i data-icon="network"></i>网络</button>
-<button data-section="automation"><i data-icon="refresh"></i>监测与存储</button>
-<button data-section="support"><i data-icon="help"></i>诊断与帮助</button>
-<button data-section="app"><i data-icon="refresh"></i>关于与更新</button>
+<button data-section="identity"><i data-icon="shield"></i><!--i18n:common.security--></button>
+<button data-section="servers"><i data-icon="server"></i><!--i18n:common.server--></button>
+<button data-section="network"><i data-icon="network"></i><!--i18n:settings.network--></button>
+<button data-section="automation"><i data-icon="refresh"></i><!--i18n:settings.monitoring--></button>
+<button data-section="support"><i data-icon="help"></i><!--i18n:settings.help--></button>
+<button data-section="app"><i data-icon="refresh"></i><!--i18n:settings.about--></button>
 </nav>
 <div class="settings-body">
 <div id="servers" class="category" hidden>
-<h2 id="serverHeading">欢迎使用屿连</h2>
-<p id="serverHint">选择接入方式，使用已有的组织账号登录。</p>
+<select id="welcomeLanguage" data-language-choice data-i18n-aria-label="language.label"><option value="system" data-i18n="language.system"></option></select>
+<h2 id="serverHeading" data-i18n="setup.welcome"></h2>
+<p id="serverHint" data-i18n="setup.method"></p>
 <form id="setup" autocomplete="off">
 <div id="accountFields">
-<label>组网码或账号<input id="loginId" placeholder="粘贴组网码或输入账号@域名" spellcheck="false" required maxlength="512"></label>
+<label><!--i18n:setup.identifier--><input id="loginId" data-i18n-placeholder="setup.placeholder" spellcheck="false" required maxlength="512"></label>
 </div>
 <div id="serverFields" hidden>
-<label>组网域名<input id="networkHost" placeholder="net.example.com" spellcheck="false" required maxlength="262"></label>
-<label hidden>身份服务器<input id="identityHost" readonly></label>
-<label>公钥指纹 · SHA-256<input id="sitePin" placeholder="粘贴管理员提供的 64 位十六进制指纹" spellcheck="false" required maxlength="64"></label>
-<small id="pinHelp">首台设备请通过独立可信渠道取得指纹。验证通过后将自动识别身份服务器。</small>
+<label><!--i18n:setup.domain--><input id="networkHost" placeholder="net.example.com" spellcheck="false" required maxlength="262"></label>
+<label hidden><!--i18n:setup.identity--><input id="identityHost" readonly></label>
+<label><!--i18n:setup.fingerprint--><input id="sitePin" data-i18n-placeholder="setup.pinHint" spellcheck="false" required maxlength="64"></label>
+<small id="pinHelp" data-i18n="setup.pinHelp"></small>
 </div>
-<div class="setup-actions"><button class="primary" type="submit">继续登录</button>
+<div class="setup-actions"><button class="primary" type="submit" data-i18n="common.continueLogin"></button>
 <p role="status" aria-live="polite"></p></div>
-<button type="button" class="link" id="useServer">首次部署？验证站点公钥</button>
+<button type="button" class="link" id="useServer" data-i18n="setup.first"></button>
 </form>
 <div id="siteSummary" hidden class="preferences"></div>
-<div id="siteAdmin" class="preferences expiry" hidden><div id="rotationRow" hidden><span>管理 API 密钥<small id="rotationState"></small><small id="rotationHealth"></small></span><strong id="rotationRemaining"></strong></div></div>
+<div id="siteAdmin" class="preferences expiry" hidden><div id="rotationRow" hidden><span><!--i18n:backup.adminKey--><small id="rotationState"></small><small id="rotationHealth"></small></span><strong id="rotationRemaining"></strong></div></div>
 <div id="backupPanel" hidden>
-<h3>服务器备份 <small>仅管理员</small></h3>
+<h3><!--i18n:backup.title--><small data-i18n="backup.admins"></small></h3>
 <div class="preferences">
-<div><span>屿连 · 仅保存在服务器<small name="summary">包含设备、策略和站点密钥，不含独立身份服务。</small></span><button name="refresh">查看备份</button></div>
+<div><span><!--i18n:backup.storage--><small name="summary" data-i18n="backup.contents"></small></span><button name="refresh" data-i18n="backup.list"></button></div>
 <section name="plan" hidden>
-<label>自动备份<input name="enabled" type="checkbox"></label>
+<label><!--i18n:backup.automatic--><input name="enabled" type="checkbox"></label>
 <div class="schedule">
-<select aria-label="频率" name="period"><option value="12">每 12 小时</option><option value="24">每天</option><option value="168">每周日</option></select>
-<input type="time" aria-label="执行时间 UTC+8" name="time" required>
-<select aria-label="保留份数" name="keep"><option value="3">保留 3 份</option><option value="2">保留 2 份</option></select></div>
-<div name="passwords"><small>首次备份请设置独立的长随机口令，另存到密码管理器。服务器仅保存加密私钥，口令丢失无法恢复。</small>
-<div class="schedule"><input name="pass" type="password" maxlength="256" placeholder="恢复口令 · 至少 16 字符" autocomplete="new-password"><input name="repeat" type="password" maxlength="256" autocomplete="new-password" placeholder="再次输入"></div></div>
-<div class="schedule"><button name="save" class="primary">保存计划</button><button name="manual">立即备份</button></div>
+<select data-i18n-aria-label="backup.frequency" name="period"><option value="12" data-i18n="backup.twiceDaily"></option><option value="24" data-i18n="backup.daily"></option><option value="168" data-i18n="backup.sunday"></option></select>
+<input type="time" data-i18n-aria-label="backup.scheduleTime" name="time" required>
+<select data-i18n-aria-label="backup.retention" name="keep"><option value="3" data-i18n="backup.keepThree"></option><option value="2" data-i18n="backup.keepTwo"></option></select></div>
+<div name="passwords"><small data-i18n="backup.keyHelp"></small>
+<div class="schedule"><input name="pass" type="password" maxlength="256" data-i18n-placeholder="backup.passphrase" autocomplete="new-password"><input name="repeat" type="password" maxlength="256" autocomplete="new-password" data-i18n-placeholder="backup.repeat"></div></div>
+<div class="schedule"><button name="save" class="primary" data-i18n="backup.save"></button><button name="manual" data-i18n="backup.now"></button></div>
 <div name="points"></div>
 </section>
-<p role="status">仅服务器备份管理员可用。</p>
+<p role="status" data-i18n="backup.restricted"></p>
 </div></div>
 </div>
-<div id="identity" class="category"><h2>账号与安全</h2>
+<div id="identity" class="category"><h2 data-i18n="common.security"></h2>
 <div class="preferences">
-<div><span>组网账号<small id="accountName">账号资料</small></span><button id="account"><i data-icon="shield"></i>账号中心</button></div>
-<div hidden><span>设备管理<small id="sessionState" role="status"></small></span></div>
+<div><span><!--i18n:settings.networkAccount--><small id="accountName" data-i18n="settings.profile"></small></span><button id="account"><i data-icon="shield"></i><!--i18n:settings.accountCenter--></button></div>
+<div><span><!--i18n:settings.audit--><small data-i18n="settings.auditHint"></small></span><button id="securityEvents" data-i18n="settings.viewLog"></button></div>
+<div hidden><span><!--i18n:settings.management--><small id="sessionState" role="status"></small></span></div>
 
 
-<div class="expiry"><span>本机授权<small id="nodeExpiry">等待同步</small></span><strong id="nodeRemaining"></strong></div>
+<div class="expiry"><span><!--i18n:settings.localAuthorization--><small id="nodeExpiry" data-i18n="common.syncPending"></small></span><strong id="nodeRemaining"></strong></div>
 
-<details id="peerExpiry" hidden><summary>其他个人设备</summary><div id="peerDeadlines"></div></details>
+<details id="peerExpiry" hidden><summary data-i18n="settings.peers"></summary><div id="peerDeadlines"></div></details>
 </div>
-<h3>主设备</h3>
-<div class="preferences"><div><span>批准新设备<small id="primaryState" role="status">设置时需要重新登录，原主设备会被替换。</small></span>
-<button id="setPrimary">设为主设备</button></div></div>
-<h3>应用登录</h3>
+<h3 data-i18n="common.primary"></h3>
+<div class="preferences"><div><span><!--i18n:settings.approval--><small id="primaryState" role="status" data-i18n="settings.primaryWarning"></small></span>
+<button id="setPrimary" data-i18n="settings.setPrimary"></button></div></div>
+<h3 data-i18n="settings.appLogin"></h3>
 <div class="preferences">
-<div><span>当前会话<small id="currentSession" role="status">正在核对…</small></span><button id="checkSessions">刷新会话</button></div>
+<div><span><!--i18n:settings.session--><small id="currentSession" role="status" data-i18n="common.checking"></small></span><button id="checkSessions" data-i18n="settings.refreshSession"></button></div>
 <div id="otherSessions" hidden></div>
-<label><span>使用系统浏览器登录<small>浏览器和应用内的登录会话相互独立。</small></span><input type="checkbox" role="switch" id="externalBrowser"></label>
-<div id="logoutRow" hidden><span>退出应用账号<small>保留本机组网连接。</small></span><button class="danger" id="clearIdentity">退出登录</button></div>
+<label><span><!--i18n:settings.browser--><small data-i18n="settings.browserHint"></small></span><input type="checkbox" role="switch" id="externalBrowser"></label>
+<div id="logoutRow" hidden><span><!--i18n:settings.signOutApp--><small data-i18n="settings.preserveNetwork"></small></span><button class="danger" id="clearIdentity" data-i18n="common.signOut"></button></div>
 </div>
-</div><div id="network" class="category" hidden><h2>网络</h2>
+</div><div id="network" class="category" hidden><h2 data-i18n="settings.network"></h2>
 <div class="preferences">
-<label><span>使用私网 DNS<small>用设备名称访问私网。关闭后仍可使用 IP。</small></span><input type="checkbox" role="switch" id="dns" disabled></label>
-<label><span>自动诊断本机 DNS<small><span id="dnsCheckState"></span>DNS 异常时查询可能离开私网。</small></span><input type="checkbox" role="switch" id="autoDNS"></label>
-<label id="unattendedRow" hidden><span>无人值守连接<small>开启后退出客户端、注销或重启仍可组网。仅建议在个人电脑上使用。</small></span><input type="checkbox" role="switch" id="unattended" disabled></label>
-<div><span>后台连接<small id="backgroundStatus"></small></span></div>
+<label><span><!--i18n:settings.privateDns--><small data-i18n="settings.privateDnsHint"></small></span><input type="checkbox" role="switch" id="dns" disabled></label>
+<label><span><!--i18n:settings.diagnoseDns--><small><span id="dnsCheckState"></span><!--i18n:settings.dnsWarning--></small></span><input type="checkbox" role="switch" id="autoDNS"></label>
+<label id="unattendedRow" hidden><span><!--i18n:settings.unattended--><small data-i18n="settings.unattendedHint"></small></span><input type="checkbox" role="switch" id="unattended" disabled></label>
+<div><span><!--i18n:settings.background--><small id="backgroundStatus"></small></span></div>
 
-</div><h3>网络维护</h3><div class="preferences"><label><span>自动同步设备与权限<small id="syncStatus"></small></span><input type="checkbox" role="switch" id="autoRefresh"></label>
-<label><span>自动修复连接<small><span id="repairStatus"></span>必要时会重启引擎，手动断开后不重连。</small></span><input type="checkbox" role="switch" id="autoRecover"></label>
+</div><h3 data-i18n="settings.maintenance"></h3><div class="preferences"><label><span><!--i18n:settings.sync--><small id="syncStatus"></small></span><input type="checkbox" role="switch" id="autoRefresh"></label>
+<label><span><!--i18n:settings.autoRepair--><small><span id="repairStatus"></span><!--i18n:settings.repairHelp--></small></span><input type="checkbox" role="switch" id="autoRecover"></label>
 
 </div>
 </div>
-<div id="support" class="category" hidden><h2>诊断与帮助</h2>
+<div id="support" class="category" hidden><h2 data-i18n="settings.help"></h2>
 <div class="preferences">
-<div><span>连接状态<small id="healthHint"></small></span><button id="diagnose">查看网络</button></div>
-<div><span>导出脱敏诊断<small>只包含版本、系统和网络统计，不含账号、地址或密钥。</small></span><button id="exportReport">保存报告</button></div>
-<div><span>快速入门<small>Ctrl + K 快捷搜索，Ctrl + 1 / 2 / 3 切换页面，Esc 返回。</small></span><button data-open="about">使用帮助</button></div>
+<div><span><!--i18n:settings.connection--><small id="healthHint"></small></span><button id="diagnose" data-i18n="settings.showNetwork"></button></div>
+<div><span><!--i18n:settings.report--><small data-i18n="settings.reportPrivacy"></small></span><button id="exportReport" data-i18n="settings.saveReport"></button></div>
+<div><span><!--i18n:settings.quickStart--><small data-i18n="settings.shortcuts"></small></span><button data-open="about" data-i18n="settings.helpAction"></button></div>
 </div>
-<h3>后台服务 <button class="link" id="retryService">刷新状态</button></h3><div id="serviceFacts" class="preferences"></div><h3>事件记录</h3>
+<h3><!--i18n:settings.backgroundService--><button class="link" id="retryService" data-i18n="settings.refreshStatus"></button></h3><div id="serviceFacts" class="preferences"></div><h3 data-i18n="settings.log"></h3>
 <div class="preferences">
-<div><span id="eventSummary">近期异常</span><select id="eventFilter" aria-label="筛选事件"><option value="problem">异常</option><option value="all">全部事件</option><option value="path">路径变化</option><option value="device">设备</option></select></div>
+<div><span id="eventSummary" data-i18n="settings.recentProblems"></span><select id="eventFilter" data-i18n-aria-label="settings.filterLog"><option value="problem" data-i18n="common.issues"></option><option value="all" data-i18n="settings.allEvents"></option><option value="path" data-i18n="settings.pathChanges"></option><option value="device" data-i18n="common.device"></option></select></div>
 <ol id="events"></ol>
 </div>
-</div><div id="automation" class="category" hidden><h2>监测与存储</h2><p id="agentState" role="status">正在连接本机后台服务…</p><h3>网络监测</h3><div class="preferences"><label><span>智能监测<small><span id="smartHint"></span></small></span><input type="checkbox" role="switch" id="smart"></label>
-<label><span>监测设备</span><select id="targets"><option value="pins">仅收藏设备</option><option value="all">全部在线设备</option></select></label>
-<label><span>后台检测间隔</span><select id="interval"><option value="auto">自动</option><option value="60">1 分钟</option><option value="300">5 分钟</option><option value="900">15 分钟</option></select></label>
-</div><h3>本地存储</h3><div class="preferences">
-<section class="disk"><div><strong id="diskSize">正在读取用量</strong><small>上限 64 MiB</small></div><progress id="diskMeter" aria-label="本地数据库已用空间" max="67108864"></progress><small id="diskInfo"></small>
-<details id="diskBreakdown"><summary>查看空间明细</summary><div id="diskItems"></div></details></section>
-<label><span>保存监测历史<small><span id="historyState">关闭后停止写入，已有记录按期限清理。</span></small></span><input type="checkbox" role="switch" id="history"></label>
-<label><span>探测记录保留时间</span><select id="retention"><option value="6">6 小时</option><option value="24">24 小时</option><option value="72">72 小时</option></select></label>
-<details class="retention"><summary>自动清理规则</summary>流量汇总保留 6 小时或 7 天，在线时段保留 1 天，上下线事件保留 30 天，其他事件保留 14 天。达到容量或条数上限时提前清理。</details>
-</div><h3>资源管理</h3><div class="preferences"><label><span>使用电池时降低监测频率</span><input type="checkbox" role="switch" id="batterySaver"></label>
-<label><span>计费或未知网络减少后台请求</span><input type="checkbox" role="switch" id="meteredSaver"></label>
-</div><p id="resourceState"></p><button id="eraseHistory" class="danger">清除本机历史…</button></div>
-<div id="general" class="category" hidden><h2>常规</h2><h3>外观与列表</h3>
+</div><div id="automation" class="category" hidden><h2 data-i18n="settings.monitoring"></h2><p id="agentState" role="status" data-i18n="settings.contactingService"></p><h3 data-i18n="settings.monitoringTitle"></h3><div class="preferences"><label><span><!--i18n:settings.smart--><small><span id="smartHint"></span></small></span><input type="checkbox" role="switch" id="smart"></label>
+<label><span data-i18n="settings.monitored"></span><select id="targets"><option value="pins" data-i18n="settings.onlyFavorites"></option><option value="all" data-i18n="settings.allOnline"></option></select></label>
+<label><span data-i18n="settings.interval"></span><select id="interval"><option value="auto" data-i18n="common.auto"></option><option value="60" data-i18n="settings.oneMinute"></option><option value="300" data-i18n="overview.fiveMinutes"></option><option value="900" data-i18n="settings.fifteenMinutes"></option></select></label>
+</div><h3 data-i18n="settings.storage"></h3><div class="preferences">
+<section class="disk"><div><strong id="diskSize" data-i18n="settings.readingDisk"></strong><small data-i18n="settings.diskLimit"></small></div><progress id="diskMeter" data-i18n-aria-label="settings.databaseUsed" max="67108864"></progress><small id="diskInfo"></small>
+<details id="diskBreakdown"><summary data-i18n="settings.storageDetails"></summary><div id="diskItems"></div></details></section>
+<label><span><!--i18n:settings.history--><small><span id="historyState" data-i18n="settings.retentionHint"></span></small></span><input type="checkbox" role="switch" id="history"></label>
+<label><span data-i18n="settings.probeRetention"></span><select id="retention"><option value="6" data-i18n="overview.sixHours"></option><option value="24" data-i18n="overview.oneDay"></option><option value="72" data-i18n="settings.threeDays"></option></select></label>
+<details class="retention"><summary data-i18n="settings.cleanup"></summary><!--i18n:settings.cleanupHint--></details>
+</div><h3 data-i18n="settings.resources"></h3><div class="preferences"><label><span data-i18n="settings.battery"></span><input type="checkbox" role="switch" id="batterySaver"></label>
+<label><span data-i18n="settings.metered"></span><input type="checkbox" role="switch" id="meteredSaver"></label>
+</div><p id="resourceState"></p><button id="eraseHistory" class="danger" data-i18n="settings.erase"></button></div>
+<div id="general" class="category" hidden><h2 data-i18n="settings.general"></h2><h3 data-i18n="settings.appearanceList"></h3>
 <div class="preferences">
-<label><span>外观</span><select id="theme" aria-label="外观"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
+<label><span data-i18n="language.label"></span><select id="language" data-language-choice data-i18n-aria-label="language.label"><option value="system" data-i18n="language.system"></option></select></label>
+<label><span data-i18n="settings.theme"></span><select id="theme" data-i18n-aria-label="settings.theme"><option value="system" data-i18n="settings.system"></option><option value="light" data-i18n="settings.light"></option><option value="dark" data-i18n="settings.dark"></option></select></label>
 
-<label><span>显示离线设备</span><input type="checkbox" role="switch" id="offline"></label>
+<label><span data-i18n="settings.offline"></span><input type="checkbox" role="switch" id="offline"></label>
 </div>
-<h3>启动与运行</h3><div class="preferences"><label><span>登录系统后启动屿连</span><input type="checkbox" role="switch" id="startup"></label>
-<label><span>启动时最小化到托盘</span><input type="checkbox" role="switch" id="silentStart"></label>
+<h3 data-i18n="settings.behavior"></h3><div class="preferences"><label><span data-i18n="settings.startup"></span><input type="checkbox" role="switch" id="startup"></label>
+<label><span data-i18n="settings.silent"></span><input type="checkbox" role="switch" id="silentStart"></label>
 
-<label><span>关闭窗口后保留托盘<small id="trayBehavior"></small></span><input type="checkbox" role="switch" id="keepTray"></label>
-<label><span>全局快捷搜索<small>屿连在后台运行时，用 Ctrl + Alt + K 打开搜索。</small></span><input type="checkbox" role="switch" id="globalSearch"></label>
-<div><span>托盘快速访问</span><button id="miniOpen">打开浮窗</button></div>
+<label><span><!--i18n:settings.tray--><small id="trayBehavior"></small></span><input type="checkbox" role="switch" id="keepTray"></label>
+<label><span><!--i18n:settings.globalSearch--><small data-i18n="settings.globalSearchHint"></small></span><input type="checkbox" role="switch" id="globalSearch"></label>
+<div><span data-i18n="settings.trayQuick"></span><button id="miniOpen" data-i18n="settings.openTray"></button></div>
 </div>
-</div><div id="app" class="category" hidden><h2>关于与更新</h2>
-<div class="preferences"><div><span>IsletLink | 屿连 <small id="version"></small></span><button id="stopCheck" hidden>取消检查</button><button id="checkUpdates">检查更新</button></div>
-<p id="updateResult" role="status"></p><p>检查更新时 GitHub 会收到来源 IP。安装前将验证签名和文件完整性。</p>
-<div id="updateActions" hidden><progress max="100" value="0" hidden></progress><button id="installUpdate" class="primary">下载并安装</button><button id="cancelUpdate" hidden>取消下载</button></div>
-</div><h3>自动更新</h3><div class="preferences"><label><span>每天自动检查更新<small id="updatePolicy"></small></span><input type="checkbox" role="switch" id="autoCheck"></label>
-<label><span>自动下载并校验<small>仅在非计费网络下载。后台只保留一份已校验的安装包。</small></span><input type="checkbox" role="switch" id="autoDownload"></label>
-<label><span>在维护时段提醒安装<small>仅当客户端在前台时请求确认，仍需系统授权。</small></span><input type="checkbox" role="switch" id="scheduledInstall"></label>
-<label><span>维护时段开始 · 本地时间</span><select id="installHour"></select></label>
-</div><div class="preferences"><div><button class="danger" id="uninstall">卸载应用</button></div>
-<p>卸载时可选择保留本机身份。</p></div>
+</div><div id="app" class="category" hidden><h2 data-i18n="settings.about"></h2>
+<div class="preferences"><div><span><!--i18n:settings.product--><small id="version"></small></span><button id="stopCheck" hidden data-i18n="updates.stop"></button><button id="checkUpdates" data-i18n="updates.check"></button></div>
+<p id="updateResult" role="status"></p><p data-i18n="updates.privacy"></p>
+<div id="updateActions" hidden><progress max="100" value="0" hidden></progress><button id="installUpdate" class="primary" data-i18n="updates.install"></button><button id="cancelUpdate" hidden data-i18n="updates.cancel"></button></div>
+</div><h3 data-i18n="updates.auto"></h3><div class="preferences"><label><span><!--i18n:updates.daily--><small id="updatePolicy"></small></span><input type="checkbox" role="switch" id="autoCheck"></label>
+<label><span><!--i18n:updates.download--><small data-i18n="updates.downloadHint"></small></span><input type="checkbox" role="switch" id="autoDownload"></label>
+<label><span><!--i18n:updates.scheduled--><small data-i18n="updates.scheduledHint"></small></span><input type="checkbox" role="switch" id="scheduledInstall"></label>
+<label><span data-i18n="updates.time"></span><select id="installHour"></select></label>
+</div><div class="preferences"><div><button class="danger" id="uninstall" data-i18n="updates.uninstall"></button></div>
+<p data-i18n="updates.keepIdentity"></p></div>
 </div>
 </div></div>
 <div id="workspace">
 <div class="network-list">
-<h1 class="sr">我的网络</h1><div id="home">
+<h1 class="sr" data-i18n="common.network"></h1><div id="home">
 <section id="card">
-  <div class="line"><div class="computer"><i data-icon="laptop"></i></div><div class="identity"><h2 id="device">本机</h2><span id="system"></span></div>
-    <div class="status"><div id="state" role="status">检查中</div><button id="toggle" role="switch" aria-label="连接网络" disabled></button></div>
+  <div class="line"><div class="computer"><i data-icon="laptop"></i></div><div class="identity"><h2 id="device" data-i18n="common.self"></h2><span id="system"></span></div>
+    <div class="status"><div id="state" role="status" data-i18n="common.checkingState"></div><button id="toggle" role="switch" data-i18n-aria-label="common.connectNetwork" disabled></button></div>
   </div>
   <div id="step"></div>
 </section>
 </div>
-<div class="filters"><div class="toolbar"><h3 id="heading">网络设备</h3><b id="count">0</b><small id="deviceStamp"></small><button class="link" id="accessMatrix" hidden>访问策略</button></div>
-<label class="search"><i data-icon="search"></i><input id="find" placeholder="搜索名称、备注或 IP" aria-label="搜索名称、备注、IP 或域名"></label>
-<button id="filterButton" popovertarget="filterMenu">筛选</button><button id="resetFilter" class="link" hidden>清除筛选</button>
-<button id="refresh" title="刷新设备" aria-label="刷新设备"><i data-icon="refresh"></i></button>
-<button class="soft" data-open="addDevice"><i data-icon="plus"></i>添加设备</button>
-<div id="filterMenu" popover><strong>筛选与排序</strong><select id="scope" aria-label="设备归属" hidden><option value="all">全部设备</option><option value="mine">个人设备</option><option value="shared">共享节点</option><option value="server">服务器</option></select>
-<select id="order" aria-label="设备排序"><option value="online">在线优先</option><option value="recent">最近访问</option><option value="pins">仅看收藏</option></select>
-<select id="filter" aria-label="按状态筛选"><option value="all">全部状态</option><option value="online">在线</option><option value="offline">离线</option><option value="unknown">待确认</option></select>
+<div id="lossResult" role="status" hidden><span></span><button class="link review" data-i18n="devices.checkSession"></button><button class="link dismiss" data-i18n-aria-label="devices.dismissLost">✕</button></div>
+<div class="filters">
+<div class="toolbar">
+<div class="network-tabs" role="group" data-i18n-aria-label="devices.views">
+<button id="devicesTab" aria-pressed="true"><span id="heading" data-i18n="devices.networkDevices"></span><b id="count">0</b></button>
+<button id="servicesTab" aria-pressed="false" data-i18n="common.services"></button>
+</div>
+<small id="deviceStamp"></small><button class="link" id="accessMatrix" hidden data-i18n="common.policy"></button></div>
+<label class="search service-search"><i data-icon="search"></i><input id="serviceSearch" data-i18n-placeholder="devices.searchService" data-i18n-aria-label="devices.searchService"></label>
+<button id="catalogAdmin" class="soft" hidden data-i18n="devices.manageDirectory"></button>
+<label class="search"><i data-icon="search"></i><input id="find" data-i18n-placeholder="devices.search" data-i18n-aria-label="devices.searchAria"></label>
+<button id="filterButton" popovertarget="filterMenu" data-i18n="common.filter"></button><button id="resetFilter" class="link" hidden data-i18n="devices.clearFilter"></button>
+<button id="refresh" data-i18n-title="devices.refresh" data-i18n-aria-label="devices.refresh"><i data-icon="refresh"></i></button>
+<button class="soft" data-open="addDevice"><i data-icon="plus"></i><!--i18n:common.addDevice--></button>
+<div id="filterMenu" popover><strong data-i18n="devices.sortFilter"></strong><select id="scope" data-i18n-aria-label="devices.ownership" hidden><option value="all" data-i18n="common.allDevices"></option><option value="mine" data-i18n="devices.personal"></option><option value="shared" data-i18n="devices.shared"></option><option value="server" data-i18n="common.server"></option></select>
+<select id="order" data-i18n-aria-label="devices.order"><option value="online" data-i18n="devices.onlineFirst"></option><option value="recent" data-i18n="devices.recent"></option><option value="pins" data-i18n="devices.favoritesOnly"></option></select>
+<select id="filter" data-i18n-aria-label="devices.statusFilter"><option value="all" data-i18n="devices.allStatus"></option><option value="online" data-i18n="common.online"></option><option value="offline" data-i18n="common.offline"></option><option value="unknown" data-i18n="common.pending"></option></select>
 </div></div>
-<div id="list" role="group" aria-label="网络设备"></div>
+<section id="servicePane" hidden data-i18n-aria-label="common.services">
+ <div id="serviceHint" role="status"></div><div id="serviceItems"></div>
+</section>
+<div id="list" role="group" data-i18n-aria-label="devices.networkDevices"></div>
 <div id="manageHint" role="status"></div>
 </div>
-<section hidden id="inspector" aria-label="设备详情">
-  <div class="line"><h3>设备详情</h3><button id="collapse" aria-label="返回设备列表"><span class="wide">收起 ✕</span><span class="narrow">← 返回设备列表</span></button></div>
+<section hidden id="inspector" data-i18n-aria-label="devices.details">
+  <div class="line"><h3 data-i18n="devices.details"></h3><button id="collapse" data-i18n-aria-label="devices.back"><span class="wide" data-i18n="devices.collapse"></span><span class="narrow" data-i18n="devices.return"></span></button></div>
   <div id="info"></div>
 </section>
 </div></main>
-<div id="quick" popover="auto" role="menu" aria-label="设备操作"></div>
+<div id="quick" popover="auto" role="menu" data-i18n-aria-label="devices.actions"></div>
 <div id="announce" class="sr" role="status"></div>
-<dialog aria-labelledby="title"><div class="line"><h2 id="title"></h2><button id="close" aria-label="关闭">✕</button></div>
+<dialog aria-labelledby="title"><div class="line"><h2 id="title"></h2><button id="close" data-i18n-aria-label="common.close">✕</button></div>
 <div id="content"></div></dialog>
 <dialog id="pairReview" aria-labelledby="pairReviewTitle">
-<h2 id="pairReviewTitle">确认组网服务器</h2>
+<h2 id="pairReviewTitle" data-i18n="setup.confirmSite"></h2>
 <strong id="pairHost"></strong>
-<p>请核对上方域名。确认后，屿连将验证站点签名并发送配对请求。只在自己的电脑上操作。</p>
-<div class="actions"><button type="button" id="pairBack" autofocus>取消</button>
-<button type="button" class="primary" id="pairAccept">确认并配对</button></div>
+<p data-i18n="setup.confirmHint"></p>
+<div class="actions"><button type="button" id="pairBack" autofocus data-i18n="common.cancel"></button>
+<button type="button" class="primary" id="pairAccept" data-i18n="setup.pair"></button></div>
 </dialog>
 <dialog id="identityPanel" aria-labelledby="identityTitle">
-<div class="line"><button id="identityBack">← 返回</button><strong id="identityTitle"></strong><span role="status" id="identityProgress"></span></div>
+<div class="line"><button id="identityBack" data-i18n="common.back"></button><strong id="identityTitle"></strong><span role="status" id="identityProgress"></span></div>
 </dialog>
 <div id="toast" role="status" hidden></div>
-<dialog id="commands" aria-label="搜索设备、设置和操作">
- <div class="line"><i data-icon="search"></i><input id="commandQuery" autofocus role="combobox" aria-label="搜索设备、设置和操作" aria-expanded="true" aria-controls="commandList" aria-autocomplete="list" placeholder="设备、IP、域名、设置或操作" autocomplete="off"><button class="link" id="commandClose" aria-label="关闭搜索">Esc</button></div>
- <div id="commandList" role="listbox" aria-label="结果"></div>
- <footer>↑ ↓ 选择　 Enter 打开　 Ctrl + Enter 复制设备 IP</footer>
+<dialog id="commands" data-i18n-aria-label="common.commandSearch">
+ <div class="line"><i data-icon="search"></i><input id="commandQuery" autofocus role="combobox" data-i18n-aria-label="common.commandSearch" aria-expanded="true" aria-controls="commandList" aria-autocomplete="list" data-i18n-placeholder="common.searchHint" autocomplete="off"><button class="link" id="commandClose" data-i18n-aria-label="common.closeSearch">Esc</button></div>
+ <div id="commandList" role="listbox" data-i18n-aria-label="common.results"></div>
+ <footer data-i18n="common.searchKeys"></footer>
 </dialog>
+<script src="i18n.js"></script>
 <script src="setup.js"></script>
+<script src="fleet/access.js"></script>
 <script src="fleet/view.js"></script>
 <script src="backup-view.js"></script>
 <script src="lifetime.js"></script>
@@ -292,5 +310,7 @@
 <script src="overview/insights.js"></script>
 <script src="overview/board.js"></script>
 <script src="overview/view.js"></script>
+<script src="fleet/services-view.js"></script>
+<script src="fleet/events-view.js"></script>
 <script src="shell/commands.js"></script>
 </body></html>

@@ -10,7 +10,7 @@ function read(req,name){
   return req.headers.cookie?.split(/;\s*/).find(v=>v.startsWith(start))?.slice(start.length)
 }
 
-export function sessions({origin,issuer,clientId,secret,group},discover=oidc.discovery){
+export function sessions({origin,issuer,clientId,secret,group,cutoff=()=>0},discover=oidc.discovery){
   const callback=origin+prefix+'callback'
   const pending=new Map(),active=new Map()
   function prune(map){
@@ -55,11 +55,21 @@ export function sessions({origin,issuer,clientId,secret,group},discover=oidc.dis
       ensure(claims?.iss===issuer&&typeof claims.sub==='string'&&/^[^\s/]+$/.test(claims.sub)&&
         Array.isArray(claims.groups)&&claims.groups.includes(group),403,'forbidden')
       if(auth.step)ensure(Number.isInteger(claims.auth_time)&&claims.auth_time>=auth.started&&claims.auth_time<=Math.floor(Date.now()/1000)+5,403,'reauth')
+      const subject=issuer.replace(/\/$/,'')+'/'+claims.sub
+      const boundary=cutoff(subject)
+      // A browser flow started before a loss, including a silent renewal
+      // with an old identity cookie, must not create a replacement session.
+      if(boundary&&!(auth.started>=boundary&&Number.isInteger(claims.auth_time)&&claims.auth_time>=boundary)){
+        ensure(!auth.step,403,'reauth')
+        if(!auth.silent)return this.login(req,res,false,true)
+        res.writeHead(303,{location:prefix+'required','set-cookie':cookie('flow','',0)})
+        return res.end()
+      }
       prune(active)
       const sid=token(),ttl=Math.min(1800,claims.exp-Math.ceil(Date.now()/1000))
       ensure(ttl>0,401,'login')
       active.delete(read(req,'session'))
-      active.set(sid,{stepUntil:auth.step?Date.now()+60000:0,subject:issuer.replace(/\/$/,'')+'/'+claims.sub,until:Date.now()+ttl*1000})
+      active.set(sid,{stepUntil:auth.step?Date.now()+60000:0,subject,until:Date.now()+ttl*1000})
       res.writeHead(303,{location:prefix+'complete','set-cookie':[cookie('session',sid),cookie('flow','',0)]})
       res.end()
     },
@@ -72,6 +82,10 @@ export function sessions({origin,issuer,clientId,secret,group},discover=oidc.dis
       const entry=active.get(read(req,'session'))
       ensure(entry&&entry.until>Date.now(),401,'login')
       return entry.subject
+    },
+    revoke(subject,req){
+      const keep=read(req,'session')
+      for(const [sid,record] of active)if(record.subject===subject&&sid!==keep)active.delete(sid)
     },
     clear(req,res){active.delete(read(req,'session'));res?.setHeader('set-cookie',cookie('session','',0))}
   }

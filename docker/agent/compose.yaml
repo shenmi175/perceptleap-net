@@ -1,7 +1,7 @@
 name: isletlink-app
 services:
   agent:
-    image: isletlink/agent:0.6.0
+    image: isletlink/agent:0.8.0
     pull_policy: never
     restart: unless-stopped
     read_only: true
@@ -9,6 +9,7 @@ services:
     security_opt: [no-new-privileges:true]
     tmpfs: [/tmp]
     environment:
+      ISLETLINK_LANG: ${ISLETLINK_LANG:-zh-Hans}
       ISLET_MONITOR: ${ISLET_MONITOR:-0}
       ISLET_HISTORY: ${ISLET_HISTORY:-0}
       CONTROL_URL: ${CONTROL_URL:?Set the private HTTPS control URL}

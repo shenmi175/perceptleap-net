@@ -57,6 +57,8 @@ ssh -o StrictHostKeyChecking=yes net-host 'id -u && docker compose version && ng
 
 `plan` 不连接服务器。每次部署都会重新渲染 `.local/`，修改源模板或 local.json 才能持久生效。不要提交 local.json、.local、服务数据、备份、私钥或任何凭据。客户端直接通过登录入口发现站点。解压源码若失去执行权限，先执行 `chmod +x deploy.sh admin.sh hs`。
 
+可选的 `private_dns` 是静态私网 A/AAAA 记录数组。默认不填，设备域名依然可用。配置前参阅[生成和复核私网别名](../docs/infrastructure-035.md#需要独立的服务域名时)。单独更新设备服务不会改动控制端 DNS。
+
 ## 2. 对接独立 Authentik
 
 新建站点可以用管理界面或下方注册脚本，两者选一。已有站点请保留现有应用、用户及密钥。只缺设备回调时使用[追加回调步骤](devices/README.md#手动部署)。

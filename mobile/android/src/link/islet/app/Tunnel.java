@@ -15,10 +15,13 @@ import libtailscale.VPNServiceBuilder;
 import libtailscale.Libtailscale;
 
 public final class Tunnel extends android.net.VpnService implements IPNService {
+    static final String START="link.islet.app.START";
     static final String STOP="link.islet.app.STOP";
     static final ScheduledExecutorService worker=Executors.newSingleThreadScheduledExecutor();
     static volatile Tunnel active;
-    static volatile String status="未连接",match="",browser="",error="";
+    static volatile String match="",browser="";
+    // Resource IDs are process-local presentation state, never persisted or sent.
+    static volatile int status=R.string.disconnected,error;
     static volatile JSONObject state=new JSONObject();
     static volatile boolean foreground;
     static volatile Join pending;
@@ -44,16 +47,18 @@ public final class Tunnel extends android.net.VpnService implements IPNService {
     volatile boolean ending,tun;
     boolean attached,approved,opened,restoring;
     volatile boolean resumable;
-    int pollFailures;
+    int pollFailures,readFailures;
+    boolean managed(){return Build.VERSION.SDK_INT>=29&&isAlwaysOn();}
     long deadline,started;
-    String lastText="",authId;
+    String authId;
+    private int lastStatus;
     Join join;
     Engine engine;
     ScheduledFuture<?> tick;
 
     public String id(){return uid;}
     public VPNServiceBuilder newBuilder(){
-        final Builder b=new Builder().setSession("IsletLink · 屿连").setConfigureIntent(open())
+        final Builder b=new Builder().setSession(AppLanguage.localized(this).getString(R.string.brand)).setConfigureIntent(open())
             .allowFamily(OsConstants.AF_INET).allowFamily(OsConstants.AF_INET6);
         if(Build.VERSION.SDK_INT>=29)b.setMetered(false);
         try{b.addDisallowedApplication(getPackageName());}
@@ -77,29 +82,44 @@ public final class Tunnel extends android.net.VpnService implements IPNService {
     }
     public void updateVpnStatus(boolean value){tun=value;}
     public void close(){disconnectVPN();}
-    public void disconnectVPN(){finish("隧道建立失败，请检查系统 VPN 授权。");}
+    public void disconnectVPN(){finish(R.string.tunnel_error);}
     private PendingIntent open(){
         return PendingIntent.getActivity(this,1,new Intent(this,Main.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE);
     }
-    private void show(String text){
-        if(ending||text.equals(lastText))return;
-        status=lastText=text;
+    @Override public void onConfigurationChanged(android.content.res.Configuration config){
+        super.onConfigurationChanged(config);
+        refreshLanguage();
+    }
+    synchronized void refreshLanguage(){
+        if(!ending&&active==this&&lastStatus!=0)publish();
+    }
+    private synchronized void show(int message){
+        if(ending||active!=this||message==lastStatus)return;
+        status=lastStatus=message;
+        publish();
+    }
+    private void publish(){
+        Context ui=AppLanguage.localized(this);
         NotificationManager nm=getSystemService(NotificationManager.class);
-        nm.createNotificationChannel(new NotificationChannel("network","网络连接",NotificationManager.IMPORTANCE_LOW));
+        nm.createNotificationChannel(new NotificationChannel("network",ui.getString(R.string.channel),NotificationManager.IMPORTANCE_LOW));
         PendingIntent stop=PendingIntent.getService(this,2,new Intent(this,Tunnel.class).setAction(STOP),PendingIntent.FLAG_IMMUTABLE);
-        Notification n=new Notification.Builder(this,"network").setSmallIcon(R.drawable.notification)
-            .setContentTitle("IsletLink · 屿连").setContentText(text).setContentIntent(open()).setOngoing(true)
-            .setOnlyAlertOnce(true).addAction(new Notification.Action.Builder(null,"断开",stop).build()).build();
-        startForeground(8,n);
+        Notification.Builder n=new Notification.Builder(this,"network").setSmallIcon(R.drawable.notification)
+            .setContentTitle(ui.getString(R.string.brand)).setContentText(ui.getString(lastStatus)).setContentIntent(open()).setOngoing(true)
+            .setOnlyAlertOnce(true);
+        if(!managed())n.addAction(new Notification.Action.Builder(null,ui.getString(R.string.stop_vpn),stop).build());
+        startForeground(8,n.build());
     }
     public int onStartCommand(Intent intent,int flags,int startId){
-        if(intent!=null&&STOP.equals(intent.getAction())){finish("");return START_NOT_STICKY;}
+        if(intent!=null&&STOP.equals(intent.getAction())){if(managed())return START_STICKY;finish(0);return START_NOT_STICKY;}
         if(active==this)return START_STICKY;
         join=pending;pending=null;
-        if(join==null&&!prefs(this).getBoolean("wanted",false)&&!prefs(this).getBoolean("recover",false)){stopSelf();return START_NOT_STICKY;}
-        error=browser=match="";state=new JSONObject();
+        boolean user=intent!=null&&START.equals(intent.getAction());
+        SharedPreferences p=prefs(this);
+        if(!ConnectionPlan.start(join!=null,p.getBoolean("registered",false),p.getBoolean("wanted",false),
+                p.getBoolean("recover",false),user,managed())){stopSelf();return START_NOT_STICKY;}
+        error=0;browser=match="";state=new JSONObject();
         active=this;started=System.currentTimeMillis();
-        show("正在连接");
+        show(R.string.connecting);
         worker.execute(()->{
             try{
                 go.Seq.setContext(getApplicationContext());
@@ -107,7 +127,7 @@ public final class Tunnel extends android.net.VpnService implements IPNService {
                 boolean enrollment=join!=null;
                 if(enrollment){
                     if(!saved.isEmpty()&&!saved.equals(join.host))throw new IOException("site");
-                    show("正在验证服务器");
+                    show(R.string.verifying_server);
                     join.discover(prefs(this).getString("pin",""));
                     if(ending)return;
                     if(!prefs(this).edit().putString("host",join.host).putString("pin",join.pin).commit())throw new IOException("disk");
@@ -115,13 +135,12 @@ public final class Tunnel extends android.net.VpnService implements IPNService {
                 }
                 if(saved.isEmpty())throw new IOException("site");
                 if(ending)return;
-                show("正在启动网络");
+                show(R.string.starting_network);
                 engine=Engine.get(this,saved);
-                JSONObject initial=engine.status();
                 restoring=!enrollment&&prefs(this).getBoolean("recover",false);
                 if(restoring){
                     String savedClaim=engine.decryptFromPref("pending-pair");
-                    if(!savedClaim.isEmpty()&&!"Running".equals(initial.optString("BackendState"))){
+                    if(!savedClaim.isEmpty()){
                         JSONObject v=new JSONObject(savedClaim);
                         join=Join.restore(engine,v);
                         authId=v.optString("auth","");
@@ -133,7 +152,7 @@ public final class Tunnel extends android.net.VpnService implements IPNService {
                 if(enrollment){
                     engine.encryptToPref("pending-pair","");
                     if(join.pairing()){
-                        show("正在验证组网码");
+                        show(R.string.verifying_code);
                         join.send("reserve","","");
                         join.checkpoint(engine,null);
                     }
@@ -155,7 +174,14 @@ public final class Tunnel extends android.net.VpnService implements IPNService {
     void poll(){
         if(ending)return;
         try{
-            JSONObject s=engine.status();
+            JSONObject s;
+            try{s=engine.status();readFailures=0;}
+            catch(Exception failure){
+                if(!ConnectionPlan.retry(prefs(this).getBoolean("registered",false),join!=null,ending,state.optString("BackendState")))throw failure;
+                state=new JSONObject();
+                show(R.string.restoring_network);
+                schedule(ConnectionPlan.seconds(++readFailures));return;
+            }
             if(ending)return;
             String phase=s.optString("BackendState");
             long now=System.currentTimeMillis();
@@ -169,17 +195,17 @@ public final class Tunnel extends android.net.VpnService implements IPNService {
                 String url=s.optString("AuthURL");
                 if(authId==null&&valid(url)){
                     authId=url.substring(url.lastIndexOf('/')+1);
-                    show("正在请求主设备批准");
+                    show(R.string.requesting_approval);
                     join.checkpoint(engine,authId);
                     JSONObject result;
                     try{result=join.send("attach",authId,engine.getDeviceName());}
                     catch(java.net.SocketException | java.net.SocketTimeoutException | java.net.UnknownHostException ex){
-                        show("正在核对配对请求");schedule(2);return;
+                        show(R.string.verifying_pair);schedule(2);return;
                     }
                     if(ending)return;
                     match=result.getString("match");
                     if(!match.matches("[0-9]{6}"))throw new IOException("service");
-                    show("等待主设备批准");
+                    show(R.string.awaiting_approval);
                 }else if(authId!=null){
                     JSONObject r;
                     try{
@@ -187,7 +213,7 @@ public final class Tunnel extends android.net.VpnService implements IPNService {
                         pollFailures=0;
                     }catch(java.net.SocketException | java.net.SocketTimeoutException | java.net.UnknownHostException transientFailure){
                         pollFailures++;
-                        show("网络中断，正在重试配对");
+                        show(R.string.retrying_pair);
                         schedule(Math.min(10,2*pollFailures));
                         return;
                     }
@@ -201,25 +227,25 @@ public final class Tunnel extends android.net.VpnService implements IPNService {
                         }
                         match=r.getString("match");
                         if(!match.matches("[0-9]{6}"))throw new IOException("service");
-                        show("等待主设备批准");
+                        show(R.string.awaiting_approval);
                     }
                     if("rejected".equals(result))throw new IOException("rejected");
                     if("failed".equals(result))throw new IOException("failed");
                     if("approved".equals(result)){
-                        approved=true;match="";join.ticket=null;engine.encryptToPref("pending-pair","");deadline=now+60000;show("已批准，正在入网");
+                        approved=true;match="";join.accept(engine);deadline=now+60000;show(R.string.joining);
                     }
-                }else show("正在申请设备注册");
+                }else show(R.string.registering);
             }else if(join!=null&&!join.pairing()&&valid(s.optString("AuthURL"))&&!"Running".equals(phase)){
                 browser=s.getString("AuthURL");
-                show("请在浏览器完成登录");
+                show(R.string.browser_login);
             }else if(join==null&&("NeedsLogin".equals(phase)||"NeedsMachineAuth".equals(phase))&&now-started>12000&&engine.physical!=null){
-                if(restoring&&now-started<45000){show("正在核对已有网络身份");schedule(3);return;}
+                if(restoring&&now-started<45000){show(R.string.checking_identity);schedule(3);return;}
                 prefs(this).edit().putBoolean("recover",false).apply();
                 prefs(this).edit().putBoolean("registered",false).apply();
                 throw new IOException("login");
             }
             if("Running".equals(phase)&&tun&&(join==null||!join.pairing()||approved)){
-                if(join!=null){join.ticket=null;join.release();join=null;}
+                if(join!=null){if(join.pairing())join.accept(engine);join.ticket=null;join.release();join=null;}
                 if(prefs(this).getBoolean("recover",false)){
                     engine.encryptToPref("pending-pair","");
                     prefs(this).edit().putBoolean("recover",false).apply();
@@ -235,10 +261,10 @@ public final class Tunnel extends android.net.VpnService implements IPNService {
                     String expiry=self.optString("KeyExpiry","");
                     if(!expiry.equals(prefs(this).getString("expiry","")))prefs(this).edit().putString("expiry",expiry).apply();
                 }
-                show(engine.physical!=null&&self!=null&&self.optBoolean("Online")?"已连接":"正在恢复网络");
+                show(engine.physical==null?R.string.waiting_network:self!=null&&self.optBoolean("Online")?R.string.connected:R.string.syncing);
             }else if(join==null){
                 state=new JSONObject();
-                show(engine.physical==null?"等待网络恢复":now-started>45000?"正在恢复私网，请检查服务器或断开后重试":"正在连接");
+                show(engine.physical==null?R.string.waiting_network:now-started>45000?R.string.recovering:R.string.connecting);
             }
             else if(!approved&&authId==null&&browser.isEmpty()&&now-started>45000)throw new IOException("login");
             schedule(join!=null?2:foreground?4:20);
@@ -249,46 +275,46 @@ public final class Tunnel extends android.net.VpnService implements IPNService {
         return url.startsWith(prefix)&&url.substring(prefix.length()).matches("hskey-authreq-[A-Za-z0-9_-]{24}");
     }
     void fail(Exception e){
-        String msg;
+        int msg;
         switch(String.valueOf(e.getMessage())){
-            case "trust":case "site":msg="站点签名、地址或指纹不匹配，请核对服务器。";break;
-            case "first":msg="请先在桌面端使用域名和公钥指纹初始化服务器。";break;
-            case "denied":case "code":msg="组网码不正确、已使用或失效，请在主设备重新生成。";break;
-            case "proof":msg="签名校验失败，请开启手机自动校时后重试。";break;
-            case "limit":msg="请求过于频繁，请稍后再试。";break;
-            case "ended":msg="配对已取消或过期，请在主设备重新生成。";break;
-            case "expired":msg="接入已超时，请确认主设备上的结果后重试。";break;
-            case "waiting":case "uncertain":msg="注册结果需核对，请先恢复连接并查看主设备列表。";break;
-            case "forbidden":msg="服务器不支持手机配对，请升级设备服务或选择账号登录。";break;
-            case "rejected":msg="主设备拒绝了本次加入。";break;
-            case "login":msg="设备授权失效或需要重新确认，请使用原账号登录。";break;
-            case "service":msg="设备服务不可用，请检查域名和服务器版本。";break;
-            default:msg="连接未完成，请检查网络、服务器和 VPN 权限后重试。";
+            case "trust":case "site":msg=R.string.site_error;break;
+            case "first":msg=R.string.first_device;break;
+            case "denied":case "code":msg=R.string.code_error;break;
+            case "proof":msg=R.string.proof_error;break;
+            case "limit":msg=R.string.limit_error;break;
+            case "ended":msg=R.string.pairing_ended;break;
+            case "expired":msg=R.string.join_timeout;break;
+            case "waiting":case "uncertain":msg=R.string.registration_unknown;break;
+            case "forbidden":msg=R.string.unsupported_pair;break;
+            case "rejected":msg=R.string.rejected;break;
+            case "login":msg=R.string.login_required;break;
+            case "service":msg=R.string.service_error;break;
+            default:msg=R.string.connection_error;
         }
-        if(e instanceof java.net.UnknownHostException)msg="域名解析失败，请检查网络与服务器地址。";
-        else if(e instanceof java.net.SocketTimeoutException)msg="服务器响应超时，请检查网络并重试。";
+        if(e instanceof java.net.UnknownHostException)msg=R.string.dns_error;
+        else if(e instanceof java.net.SocketTimeoutException)msg=R.string.request_timeout;
         resumable=e instanceof java.net.SocketException||e instanceof java.net.UnknownHostException||
             e instanceof java.net.SocketTimeoutException;
         if("uncertain".equals(e.getMessage())||("ended".equals(e.getMessage())&&authId!=null))approved=true;
         finish(msg);
     }
-    synchronized void finish(String reason){
+    synchronized void finish(int reason){
         if(ending)return;
         ending=true;
         boolean retain=(approved||resumable)&&prefs(this).getBoolean("recover",false);
         prefs(this).edit().putBoolean("wanted",false).putBoolean("recover",retain).apply();
-        status="正在断开";browser=match="";
+        status=R.string.disconnecting;browser=match="";
         if(tick!=null)tick.cancel(false);
         worker.execute(()->{
             if(engine!=null&&(!retain||approved))try{engine.encryptToPref("pending-pair","");}catch(Exception ignored){}
             if(engine!=null)try{engine.running(false);}catch(Exception ignored){}
             if(attached)Libtailscale.serviceDisconnect(this);
             Join cancelled=join;
-            if(active==this){state=new JSONObject();status="未连接";error=reason;browser=match="";active=null;}
+            if(active==this){state=new JSONObject();status=R.string.disconnected;error=reason;browser=match="";active=null;}
             stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
             if(cancelled!=null&&!retain)cancelled.release();
         });
     }
-    public void onRevoke(){resumable=true;finish("系统已撤销 VPN 授权，或其他 VPN 已启动。");}
-    public void onDestroy(){if(!ending&&active==this){resumable=true;finish("");}super.onDestroy();}
+    public void onRevoke(){resumable=true;finish(R.string.revoked);}
+    public void onDestroy(){if(!ending&&active==this){resumable=true;finish(0);}super.onDestroy();}
 }

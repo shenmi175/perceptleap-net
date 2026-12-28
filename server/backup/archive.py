@@ -167,11 +167,25 @@ def restore(blob,password,pin,output=None):
             root.rename(output)
 
 
+# Recovery can be run from just this one file, without a desktop installation.
+RESTORE_TEXT = {
+    'zh-Hans': {'password':'恢复口令 ', 'verified':'签名、解密、站点及数据库检查通过'},
+    'en': {'password':'Recovery passphrase: ', 'verified':'Signature, decryption, site and database checks passed.'},
+}
+
+
+def restore_text(key):
+    raw = next((os.environ[k] for k in ('ISLETLINK_LANG','LC_ALL','LC_MESSAGES','LANG') if os.environ.get(k)), '')
+    lang = raw.lower().replace('_','-').split('-')[0].split('.')[0].split('@')[0]
+    code = next((name for name in RESTORE_TEXT if name.split('-')[0]==lang),'zh-Hans')
+    return RESTORE_TEXT[code][key]
+
+
 if __name__=='__main__':
     os.umask(0o077)
     if len(sys.argv) not in (3,4):
         sys.exit('archive.py FILE.ilb TRUSTED_SHA256 [NEW_DIRECTORY]')
     path = Path(sys.argv[1])
     require(path.stat().st_size<=LIMIT)
-    restore(path.read_bytes(),getpass.getpass('恢复口令 '),sys.argv[2],Path(sys.argv[3]) if len(sys.argv)==4 else None)
-    print('签名、解密、站点及数据库检查通过')
+    restore(path.read_bytes(),getpass.getpass(restore_text('password')),sys.argv[2],Path(sys.argv[3]) if len(sys.argv)==4 else None)
+    print(restore_text('verified'))

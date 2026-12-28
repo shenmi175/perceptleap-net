@@ -6,11 +6,13 @@
 
 从仓库根目录按照[云端部署指南](../README.md)完成首次部署。已有站点执行 `./deploy.sh devices` 和 `./deploy.sh check`。以下手动流程仅供排查或特殊环境使用，自动部署完成后无需重复执行。
 
+0.35.0 增加全站终端策略、服务目录、安全记录和挂失。参阅[使用与回退](../../docs/infrastructure-035.md)。这些数据存于原有的 devices.db 和 pairing.db。仅在新增授权或切换模式时修改 Headscale 策略。升级不会自动创建服务入口或开启仅按规则放行。部署时只在代理配置改变时重载 Nginx，保留最近两次成功部署的本地回退副本，容器停止前等待在途请求完成。
+
 ## 手动部署
 
 1. 完成主项目站点配置和 Headscale 部署。确认 Headscale 0.29.8 已初始化数据库策略，服务名为 headscale，Docker 网络为 perceptleap-net_default。已有 Authentik 应用应使用 RS256 并通过 profile 提供 groups，允许 net-users。OIDC 主体标识须与 Headscale 一致。
 2. 仓库根目录执行 python3 configure.py。使用 Node 22.17 或兼容版本在 server/devices 运行 npm ci --omit=dev --ignore-scripts 和 npm test。在隔离的 Docker 环境从仓库根目录运行 bash tests/devices-lab.sh，所需引擎和控制端缓存见测试脚本。实验使用临时账号和模拟的 OIDC 归属，真实调用控制端。
-3. 以 root 创建权限 0700 的 /opt/isletlink-devices。复制 .local/server/devices 下的 compose.yaml、callback.py、location.conf 至此。创建 app 子目录，复制 server/devices 下的所有顶层 .mjs 文件（包括 discovery.mjs）和 node_modules 到 app，确保容器用户可读。无需复制测试文件。
+3. 以 root 创建权限 0700 的 /opt/isletlink-devices。复制 .local/server/devices 下的 compose.yaml、callback.py、location.conf 至此。创建 app 子目录，复制 server/devices 下的所有顶层 .mjs 文件（包括 discovery、audit、catalog、peers 和 retire 等模块）和 node_modules 到 app，确保容器用户可读。无需复制测试文件。
 4. 在身份服务 Compose 目录执行以下命令。脚本只追加准确匹配的回调地址，保留原有注册回调。重新配置身份应用后核对两个回调是否仍存在。
 
 ```sh
@@ -110,4 +112,4 @@ cd /opt/isletlink-devices && test ! -e secrets/fleet-admin && install -m400 -o65
 
 服务登记与上报凭据摘要随 devices.db 保存。异机恢复后需重新指定管理员并核对节点及授权。Agent 仅主动请求 /_islet/devices/agent，响应不会下发命令或更改转发目标。初次注册除外，健康上报不需要 Headscale 管理密钥。服务器受理入网但 Agent 尚未完成注册时，应先检查 Agent 日志、预授权密钥与控制端标签，不要重复使用旧码。
 
-参考 [Agent 操作说明](../../docker/agent/SERVER.md)。运行 ISLET_FLEET_LAB=1 bash tests/agent-lab.sh 可在隔离 Docker 网络中联调，需先构建 0.6.0 镜像，安装设备服务依赖并缓存测试镜像。
+参考 [Agent 操作说明](../../docker/agent/SERVER.md)。运行 ISLET_FLEET_LAB=1 bash tests/agent-lab.sh 可在隔离 Docker 网络中联调，需先构建 0.8.0 镜像，安装设备服务依赖并缓存测试镜像。

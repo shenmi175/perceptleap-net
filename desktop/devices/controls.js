@@ -1,7 +1,7 @@
 // Shared device controls. All writes still go through the management preflight.
 const quick=$('#quick')
 function copied(b,text){
- $('#announce').textContent='已复制 '+text
+ $('#announce').textContent=L('common.copied',{text})
  b.classList.add('copied')
  if(b.classList.contains('more'))b.textContent='✓'
  b.querySelector('i')?.replaceWith(icon('check'))
@@ -35,14 +35,15 @@ document.addEventListener('keydown',e=>{
    if(view!=='home')page('home')
    e.preventDefault()
    if(matchMedia('(max-width:849px)').matches)hideDetails(false)
-   $('#find').focus()
-   $('#find').select()
+   const field=privateServices.active()?$('#serviceSearch'):$('#find')
+   field.focus()
+   field.select()
  }
 })
 function attachActions(row,n){
  const more=button('⋯',e=>show(e),'more')
  more.setAttribute('aria-haspopup','menu')
- more.setAttribute('aria-label',n.name+' 的操作')
+ more.setAttribute('aria-label',L('devices.actionsFor',{device:n.name}))
  row.append(more)
  row.oncontextmenu=e=>{e.preventDefault();show(e)}
  function show(e){
@@ -53,13 +54,13 @@ function attachActions(row,n){
      const b=button(label,async()=>{
        quick.hidePopover()
        const target=manager.current(n.nodeId)
-       if(!target||site!==data.siteId)return notify('设备已变化，请刷新。')
+       if(!target||site!==data.siteId)return notify(L('devices.changed'))
        await run(target)
-     },label==='删除设备'?'danger':'')
+     },[L('devices.delete'),L('devices.lost')].includes(label)?'danger':'')
      b.setAttribute('role','menuitem')
      quick.append(b)
    }
-   for(const [key,label] of [['ip','复制 IP 地址'],['dns','复制私网域名']]){
+   for(const [key,label] of [['ip',L('devices.copyIp')],['dns',L('devices.copyDns')]]){
      if(n[key])item(label,async target=>{
        const value=target[key]
        if(!value)return
@@ -68,10 +69,10 @@ function attachActions(row,n){
        else notify(r.error)
      })
    }
-   item('查看设备详情',target=>details(target))
+   item(L('devices.show'),target=>details(target))
    for(const [label] of manager.options(n))item(label,target=>{
      const option=manager.options(target).find(([name])=>name===label)
-     if(!option)return notify('权限已变化，请重新选择设备。')
+     if(!option)return notify(L('devices.privilegesChanged'))
      details(target)
      return option[1]()
    })
@@ -104,7 +105,7 @@ function setupComputer(){
  joined.update=()=>{
    if(!initial||data.state!=='Running')return
    const node=data.peers?.find(n=>n.nodeId&&!initial.has(n.nodeId)&&n.online)
-   if(node)joined.textContent='已发现新设备 · '+node.name
+   if(node)joined.textContent=L('devices.discovered',{name:node.name})
  }
  const controls=el('div',null,'actions'),status=el('p'),guide=el('p')
  status.setAttribute('role','status')
@@ -113,7 +114,7 @@ function setupComputer(){
    const b=button(name,()=>{
      platform=name
      for(const choice of controls.children)choice.setAttribute('aria-pressed',String(choice===b))
-     guide.textContent=name==='Android'?'安装 ARM64 APK 后打开屿连扫码。':'打开屿连，粘贴主设备生成的组网码。'
+     guide.textContent=name==='Android'?L('devices.installAndroid'):L('devices.installDesktop')
    })
    controls.append(b)
  }
@@ -125,9 +126,9 @@ function setupComputer(){
      if(op==='downloadClient'){
        clientTransfer=true
        renderTransfer()
-       status.textContent='正在验证公开版本…'
+       status.textContent=L('updates.verifying')
      }
-     const r=await network.call(op,value?.()).catch(()=>({error:'操作失败，请重试。'}))
+     const r=await network.call(op,value?.()).catch(()=>({error:L('common.retryError')}))
      b.disabled=false
      if(op==='downloadClient'){
        clientTransfer=false
@@ -138,10 +139,10 @@ function setupComputer(){
      status.textContent=r.cancel?'':r.error||(typeof success==='function'?success():success)
    })
  }
- const download=action('下载安装包','downloadClient',()=>platform==='Android'?'android':platform==='Ubuntu'?'linux':'win32','安装包已保存到下载目录。')
- const local=action('查看本地安装包','installer',()=>platform,'已定位安装包。')
+ const download=action(L('devices.download'),'downloadClient',()=>platform==='Android'?'android':platform==='Ubuntu'?'linux':'win32',L('devices.saved'))
+ const local=action(L('devices.locate'),'installer',()=>platform,L('devices.located'))
  const line=el('div',null,'actions')
- const cancel=button('取消下载',()=>network.call('cancelUpdate'))
+ const cancel=button(L('updates.cancel'),()=>network.call('cancelUpdate'))
  line.append(download,local,cancel)
  function renderTransfer(){
    for(const b of [...controls.children,download,local])b.disabled=clientTransfer
@@ -152,17 +153,17 @@ function setupComputer(){
  renderTransfer()
  status.id='setupStatus'
  const extra=el('details',null,'setup-extra')
- extra.append(el('summary','获取客户端'),controls,guide,line,status)
+ extra.append(el('summary',L('devices.clients')),controls,guide,line,status)
  content.append(pairView.offer(),joined,extra)
 }
 network.onClientProgress(pct=>{
  const status=$('#setupStatus')
- if(status)status.textContent='正在下载 '+pct+'%'
+ if(status)status.textContent=L('updates.downloading',{percent:pct})
 })
 
 let sessionRequest=0
 const sessionDate=value=>value&&Number.isFinite(new Date(value).getTime())?
- new Date(value).toLocaleString('zh-CN',{hour12:false}):'未知'
+ new Date(value).toLocaleString(L.locale,{hour12:false}):L('common.unknown')
 let sessionKey='',sessionUntil=0
 async function showSessions(force=false){
  const key=JSON.stringify([data.siteId,data.self?.nodeId,data.account])
@@ -178,8 +179,8 @@ async function showSessions(force=false){
  const seq=++sessionRequest
  const current=$('#currentSession'),list=$('#otherSessions')
  $('#checkSessions').disabled=true
- if(!current.textContent)current.textContent='正在核对…'
- const result=await network.call('identitySessions').catch(()=>({error:'身份服务暂不可用'}))
+ if(!current.textContent)current.textContent=L('common.checking')
+ const result=await network.call('identitySessions').catch(()=>({error:L('session.unavailable')}))
  if(seq!==sessionRequest)return
  $('#checkSessions').disabled=false
  list.replaceChildren()
@@ -187,20 +188,20 @@ async function showSessions(force=false){
  $('#logoutRow').hidden=!!result.login
  if(result.login||result.error||!Array.isArray(result.sessions)){
    sessionUntil=Date.now()+60000
-   current.textContent=result.error||'未登录应用，不影响已授权的设备连接。'
+   current.textContent=result.error||L('session.signedOut')
    return
  }
- const duration=result.remembered?'已记住本机':'仅本次使用，完全退出应用后结束'
- current.textContent=result.name+' · '+duration+' · 最晚到期 '+sessionDate(result.expires)
+ const duration=result.remembered?L('session.remembered'):L('session.temporary')
+ current.textContent=L('session.expiry',{session:result.name+' · '+duration,time:sessionDate(result.expires)})
  list.hidden=false
- list.append(el('strong','其他登录会话'))
- if(!result.sessions.length)list.append(el('small','暂无其他活动会话'))
+ list.append(el('strong',L('session.others')))
+ if(!result.sessions.length)list.append(el('small',L('session.empty')))
  for(const s of result.sessions){
    const row=el('div',null,'session-row'),title=el('span',s.label)
-   title.append(el('small','最近使用 '+sessionDate(s.lastUsed)+' · 到期 '+sessionDate(s.expires)))
-   const remove=button('撤销登录',async()=>{
+   title.append(el('small',L('session.used',{lastUsed:sessionDate(s.lastUsed),expires:sessionDate(s.expires)})))
+   const remove=button(L('session.revoke'),async()=>{
      remove.disabled=true
-     const r=await network.call('revokeSession',s.id).catch(()=>({error:'撤销失败'}))
+     const r=await network.call('revokeSession',s.id).catch(()=>({error:L('session.revokeFailed')}))
      remove.disabled=false
      if(r.error)notify(r.error)
      if(r.ok)showSessions(true)
@@ -208,6 +209,6 @@ async function showSessions(force=false){
    row.append(title,remove)
    list.append(row)
  }
- if(result.more)list.append(el('small','请在账号中心查看完整会话列表。'))
+ if(result.more)list.append(el('small',L('session.viewAll')))
 }
 $('#checkSessions').onclick=showSessions

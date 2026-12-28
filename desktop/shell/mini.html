@@ -1,13 +1,14 @@
 <!doctype html>
-<html lang="zh-CN"><meta charset="utf-8">
+<html lang="zh-Hans"><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self';connect-src 'none';object-src 'none'">
-<title>屿连 · 快速访问</title>
+<title data-i18n="tray.title"></title>
 <link rel="stylesheet" href="../style.css"><link rel="stylesheet" href="mini.css">
 <body>
-<header><img src="../icon.png" alt="" width="26"><strong>屿连</strong><span id="connection"></span><button id="switch" disabled>连接</button></header>
+<header><img src="../icon.png" alt="" width="26"><strong data-i18n="common.name"></strong><span id="connection"></span><button id="switch" disabled data-i18n="common.connect"></button></header>
 <div id="self"></div>
-<label><input type="search" id="query" placeholder="查找设备或 IP" aria-label="查找设备或 IP"></label>
-<div id="rows" aria-label="点击设备复制地址"></div>
-<footer><button id="home" class="link">我的网络</button><button id="overview" class="link">网络概览</button><span id="message" role="status">点击复制 IP</span></footer>
+<label><input type="search" id="query" data-i18n-placeholder="tray.search" data-i18n-aria-label="tray.search"></label>
+<div id="rows" data-i18n-aria-label="tray.copyDevice"></div>
+<footer><button id="home" class="link" data-i18n="common.network"></button><button id="overview" class="link" data-i18n="common.overview"></button><span id="message" role="status" data-i18n="tray.copyIp"></span></footer>
+<script src="../i18n.js"></script>
 <script src="mini.js"></script>
 </body></html>

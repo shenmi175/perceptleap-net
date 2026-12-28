@@ -197,3 +197,19 @@ func TestResumeRebind(t *testing.T) {
 		t.Fatal("missing cooldown")
 	}
 }
+
+func TestGatewayChangeWithoutIPChange(t *testing.T) {
+	a := "eth0 00000000 0101020A 0003 0 0 77 00000000 0 0 0"
+	b := "eth0 00000000 0201020A 0003 0 0 77 00000000 0 0 0"
+	local := "\nveth123 00000000 0401020A 0003 0 0 4 00000000 0 0 0\neth0 00111111 0101020A 0003 0 0 77 00FFFFFF 0 0 0"
+	v6 := "00000000000000000000000000000000 00 00000000000000000000000000000000 00 fe800000000000000000000000000001 00000001 00000000 00000000 00000003 wlan0"
+	f := func(v4, v6 string) string { return linkDigest(defaultGateways(v4, v6)) }
+	if f(a, "") == f(b, "") || f(a, "") == f(a, v6) || f(a+local, v6) != f(a, v6) || linkDigest([]string{"a", "b"}) != linkDigest([]string{"b", "a"}) {
+		t.Fatal("route signature")
+	}
+	for _, virtual := range []string{"docker0", "tailscale0", "islet0", "br-123", "veth999"} {
+		if uplink(virtual) {
+			t.Fatal(virtual)
+		}
+	}
+}

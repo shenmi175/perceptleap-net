@@ -35,6 +35,22 @@ const path=require('node:path'),fs=require('node:fs'),assert=require('node:asser
   await p.waitForSelector('#healthBadge:text("已连接")')
   await p.click('[data-page=home]')
   assert.equal(await p.locator('#step .healthMessage').count(),0)
+  await app.evaluate(({BrowserWindow,ipcMain})=>{
+    const snapshot=()=>({state:'Running',account:'demo',siteId:'site',stale:true,magicDNS:true,dnsEnabled:true,peers:[],shared:[],
+      self:{nodeId:'1',name:'PC',online:false,ip:'100.64.0.1',os:'Linux'},
+      automation:{agent:'0.35.0',sampleAt:Date.now(),traffic:[{time:Date.now()-4000,down:1024,up:2048},{time:Date.now(),down:1024,up:2048}],
+      diagnosis:{phase:'limited',auto:true,issue:{code:'control',action:'preserve',since:Date.now()-50000},
+        continuity:{syncedAt:Date.now()-60000,receivedAt:Date.now(),receiving:true}}}})
+    ipcMain.removeHandler('net')
+    ipcMain.handle('net',(_,op)=>op==='status'?snapshot():{ok:true})
+    BrowserWindow.getAllWindows()[0].webContents.send('snapshot',snapshot())
+  })
+  await p.waitForSelector('#state:text("已连接 · 同步延迟")')
+  await p.click('[data-page=overview]')
+  await p.waitForSelector('#rx:has-text("1.0 KB/s")')
+  assert.equal(await p.isVisible('#healthRepair'),false)
+  assert.match(await p.innerText('#healthBadge'),/仍有流量/)
+  assert.equal(await p.locator('#metrics strong').first().innerText(),'—')
   assert.deepEqual(errors,[])
   console.log('Health panel, repair and verified clearing OK')
  }finally{await app.close();fs.rmSync(profile,{recursive:true,force:true})}

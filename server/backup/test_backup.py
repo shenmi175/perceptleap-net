@@ -67,6 +67,21 @@ class TestBackup(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.runop('check',id=point['id'])
 
+    def test_failure_code_survives_upgrades(self):
+        for code,v1 in agent.V1_FAILURE.items():
+            for stored in (code,v1):
+                result=self.service.status(dict(points=[],failure=stored))
+                self.assertEqual(result['failureCode'],code)
+                self.assertEqual(result['failure'],v1)
+        with patch.object(self.service,'create',side_effect=BlockingIOError()),patch('traceback.print_exc'):
+            busy=self.runop('manual',keys=self.keys)
+            self.assertEqual(busy['failureCode'],'busy')
+            self.assertEqual(self.service.load()['failure'],'busy')
+        with patch.dict('os.environ',ISLETLINK_LANG='en'):
+            self.assertIn('passphrase',a.restore_text('password'))
+        with patch.dict('os.environ',ISLETLINK_LANG='zh-Hans'):
+            self.assertIn('恢复',a.restore_text('password'))
+
     def test_limits(self):
         s=self.runop('manual',keys=self.keys)
         for _ in range(4):
@@ -76,6 +91,7 @@ class TestBackup(unittest.TestCase):
             with option,patch('traceback.print_exc'):
                 failed=self.runop('manual')
                 self.assertTrue(failed['failure'])
+                self.assertEqual(failed['failureCode'],'snapshot')
                 self.assertEqual(s['points'],failed['points'])
         s=self.runop('save',enabled=True,time='04:30',period=12,keep=2)
         with patch('time.time',return_value=s['next']+86400):

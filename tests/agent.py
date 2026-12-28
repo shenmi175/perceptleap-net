@@ -1,8 +1,10 @@
 import importlib.util
+import sys
 from pathlib import Path
 import unittest
 from unittest.mock import patch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "docker/agent"))
 spec = importlib.util.spec_from_file_location("agent", Path(__file__).resolve().parents[1] / "docker/agent/agent.py")
 agent = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(agent)

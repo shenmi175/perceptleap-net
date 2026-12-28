@@ -1,6 +1,8 @@
 const https=require('node:https')
 const {addAbortListener}=require('node:events')
 const directAgent=new https.Agent({keepAlive:true})
+// This code is for callers. Diagnostic prose is never part of retry policy.
+const unexpectedURL=()=>Object.assign(Error('Unexpected update URL'),{code:'ISLET_UPDATE_URL'})
 const transient=new Set(['ECONNRESET','ECONNREFUSED','ETIMEDOUT','EHOSTUNREACH','ENETUNREACH','EPIPE','EAI_AGAIN','ENOTFOUND','ERR_STREAM_PREMATURE_CLOSE'])
 
 function nodeGet(agent){
@@ -36,7 +38,7 @@ async function proxyRoute(url,signal){
     let redirects=0
     req.on('redirect',(_status,_method,next)=>{
       try{if(++redirects<=4&&trusted(next))return req.followRedirect()}catch{}
-      reject(Error('Unexpected update URL'))
+      reject(unexpectedURL())
       req.abort()
     })
     req.once('response',resolve)
@@ -46,7 +48,7 @@ async function proxyRoute(url,signal){
 
 async function request(url,signal,get,trusted){
   for(let hop=0;hop<=4;hop++){
-    if(!trusted(url))throw Error('Unexpected update URL')
+    if(!trusted(url))throw unexpectedURL()
     const res=await get(url,signal,trusted)
     if(res.statusCode===200)return res
     res.destroy()
@@ -54,12 +56,12 @@ async function request(url,signal,get,trusted){
     if(![301,302,303,307,308].includes(res.statusCode)||!res.headers.location)throw Error('Release unavailable')
     url=new URL(res.headers.location,url).href
   }
-  throw Error('Unexpected update URL')
+  throw unexpectedURL()
 }
 
 // A fresh request and a fresh output file per attempt. Never reuse a partial response.
 async function withFallback(url,signal,trusted,consume,{direct=nodeGet(directAgent),proxy=proxyRoute,timeout=6000,onRoute=()=>{}}={}){
-  if(!trusted(url))throw Error('Unexpected update URL')
+  if(!trusted(url))throw unexpectedURL()
   async function attempt(useProxy){
     signal.throwIfAborted()
     onRoute(useProxy?'proxy':'direct')

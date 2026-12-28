@@ -1,6 +1,17 @@
 const {app,BrowserWindow,ipcMain,clipboard,session,Tray,Menu,nativeImage,shell,dialog,nativeTheme}=require('electron')
 const {powerMonitor}=require('electron')
+const L=require('./i18n')
 const site=require('./site')
+function selectLanguage(value){
+  let preferred=[]
+  try{preferred=app.getPreferredSystemLanguages()}catch{}
+  if(!preferred.length)preferred=[app.getLocale()]
+  L.use(L.resolve(value,preferred))
+}
+function validSetting(key,value){
+  if(key==='language')return L.valid(value)
+  return key==='theme'?themes.includes(value):policy.valid(key,value)
+}
 const configured=!!site.server&&(!app.isPackaged||!!site.fingerprint)
 const discovery=require('./discovery')
 async function verifyLogin(){
@@ -14,7 +25,7 @@ async function verifyLogin(){
   throw Error('Untrusted site')
 }
 const pairing=require('./pairing')
-let net,accountURL,pairs,watchdog
+let net,accountURL,pairs,watchdog,directory
 let authWindow,management
 const path=require('node:path')
 const fs=require('node:fs')
@@ -47,10 +58,10 @@ function setSearch(active){
 }
 let background,automatic,autoMessage,screenLocked=false,sleeping=false
 const visible=()=>!win.isDestroyed()&&win.isVisible()&&!win.isMinimized()
-const factory={...policy.defaults,theme:'system',externalBrowser:false,keepTray:true,autoRefresh:true,offline:true,globalSearch:false}
+const factory={...policy.defaults,language:'system',theme:'system',externalBrowser:false,keepTray:true,autoRefresh:true,offline:true,globalSearch:false}
 const preferences={...factory}
 const categories={
- general:['theme','keepTray','silentStart','offline','globalSearch'],
+ general:['theme','language','keepTray','silentStart','offline','globalSearch'],
  identity:['externalBrowser'],
  network:['autoRecover','autoDNS','autoRefresh'],
  automation:['smart','targets','interval','history','retention','batterySaver','meteredSaver'],
@@ -58,12 +69,12 @@ const categories={
 }
 let saving=false
 async function saveSettings(patch){
- if(saving)return {error:'正在保存另一项设置，请稍后重试。'}
+ if(saving)return {error:L('settings.busy')}
  saving=true
  try{
    const next={...preferences,...patch}
    const shortcut=next.globalSearch!==preferences.globalSearch
-   if(shortcut&&!setSearch(next.globalSearch))return {error:'系统快捷键不可用或已被占用，仍可在窗口内使用 Ctrl + K。'}
+   if(shortcut&&!setSearch(next.globalSearch))return {error:L('settings.shortcutBusy')}
    const tmp=prefFile+'.'+process.pid+'.tmp'
    try{
      fs.writeFileSync(tmp,JSON.stringify(next),{mode:0o600,flag:'wx'})
@@ -71,30 +82,34 @@ async function saveSettings(patch){
    }catch{
      if(shortcut)setSearch(preferences.globalSearch)
      fs.rmSync(tmp,{force:true})
-     return {error:'保存失败，请检查磁盘空间和写入权限。'}
+     return {error:L('settings.writeError')}
    }
    Object.assign(preferences,next)
    if('theme' in patch)nativeTheme.themeSource=next.theme
+   if('language' in patch){
+     selectLanguage(next.language)
+     net?.invalidate()
+     mini?.language(L.locale)
+     if(tray&&lastTrayState)updateTray(lastTrayState)
+   }
    let pending=false
    if(Object.keys(patch).some(k=>Object.hasOwn(policy.defaults,k)||k==='autoRefresh')){
      pending=await background?.configure()===false
      watchdog?.wake()
    }
-   return {ok:true,patch,pending}
+   return {ok:true,patch,pending,locale:L.locale}
  }finally{saving=false}
 }
 const prefFile=path.join(app.getPath('userData'),'preferences.json')
 try{
   const saved=JSON.parse(fs.readFileSync(prefFile,'utf8'))
-  for(const key of Object.keys(preferences))if(key==='theme'?themes.includes(saved[key]):policy.valid(key,saved[key]))preferences[key]=saved[key]
+  for(const key of Object.keys(preferences))if(validSetting(key,saved[key]))preferences[key]=saved[key]
 }catch{}
 async function uninstall(){
-  if(!app.isPackaged)return {error:'开发模式不能卸载已安装的客户端。'}
-  const {response}=await dialog.showMessageBox(win,{type:'question',message:'卸载 IsletLink | 屿连？',
-    detail:!site.server?'本机尚未配置服务器。':'两种方式都会断开网络，服务器记录不变。保留身份可在重装时恢复原设备。'+
-      (process.platform==='win32'?'Windows 将保留已禁用的专用服务和配置。':'保留本机密钥及站点配置。')+
-      '转让电脑前请选择清除身份。',
-    buttons:!site.server?['取消','卸载']:['取消','保留身份并卸载','清除身份并卸载'],defaultId:0,cancelId:0})
+  if(!app.isPackaged)return {error:L('uninstall.development')}
+  const {response}=await dialog.showMessageBox(win,{type:'question',message:L('uninstall.title'),
+    detail:!site.server?L('uninstall.unconfigured'):L('uninstall.options',{details:process.platform==='win32'?L('uninstall.windows'):L('uninstall.linux')}),
+    buttons:!site.server?[L('common.cancel'),L('uninstall.action')]:[L('common.cancel'),L('uninstall.preserve'),L('uninstall.erase')],defaultId:0,cancelId:0})
   if(!response)return {cancel:true}
   const keep=!!site.server&&response===1
   const run=require('node:util').promisify(require('node:child_process').execFile)
@@ -111,12 +126,12 @@ async function uninstall(){
       try{if(fs.readFileSync(desktop,'utf8')===launcher)fs.unlinkSync(desktop)}catch{}
     }
     try{tools.startup(app,false)}catch{}
-    if(!keep)for(const file of ['pair-primary','pair-next','pair-claim'])pairing.forget(file)
+    if(!keep)for(const file of ['pair-primary','pair-next','pair-claim','directory-reader'])pairing.forget(file)
     require('./fleet/client').clear();require("./backup").clear()
     if(authWindow)await authWindow.clear(management.logout).catch(()=>{})
     app.quit()
     return {ok:true}
-  }catch{return {error:'卸载已取消或未能启动，请检查系统授权或使用系统应用管理。'}}
+  }catch{return {error:L('uninstall.failed')}}
 }
 function show(){
   if(win.isMinimized())win.restore()
@@ -152,7 +167,7 @@ async function change(op,value){
       }else if(!['Running','Starting'].includes(current.state))throw Error('Login not ready')
       return
     }
-    if(op==='unattended'&&value&&!await confirm('启用无人值守连接？','退出桌面、注销或重启后，此电脑仍可接入私网。其他本机用户也可能使用这条连接，只有启用者能管理配置。仅在可信电脑上开启。'))return {cancel:true}
+    if(op==='unattended'&&value&&!await confirm(L('confirm.unattended'),L('confirm.unattendedHint')))return {cancel:true}
     await net.action(op,value)
     if(op==='disconnect'){
       // Confirm the engine accepted down before reporting a successful switch.
@@ -182,7 +197,7 @@ async function offerRestart(version){
   if(prompting||transfer||changing||version!==installedUpgrade())return
   prompting=true
   try{
-    if(await confirm('已安装 IsletLink v'+version+'，现在重启桌面？','当前运行 v'+app.getVersion()+'。重启只会关闭桌面窗口，不会重启组网服务。')&&
+    if(await confirm(L('confirm.restart',{version}),L('confirm.restartHint',{version:app.getVersion()}))&&
        version===installedUpgrade()&&!transfer&&!changing){
       app.relaunch()
       app.quit()
@@ -212,7 +227,12 @@ async function trayAction(action,value){
     if(!win.isDestroyed())win.webContents.send('network-resume')
   }
 }
+let lastTrayState
 function updateTray(s){
+  const summary=n=>n&&({nodeId:n.nodeId,name:n.name,ip:n.ip,dns:n.dns,online:n.online})
+  // Rebuild menus on language changes without holding the full API snapshot.
+  lastTrayState={state:s.state,siteId:s.siteId,self:summary(s.self),auth:!!s.auth,stale:s.stale,
+    hasWarnings:s.hasWarnings,unattended:s.unattended,peers:s.peers?.map(summary),shared:s.shared?.map(summary)}
   mini?.send(s)
   const model=menuModel(s,app.getVersion(),installedUpgrade(),trayAction)
   const signature=JSON.stringify(model)
@@ -223,7 +243,7 @@ function updateTray(s){
   lastMenu=signature
 }
 async function confirm(message,detail){
-  const {response}=await dialog.showMessageBox(win,{type:'question',message,detail,buttons:['取消','确认'],defaultId:0,cancelId:0})
+  const {response}=await dialog.showMessageBox(win,{type:'question',message,detail,buttons:[L('common.cancel'),L('common.confirm')],defaultId:0,cancelId:0})
   return response===1
 }
 // Keep the original parsed request in the main process until an explicit
@@ -248,8 +268,9 @@ function reviewPair(host,match){
 const updates=require('./updates')
 let updateRequest,release,transfer,checkController
 const routes={onRoute:route=>{if(!win.isDestroyed())win.webContents.send('update-route',route)}}
+const updateError=code=>({code,error:L(code)})
 async function installUpdate(){
-  if(!app.isPackaged||!release?.available||transfer||updateRequest)return {error:'请先检查更新，或等待当前操作完成。'}
+  if(!app.isPackaged||!release?.available||transfer||updateRequest)return updateError('updates.wait')
   const selected=release
   const controller=new AbortController()
   transfer=controller
@@ -261,7 +282,7 @@ async function installUpdate(){
     },undefined,process.platform,routes)
     clearTimeout(timeout)
     if(controller.signal.aborted)return {cancel:true}
-    if(!await confirm('安装 IsletLink | 屿连 v'+selected.latest+'？','已验证发布签名和安装包。请保存工作，更新会退出桌面程序，网络可能暂时断开。请选择原地更新以保留配置。'))return {cancel:true}
+    if(!await confirm(L('updates.installTitle',{version:selected.latest}),L('updates.installHint')))return {cancel:true}
     const run=require('node:util').promisify(require('node:child_process').execFile)
     if(process.platform==='win32'){
       await run(path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'),
@@ -275,7 +296,7 @@ async function installUpdate(){
     app.quit()
     return {ok:true}
   }catch{
-    return {error:controller.signal.aborted?'下载已取消或超时。':file?'安装已取消或失败，请检查系统授权。':'下载或校验失败，安装包未运行。'}
+    return updateError(controller.signal.aborted?'updates.interrupted':file?'updates.installFailed':'updates.downloadFailed')
   }finally{
     clearTimeout(timeout)
     if(file)await fs.promises.rm(path.dirname(file),{recursive:true,force:true}).catch(()=>{})
@@ -350,6 +371,10 @@ async function handle(op,value){
     review.finish(value.action==='approve')
     return {ok:true}
   }
+  if(op==='directory'&&configured&&visible()&&!screenLocked&&!sleeping){
+    await verifyLogin()
+    return directory(value)
+  }
   if(op==="fleet"&&configured&&visible()&&!screenLocked){
     await verifyLogin()
     return require("./fleet/client").handle(value,authWindow,confirm,site.server,copy)
@@ -363,35 +388,35 @@ async function handle(op,value){
   if(op==='mini'&&configured&&visible()){await trayAction('mini');return {ok:true}}
   if(op==='context'&&configured){dashboard=!!value.dashboard;background.context(value);return {ok:true}}
   if(op==='pair'&&configured){
-    if(value.op==='primaryStatus')return !screenLocked&&!sleeping&&await background.master()||{error:'暂时无法确认主设备。'}
-    if(['pending','poll'].includes(value.op))return {error:'使用配对状态订阅'}
+    if(value.op==='primaryStatus')return !screenLocked&&!sleeping&&await background.master()||{error:L('settings.primaryUnknown')}
+    if(['pending','poll'].includes(value.op))return {error:L('settings.subscription')}
     if(!['setPrimary','unsetPrimary'].includes(value.op))return pairs.handle(value)
     try{return await pairs.handle(value)}finally{background.forget('primary');background.forget('devices')}
   }
   if(op==='configure'&&!configured)return configureSite(value)
   if(!configured){
     if(!['settings','setting','uninstall','checkUpdates','installUpdate','cancelUpdate'].includes(op))
-      return {error:'请先粘贴组网码或登录组网账号。'}
+      return {error:L('settings.unconfigured')}
   }
   if(op==='resetSettings'){
     if(!Object.hasOwn(categories,value))throw Error('Invalid input')
-    const note={general:'不改变系统启动项。',identity:'仅恢复登录方式，保留登录和设备。',network:'不改变私网 DNS 和无人值守连接。',automation:'停止自动探测及历史写入，原始探测恢复保留 24 小时，超期数据将自动清理。',app:'关闭自动更新。'}[value]
-    if(!await confirm('恢复此分类的默认设置？',note))return {cancel:true}
+    const note={general:L('settings.resetGeneral'),identity:L('settings.resetIdentity'),network:L('settings.resetNetwork'),automation:L('settings.resetMonitoring'),app:L('settings.resetUpdates')}[value]
+    if(!await confirm(L('settings.resetConfirm'),note))return {cancel:true}
     return saveSettings(Object.fromEntries(categories[value].map(k=>[k,factory[k]])))
   }
   if(op==='storageDetails'){
-    if(screenLocked||!visible())return {error:'请解锁后查看。'}
+    if(screenLocked||!visible())return {error:L('settings.locked')}
     const s=await net.status()
-    if(!s.self?.nodeId)return {error:'等待本机接入。'}
+    if(!s.self?.nodeId)return {error:L('settings.waitingJoin')}
     return automatic.check(op,s)
   }
   if(op==='clearHistory'){
-    if(screenLocked||!visible())return {error:'请解锁并打开客户端。'}
+    if(screenLocked||!visible())return {error:L('settings.unlockApp')}
     const s=await net.status()
-    if(!s.self?.nodeId)return {error:'请先连接本机网络。'}
-    if(!await confirm('清除本机全部监测历史？','将永久删除当前系统用户所有站点的流量、探测、在线记录、统计和事件。保留账号、设备与收藏。已开启的记录将继续采集。'))return {cancel:true}
+    if(!s.self?.nodeId)return {error:L('settings.connectFirst')}
+    if(!await confirm(L('settings.eraseConfirm'),L('settings.eraseHint')))return {cancel:true}
     try{await background.clearHistory(s);background.wake();return {ok:true}}
-    catch{return {error:'未确认清除成功，请检查后台服务后重试。'}}
+    catch{return {error:L('settings.eraseFailed')}}
   }
   if(op==='copySite'){
     const text={host:new URL(site.server).hostname,identity:new URL(site.issuer).hostname,pin:site.fingerprint}
@@ -404,23 +429,29 @@ async function handle(op,value){
   if(op==='revokeSession'&&typeof value==='string')return require('./sessions').manage(authWindow.partition,value,confirm)
   if(op==='devices'){
     if(value.action==='list'){
-      if(screenLocked||sleeping)return {temporary:true,error:'请解锁后查看管理信息。'}
+      if(screenLocked||sleeping)return {temporary:true,error:L('settings.unlockManagement')}
       const r=await background.devices(value.force===true)
-      return r||{temporary:true,error:'设备管理连接暂不可用。'}
+      return r||{temporary:true,error:L('settings.offlineManagement')}
     }
     await verifyLogin()
-    try{return await management.handle(value)}finally{background.forget('devices')}
+    try{return await management.handle(value)}finally{
+      background.forget('devices')
+      if(value.action==='lost'){
+        background.forget('primary');background.forget('backup')
+        require('./fleet/client').clear();require('./backup').clear()
+      }
+    }
   }
   if(op==='cancelUpdate'){automatic?.cancel();checkController?.abort();transfer?.abort();return {ok:true}}
   if(op==='installUpdate')return installUpdate()
   if(op==='checkUpdates'){
-    if(transfer)return {error:'正在下载更新。'}
+    if(transfer)return updateError('updates.active')
     if(!updateRequest){
       release=null
       checkController=new AbortController()
       updateRequest=updates.check(app.getVersion(),process.platform,AbortSignal.any([checkController.signal,AbortSignal.timeout(30000)]),routes)
         .then(r=>{release=r;return r})
-        .catch(e=>({error:checkController.signal.aborted?'已取消检查。':/signature|manifest|Unexpected|Invalid/i.test(e.message)?'更新清单校验失败，已停止更新。':'无法连接 GitHub，请检查网络和代理后重试。'}))
+        .catch(e=>updateError(checkController.signal.aborted?'updates.cancelled':updates.invalidResponse(e)?'updates.invalid':'updates.offline'))
         .finally(()=>{updateRequest=null;checkController=null})
     }
     return updateRequest
@@ -439,21 +470,21 @@ async function handle(op,value){
     const result=await dialog.showSaveDialog(win,{defaultPath:'IsletLink-diagnostics-'+Date.now()+'.json'})
     if(result.canceled)return {cancel:true}
     try{await fs.promises.writeFile(result.filePath,JSON.stringify(summary,null,2),{flag:'wx',mode:0o600});return {ok:true}}
-    catch{return {error:'请另选一个可写的新文件。'}}
+    catch{return {error:L('settings.writeNew')}}
   }
   if(op==='settings')return {...preferences,autoMessage,startup:tools.startupEnabled(app),windows:process.platform==='win32',version:app.getVersion(),configured,
     fingerprint:site.fingerprint,continuePair:configured&&app.commandLine.hasSwitch('continue-pair'),continueLogin:!!site.fingerprint&&app.commandLine.hasSwitch('continue-login'),
-    host:site.server?new URL(site.server).hostname:'未配置服务器',issuer:site.server?new URL(site.issuer).hostname:''}
+    host:site.server?new URL(site.server).hostname:L('settings.noServer'),issuer:site.server?new URL(site.issuer).hostname:''}
   if(op==='setting'){
     if(value.key==='startup'&&typeof value.enabled==='boolean'){
       try{if(app.isPackaged&&tools.startup(app,value.enabled)===value.enabled)return {ok:true}}catch{}
-      return {error:'无法修改系统启动项，请检查系统权限。'}
+      return {error:L('settings.startupFailed')}
     }
-    if(!Object.hasOwn(preferences,value.key)||(value.key==='theme'?!themes.includes(value.enabled):!policy.valid(value.key,value.enabled)))throw Error('Invalid input')
+    if(!Object.hasOwn(preferences,value.key)||!validSetting(value.key,value.enabled))throw Error('Invalid input')
     return saveSettings({[value.key]:value.enabled})
   }
   if(op==='clearIdentity'){
-    if(!await confirm('清除应用内登录会话？','下次访问账号中心时需重新登录。已注册设备的网络连接不受影响。'))return {cancel:true}
+    if(!await confirm(L('settings.logoutConfirm'),L('settings.logoutHint')))return {cancel:true}
     background.invalidate()
     stopPolling()
     pairs.clear()
@@ -462,7 +493,7 @@ async function handle(op,value){
     background.invalidate()
     return {ok:true}
   }
-  if(op==='uninstall')return transfer?{error:'请先结束更新。'}:uninstall()
+  if(op==='uninstall')return transfer?{error:L('updates.finish')}:uninstall()
   if(op==='copyLogin'){
     await verifyLogin()
     const {auth}=await net.status()
@@ -482,9 +513,9 @@ async function handle(op,value){
   }
   if(['testService','testConnection','diagnoseDNS'].includes(op)){
     const result=await (op==='testService'?net.service(value):op==='testConnection'?background.test(value):net.checkDNS(value))
-    if(op==='testService')watchdog.record(result.code==='connected'?'TCP 连接成功':'TCP 未建立连接')
-    if(op==='testConnection')watchdog.record(result.error?'探测未完成':result.received?'收到私网应答':'私网探测无应答')
-    if(op==='diagnoseDNS')watchdog.record(['ok','ipv4','ipv6'].includes(result.code)?'系统 DNS 匹配':result.code==='partial'?'DNS 只返回部分地址':'DNS 需检查')
+    if(op==='testService')watchdog.record(result.code==='connected'?'tcp.ok':'tcp.failed',result.code==='connected'?'info':'error')
+    if(op==='testConnection')watchdog.record(result.error?'probe.failed':result.received?'probe.ok':'probe.timeout',!result.error&&result.received?'info':'warning')
+    if(op==='diagnoseDNS')watchdog.record(['ok','ipv4','ipv6'].includes(result.code)?'dns.ok':result.code==='partial'?'dns.partial':'dns.check',['ok','ipv4','ipv6'].includes(result.code)?'info':'warning')
     return result
   }
   if(op==='dns'||op==='unattended'){
@@ -500,13 +531,13 @@ async function handle(op,value){
     return snapshot(s,background.view(s))
   }
   if(op==='downloadClient'){
-    if(!['linux','win32','android'].includes(value)||transfer||updateRequest)return {error:'请检查平台或等待当前下载结束。'}
+    if(!['linux','win32','android'].includes(value)||transfer||updateRequest)return {error:L('updates.waitDownload')}
     const controller=transfer=new AbortController()
     const timeout=setTimeout(()=>controller.abort(),300000)
     let file
     try{
       const release=await updates.check('0.0.0',value,AbortSignal.any([controller.signal,AbortSignal.timeout(30000)]),routes)
-      if(updates.compare(release.latest,app.getVersion()))return {error:'公开版本较旧，请使用本地同版本安装包。'}
+      if(updates.compare(release.latest,app.getVersion()))return {error:L('updates.older')}
       file=await updates.download(release,app.getPath('temp'),controller.signal,pct=>{
         if(!win.isDestroyed())win.webContents.send('client-progress',pct)
       },undefined,value,routes)
@@ -514,7 +545,7 @@ async function handle(op,value){
       await fs.promises.copyFile(file,target,fs.constants.COPYFILE_EXCL)
       shell.showItemInFolder(target)
       return {ok:true}
-    }catch(e){return {error:e.code==='EEXIST'?'下载目录已有同名文件，请先核对。':controller.signal.aborted?'下载已取消或超时。':'未能下载并验证安装包，请使用本地安装包。'}}
+    }catch(e){return {error:e.code==='EEXIST'?L('updates.exists'):controller.signal.aborted?L('updates.interrupted'):L('updates.unverified')}}
     finally{
       clearTimeout(timeout)
       if(file)await fs.promises.rm(path.dirname(file),{recursive:true,force:true}).catch(()=>{})
@@ -530,7 +561,7 @@ async function handle(op,value){
         return {ok:true}
       }
     }
-    return {error:'未找到安装包。请向管理员索取 '+file+'。'}
+    return {error:L('updates.notFound',{file})}
   }
   if(op==='copy'){
     const s=await net.status()
@@ -549,33 +580,33 @@ async function handle(op,value){
 }
 let importing=false
 async function configureSite(value){
-  if(importing||transfer)return {error:'请等待当前操作完成。'}
+  if(importing||transfer)return {error:L('common.wait')}
   importing=true
   try{
     if(value?.mode==='pair'){
       const progress=text=>{if(!win.isDestroyed())win.webContents.send('pair-progress',text)}
       const config=await pairing.reserve(value,reviewPair,progress)
       if(!config)return {cancel:true}
-      progress('请完成系统授权，屿连将重启并等待批准。')
-      try{return await installSite(config,true)}catch{pairing.forget('pair-claim');return {error:'系统授权未完成，请重新申请配对。'}}
+      progress(L('setup.authorize'))
+      try{return await installSite(config,true)}catch{pairing.forget('pair-claim');return {error:L('setup.denied')}}
     }
     const {network,pin}=discovery.loginTarget(value)
     if(site.server&&site.server!=='https://'+site.hostname(network))throw Error('mismatch')
     const config=await discovery.discover(network,pin)
     if(site.server&&config.issuer!==site.issuer)throw Error('mismatch')
-    return await installSite(config).catch(e=>({error:e.code===17?'检测到服务或配置冲突，请检查系统中的 Tailscale。':'保存失败，请检查系统授权和网络服务，然后重试。'}))
+    return await installSite(config).catch(e=>({error:e.code===17?L('setup.conflict'):L('setup.saveError')}))
   }catch(e){
     if(pairing.errors[e.message])return {error:pairing.errors[e.message]}
-    if(e.message==='first')return {first:true,error:'这个站点尚未初始化。请在首台设备上核对管理员提供的公钥指纹。'}
-    const messages={pin:'请输入完整的 64 位 SHA-256 公钥指纹。',account:'请使用 用户名@组网域名 格式。',mismatch:'站点指纹或身份域名不匹配，已停止接入。','Invalid server':'请输入有效的组网域名。'}
-    return {error:messages[e.message]||'无法验证站点，请核对域名、网络连接和设备服务版本。'}
+    if(e.message==='first')return {first:true,error:L('setup.uninitialized')}
+    const messages={pin:L('setup.pin'),account:L('setup.format'),mismatch:L('setup.mismatch'),'Invalid server':L('setup.invalidHost')}
+    return {error:messages[e.message]||L('setup.unavailable')}
   }
   finally{importing=false}
 }
 async function installSite({server,issuer,fingerprint},pair=false){
-  const answer=pair?{response:1}:await dialog.showMessageBox({type:'question',message:'确认你的登录站点',
-    detail:'网络服务　'+server+'\n身份服务　'+issuer+'\n请核对组织域名，确认后将授权保存并重启屿连。',
-    buttons:['取消','继续'],defaultId:0,cancelId:0})
+  const answer=pair?{response:1}:await dialog.showMessageBox({type:'question',message:L('setup.confirm'),
+    detail:L('setup.confirmDetails',{network:server,identity:issuer}),
+    buttons:[L('common.cancel'),L('common.continue')],defaultId:0,cancelId:0})
   if(answer.response!==1)return {cancel:true}
   const run=require('node:util').promisify(require('node:child_process').execFile)
   const network=new URL(server).hostname,identity=new URL(issuer).hostname
@@ -595,8 +626,9 @@ async function installSite({server,issuer,fingerprint},pair=false){
 }
 if(!app.requestSingleInstanceLock())app.quit()
 else app.whenReady().then(async()=>{
+  selectLanguage(preferences.language)
   if(site.invalid||!['linux','win32'].includes(process.platform)){
-    dialog.showErrorBox('站点配置不可用','本机保存的站点信息已损坏，请联系管理员核对设备配置。')
+    dialog.showErrorBox(L('setup.invalidSite'),L('setup.invalidStored'))
     app.quit()
     return
   }
@@ -633,6 +665,8 @@ else app.whenReady().then(async()=>{
     authWindow=auth.identity(win)
     pairs=pairing.pairing(win,net,authWindow,verifyLogin,confirm,reviewPair)
     management=require('./devices/client').management(authWindow.partition,authWindow,net,confirm,pairs.send)
+    directory=require('./fleet/directory').directory({net,copy,query:id=>pairs.directory(id),
+      launch:url=>shell.openExternal(url),enabled:()=>visible()&&!screenLocked&&!sleeping&&!quitting})
     startBackground()
     trayBase=icon
     tray=new Tray(icon.resize({width:24,height:24}))
@@ -653,9 +687,9 @@ else app.whenReady().then(async()=>{
       if(visible()&&(!preferences.autoRefresh||reason))win.webContents.send('network-resume')
     }
     powerMonitor.on('suspend',()=>{sleeping=true;mini?.hide()})
-    powerMonitor.on('resume',()=>{sleeping=false;wake('系统唤醒')})
+    powerMonitor.on('resume',()=>{sleeping=false;wake(L('setup.wake'))})
     powerMonitor.on('lock-screen',()=>{screenLocked=true;if(!win.isDestroyed())win.webContents.send('hide-pair-code');mini?.hide();background.lock(true)})
-    powerMonitor.on('unlock-screen',()=>{screenLocked=false;background.lock(false);wake('桌面解锁')})
+    powerMonitor.on('unlock-screen',()=>{screenLocked=false;background.lock(false);wake(L('setup.unlock'))})
     win.on('show',()=>wake())
     win.on('restore',()=>wake())
   }else app.on('second-instance',()=>{win.show();win.focus()})
@@ -665,17 +699,24 @@ else app.whenReady().then(async()=>{
     if(event.senderFrame!==win.webContents.mainFrame)return
     try{return await handle(op,value)}
     catch(e){
-      if(op==="backup"&&e.message!=="Untrusted site")return {error:"状态未知，请检查服务器连接与文件权限后刷新。"}
-      if(e.message==='Site offline')return {temporary:true,code:'unreachable',error:'暂时无法连接站点，请检查网络。'}
+      if(op==="backup"&&e.message!=="Untrusted site")return {error:L('errors.backupUnknown')}
+      if(e.message==='Site offline')return {temporary:true,code:'unreachable',error:L('errors.siteOffline')}
       if(op==='pair'&&e.message!=='Untrusted site')return {code:Object.hasOwn(pairing.errors,e.message)?e.message:'failed',error:pairing.errors[e.message]||pairing.errors.failed}
-      if(e.message==='Untrusted site')return {code:'mismatch',error:'无法验证服务器签名或身份域名，已停止登录。请检查网络并联系管理员。'}
-      if(e.message==='Stop not confirmed')return {error:'网络引擎尚未确认断开，请刷新检查。'}
-      if(e.message==='Invalid input')return {error:'内容格式不正确，请检查后重试。'}
-      if(op==='unattended'||op==='dns')return {error:'设置未生效，请确认已连接并有权修改本机的网络设置。'}
-      if(op==='account')return {error:'无法打开账号中心，请检查网络。'}
-      if(op==='login'||op==='connect')return {error:'未获取到登录链接，请检查网络服务和控制服务器连接。'}
-      return {error:'无法操作网络引擎，请检查服务状态和本机授权。'}
+      if(e.message==='Untrusted site')return {code:'mismatch',error:L('errors.untrusted')}
+      if(e.message==='Stop not confirmed')return {error:L('errors.notStopped')}
+      if(e.message==='Invalid input')return {error:L('errors.badInput')}
+      if(op==='unattended'||op==='dns')return {error:L('errors.networkSettings')}
+      if(op==='account')return {error:L('errors.account')}
+      if(op==='login'||op==='connect')return {error:L('errors.login')}
+      return {error:L('errors.engine')}
     }
+  })
+  // Only the two sandboxed local windows receive the preloaded dictionaries.
+  // No filesystem access or configurable paths are exposed to a renderer.
+  ipcMain.on('islet-locales',e=>{
+    const frame=e.senderFrame
+    const own=frame&&(!win.isDestroyed()&&frame===win.webContents.mainFrame||mini?.owns(frame))
+    e.returnValue=own?L.payload():null
   })
   win.loadFile('index.html')
 })

@@ -33,6 +33,8 @@ const assert=require('node:assert/strict')
        if(op==='devices')return {devices:[]}
        if(op==='fleet'){
         if(c.op!=='list')globalThis.fleetCommand=c
+        if(c.op==='remove')globalThis.retiring=!globalThis.retiring
+        if(globalThis.retiring)return {ok:true,groups:[],devices:[],mine:[],servers:[{name:'cloud-one',display:'cloud-one',removing:true,locked:true,retireId:'3',ips:[],services:[],outbound:[]}]}
         if(c.op==='grant'){globalThis.granted=c.ids;globalThis.port=c.port}
         return {ok:true,groups:[{id:'a',label:'开发',ids:['1'],rules:[]}],mine:['1'],canInherit:true,devices:[{name:'studio',id:'1',ips:['100.64.0.1']}],
          servers:[{nodeId:'3',name:'cloud-one',online:true,ips:['100.64.0.3'],fresh:true,seen:Date.now(),
@@ -111,7 +113,13 @@ const assert=require('node:assert/strict')
    await p.locator('.fleet-actions .danger').click()
    await p.waitForFunction(()=>!document.querySelector('#fleetEditor'))
    assert.equal((await app.evaluate(()=>globalThis.fleetCommand)).op,'remove')
-   await p.click('#collapse')
+   await p.waitForSelector('.peer[data-id="pending-cloud-one"] .rowname')
+   assert.equal(await p.locator('.peer[data-id="3"]').count(),0)
+   await p.click('.peer[data-id="pending-cloud-one"] .rowname')
+   await p.getByRole('button',{name:'继续移除',exact:true}).click()
+   await p.waitForSelector('.peer[data-id="pending-cloud-one"]',{state:'detached'})
+   assert.equal((await app.evaluate(()=>globalThis.fleetCommand)).nodeId,'3')
+   if(await p.locator('#collapse').isVisible())await p.click('#collapse')
    await p.click('[data-open=addDevice]')
    assert.equal(await p.locator('#content button:has-text("Docker")').count(),0)
    assert.equal(await p.locator('#joinKind').count(),0)

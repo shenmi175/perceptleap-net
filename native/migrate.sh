@@ -18,13 +18,15 @@ src=$(docker volume inspect --format '{{.Mountpoint}}' "$volume")
 python3 - "$src" "$name" <<'PY'
 import json,sys
 from pathlib import Path
+sys.path.insert(0,"/opt/isletlink-native")
+from fleet import text
 src=Path(sys.argv[1])
 binding=json.loads((src/'binding.json').read_text())
 if (binding['name'] != sys.argv[2] or binding['tag'] != 'tag:islet-server-'+sys.argv[2]
         or json.loads((src/'fleet.json').read_text())['routes'] != ''
         or not (src/'enrolled').exists() or not (src/'tailscaled.state').is_file()
         or any(p.is_symlink() for p in src.rglob('*'))):
-    sys.exit('Expected one enrolled Agent without service mappings or symlinks')
+    sys.exit(text('migration_failed'))
 PY
 rollback(){
  trap - ERR INT TERM

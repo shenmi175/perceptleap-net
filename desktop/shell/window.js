@@ -103,6 +103,11 @@ function flyout({electron,tray,read,act,locked}){
    }catch{}
    return false
  })
- return {toggle,send,hide}
+ return {toggle,send,hide,
+   owns:frame=>!!panel&&!panel.isDestroyed()&&panel.webContents.mainFrame===frame,
+   language:locale=>{
+     if(panel&&!panel.isDestroyed())panel.webContents.send('mini-language',locale)
+   }
+ }
 }
 module.exports={fit,restored,remember,placement,compact,flyout}

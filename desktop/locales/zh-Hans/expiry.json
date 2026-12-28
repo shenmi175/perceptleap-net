@@ -1,0 +1,21 @@
+{
+  "expired": "已到期",
+  "days": {
+    "other": "剩余 {count} 天"
+  },
+  "hours": {
+    "other": "剩余 {count} 小时"
+  },
+  "minutes": {
+    "other": "剩余 {count} 分钟"
+  },
+  "soon": "不足 1 分钟",
+  "unknown": "未获取轮换状态",
+  "failed": "检查失败，请管理员核实",
+  "stale": "超过 48 小时未更新",
+  "auto": "到期前 14 天自动轮换",
+  "date": "{time} 到期",
+  "noDate": "未获取到期时间",
+  "checked": " · 上次检查 {time}",
+  "peers": "其他个人设备（{count}）"
+}

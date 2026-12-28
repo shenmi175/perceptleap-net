@@ -19,7 +19,7 @@ const shortcuts=(()=>{
  function save(){
    if(!key)return
    try{localStorage.setItem(key,JSON.stringify(list))}
-   catch{notify('无法保存常用设备，本次仅在当前窗口生效。')}
+   catch{notify(L('devices.pinTemporary'))}
  }
  function sort(){
    if(!key||$('#order').value==='pins')return
@@ -37,10 +37,10 @@ const shortcuts=(()=>{
    const b=button('',()=>{
      list.pins=pinned(n)?list.pins.filter(id=>id!==n.nodeId):[n.nodeId,...list.pins]
      save();devices()
-     $('#announce').textContent=(pinned(n)?'已置顶 ':'已取消置顶 ')+n.name
+     $('#announce').textContent=(pinned(n)?L('devices.pinned'):L('devices.unpinned'))+n.name
    },'pin')
    b.textContent=pinned(n)?'★':'☆'
-   b.title=(pinned(n)?'取消置顶 ':'收藏并置顶 ')+n.name
+   b.title=(pinned(n)?L('devices.unpin'):L('devices.pin'))+n.name
    b.setAttribute('aria-label',b.title)
    b.setAttribute('aria-pressed',String(pinned(n)))
    b.disabled=!key||!n.nodeId
@@ -52,11 +52,11 @@ const shortcuts=(()=>{
      Number(!!b.online)-Number(!!a.online)
  }
  function activity(n){
-   if(n.online)return n.path==='direct'?'直连':n.path==='relay'?'中继':n.route||'路径未确认'
+   if(n.online)return n.path==='direct'?L('common.direct'):n.path==='relay'?L('common.relay'):n.route||L('devices.unconfirmedPath')
    if(n.online==null||!n.seen||!Number.isFinite(Number(n.seen)))return ''
    const m=Math.max(0,Math.floor((Date.now()-n.seen)/60000))
-   if(m>=43200)return "最后在线 "+new Date(n.seen).toLocaleDateString()
-   return "最后在线 "+(m<1?'刚刚':m<60?m+' 分钟前':m<1440?Math.floor(m/60)+' 小时前':Math.floor(m/1440)+' 天前')
+   if(m>=43200)return L('devices.lastSeen',{date:new Date(n.seen).toLocaleDateString(L.locale)})
+   return L('devices.lastSeen',{date:m<1?L('common.justNow'):m<60?L('common.minutesAgo',{count:m}):m<1440?L('common.hoursAgo',{count:Math.floor(m/60)}):L('common.daysAgo',{count:Math.floor(m/1440)})})
  }
  function forget(id){
    list.pins=list.pins.filter(v=>v!==id)

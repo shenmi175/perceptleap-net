@@ -4,6 +4,7 @@ Var OldDir
 Var OldVersion
 Var Legacy
 Var Preserve
+!include "locales.nsh"
 ; Only accept this product's machine-wide installation record.
 Function .onInit
   ${IfNot} ${RunningX64}
@@ -18,7 +19,7 @@ Function .onInit
       StrCmp $0 "${ENGINE_DIR}\tailscaled.exe" 0 conflict
       IfFileExists "$PROGRAMFILES64\Tailscale\tailscale.exe" conflict
       IfFileExists "${ENGINE_DIR}\site.json" 0 conflict
-      MessageBox MB_OKCANCEL "已找到本机保留的组网身份。继续安装将恢复原站点和网络服务。" /SD IDCANCEL IDCANCEL conflict
+      MessageBox MB_OKCANCEL "$(RestoreIdentity)" /SD IDCANCEL IDCANCEL conflict
       StrCpy $Restore 1
       StrCpy $Preserve 1
       Return
@@ -29,7 +30,9 @@ Function .onInit
     StrCmp $0 "" 0 conflict
     Return
   ${EndIf}
-  StrCmp $0 "${BRAND}" +2
+  ; DisplayName is stored in the language used at installation time.
+  StrCmp $0 "IsletLink | 屿连" +3
+  StrCmp $0 "IsletLink" +2
   StrCmp $0 "PerceptLeap Net" 0 conflict
   ReadRegStr $OldVersion HKLM "${REGKEY}" "DisplayVersion"
   ReadRegStr $OldDir HKLM "${REGKEY}" "InstallLocation"
@@ -88,6 +91,19 @@ Function .onInit
     ${AndIf} $OldVersion != "0.24.2"
     ${AndIf} $OldVersion != "0.24.3"
     ${AndIf} $OldVersion != "0.25.0"
+    ${AndIf} $OldVersion != "0.26.0"
+    ${AndIf} $OldVersion != "0.27.0"
+    ${AndIf} $OldVersion != "0.27.1"
+    ${AndIf} $OldVersion != "0.27.2"
+    ${AndIf} $OldVersion != "0.28.0"
+    ${AndIf} $OldVersion != "0.29.0"
+    ${AndIf} $OldVersion != "0.30.0"
+    ${AndIf} $OldVersion != "0.30.1"
+    ${AndIf} $OldVersion != "0.31.0"
+    ${AndIf} $OldVersion != "0.32.0"
+    ${AndIf} $OldVersion != "0.33.0"
+    ${AndIf} $OldVersion != "0.34.0"
+    ${AndIf} $OldVersion != "0.35.0"
     ${AndIf} $OldVersion != "${VERSION}"
       Goto conflict
     ${EndIf}
@@ -103,7 +119,7 @@ Function .onInit
   StrCpy $INSTDIR "$OldDir"
   Return
   conflict:
-    MessageBox MB_ICONSTOP "发现独立 Tailscale、残留文件或无法核实的安装记录。未卸载任何软件。请在系统「已安装的应用」中核对后重试。" /SD IDOK
+    MessageBox MB_ICONSTOP "$(OtherInstallation)" /SD IDOK
     Abort
 FunctionEnd
 
@@ -113,7 +129,7 @@ Function ValidateDirectory
   StrCmp $INSTDIR $OldDir done
   IfFileExists "$INSTDIR\*.*" invalid done
   invalid:
-    MessageBox MB_ICONSTOP "请使用原安装目录，或选择一个新的专用目录。" /SD IDOK
+    MessageBox MB_ICONSTOP "$(UseDedicatedDirectory)" /SD IDOK
     Abort
   done:
 FunctionEnd
@@ -123,14 +139,14 @@ FunctionEnd
     IfSilent canceled
     ${If} $Legacy != 1
     ${AndIf} $INSTDIR == $OldDir
-      MessageBox MB_YESNOCANCEL|MB_ICONQUESTION "检测到已安装版本 $OldVersion。$\r$\n$\r$\n是：原地更新客户端，保留网络服务和设备登录状态（推荐）。$\r$\n否：进入卸载重装确认。$\r$\n取消：退出安装。" IDYES keepSession IDNO fullRemoval
+      MessageBox MB_YESNOCANCEL|MB_ICONQUESTION "$(UpdateChoice)" IDYES keepSession IDNO fullRemoval
       Goto canceled
       keepSession:
         StrCpy $Preserve 1
         Goto prepareRemoval
     ${EndIf}
     fullRemoval:
-    MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "检测到已安装版本 $OldVersion。$\r$\n$OldDir$\r$\n$\r$\n卸载旧版并继续安装 ${VERSION} 吗？$\r$\n这会断开本机连接、删除本机登录状态，安装后需要重新登录。请先备份旧目录中的个人文件。$\r$\n选择「否」将保留旧版并退出。" IDYES prepareRemoval
+    MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "$(ReinstallChoice)" IDYES prepareRemoval
     canceled:
       SetErrorLevel 2
       Abort
@@ -144,17 +160,17 @@ FunctionEnd
       ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\preflight.ps1" -Preserve "$Preserve"' $0
       ${EnableX64FSRedirection}
       ${If} $0 == 10
-        MessageBox MB_RETRYCANCEL|MB_ICONINFORMATION "请右键系统托盘图标，退出组网客户端后重试。仅关闭窗口可能仍在后台运行。" IDRETRY checkRunning
+        MessageBox MB_RETRYCANCEL|MB_ICONINFORMATION "$(QuitFirst)" IDRETRY checkRunning
         Goto canceled
       ${ElseIf} $0 != 0
-        MessageBox MB_ICONSTOP "无法核实旧版网络服务的归属。未卸载旧版，请检查系统中的 Tailscale 服务。"
+        MessageBox MB_ICONSTOP "$(UnknownService)"
         Abort
       ${EndIf}
       ${If} $Preserve == 1
-        DetailPrint "保留网络服务和设备登录状态。"
+        DetailPrint "$(Preserved)"
         Goto updateOnly
       ${EndIf}
-      DetailPrint "正在卸载旧版本 $OldVersion…"
+      DetailPrint "$(Removing)"
       ClearErrors
       ${If} $Legacy == 1
         CopyFiles /SILENT "$OldDir\Uninstall.exe" "$PLUGINSDIR"
@@ -183,10 +199,10 @@ FunctionEnd
       IntOp $1 $1 - 1
       IntCmp $1 0 failed failed waiting
     failed:
-      MessageBox MB_ICONSTOP "旧版卸载未完成，已停止安装。请关闭相关程序，必要时重启 Windows 后重新运行安装包。"
+      MessageBox MB_ICONSTOP "$(OldRemovalFailed)"
       Abort
     ready:
-      DetailPrint "旧版已卸载。"
+      DetailPrint "$(Removed)"
     updateOnly:
   ${EndIf}
 !macroend

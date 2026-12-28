@@ -45,9 +45,9 @@ final class Updater {
         return false;
     }
     static void check(Main a){
-        new AlertDialog.Builder(a).setTitle("检查更新").setMessage("将访问 GitHub Releases，GitHub 会收到来源 IP。不会发送账号、设备列表或站点信息。")
-            .setNegativeButton("取消",null).setPositiveButton("检查",(d,w)->{
-                a.toast("正在检查公开版本");
+        new AlertDialog.Builder(a).setTitle(a.getString(R.string.update_check)).setMessage(a.getString(R.string.update_privacy))
+            .setNegativeButton(a.getString(R.string.cancel),null).setPositiveButton(a.getString(R.string.check),(d,w)->{
+                a.toast(a.getString(R.string.checking_update));
                 queue.execute(()->inspect(a));
             }).show();
     }
@@ -65,7 +65,7 @@ final class Updater {
             if(!"perceptleap-net".equals(m.getString("name")))throw new IOException();
             String v=m.getString("version"),file="IsletLink-Android-"+v+"-arm64.apk";
             if(!newer(a.getPackageManager().getPackageInfo(a.getPackageName(),0).versionName,v)||!m.getJSONObject("assets").has(file)){
-                a.runOnUiThread(()->a.toast("暂无更新的 Android 公开安装包"));return;
+                a.runOnUiThread(()->a.toast(a.getString(R.string.up_to_date)));return;
             }
             JSONObject asset=m.getJSONObject("assets").getJSONObject(file);
             int size=asset.getInt("size");
@@ -73,13 +73,13 @@ final class Updater {
             if(size<=0||size>150*1024*1024||!hash.matches("[0-9a-f]{64}"))throw new IOException();
             a.runOnUiThread(()->{
                 if(a.isDestroyed()||a.isFinishing())return;
-                new AlertDialog.Builder(a).setTitle("屿连 "+v).setMessage("下载 "+(size/1048576+1)+" MB，校验通过后由系统确认覆盖安装。")
-                    .setNegativeButton("取消",null).setPositiveButton("下载",(d,w)->{
-                        a.toast("正在下载并校验");
+                new AlertDialog.Builder(a).setTitle(a.getString(R.string.update_version,v)).setMessage(a.getString(R.string.update_size,(size+1048575)/1048576))
+                    .setNegativeButton(a.getString(R.string.cancel),null).setPositiveButton(a.getString(R.string.download),(d,w)->{
+                        a.toast(a.getString(R.string.downloading));
                         queue.execute(()->download(a,v,file,size,hash));
                     }).show();
             });
-        }catch(Exception e){a.runOnUiThread(()->a.toast("无法获取可信更新，请检查网络或稍后重试"));}
+        }catch(Exception e){a.runOnUiThread(()->a.toast(a.getString(R.string.update_failed)));}
     }
     @SuppressWarnings("deprecation")
     private static void download(Main a,String v,String file,int size,String hash){
@@ -105,7 +105,7 @@ final class Updater {
                 !v.equals(pack.versionName)||self.signatures==null||self.signatures.length!=1||
                 !Arrays.equals(pack.signatures,self.signatures)||!tmp.renameTo(UpdateFile.apk(a)))throw new IOException();
             a.runOnUiThread(()->install(a));
-        }catch(Exception e){a.runOnUiThread(()->a.toast("下载失败或安装包校验不通过，已停止更新"));}
+        }catch(Exception e){a.runOnUiThread(()->a.toast(a.getString(R.string.download_failed)));}
         finally{tmp.delete();}
     }
     static void install(Main a){
@@ -116,6 +116,6 @@ final class Updater {
             }
             a.startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(UpdateFile.URI,"application/vnd.android.package-archive")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
-        }catch(Exception e){a.toast("系统未允许安装更新");}
+        }catch(Exception e){a.toast(a.getString(R.string.install_denied));}
     }
 }

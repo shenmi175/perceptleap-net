@@ -3,11 +3,11 @@ import {createHash} from 'node:crypto'
 const tagFor=name=>'tag:islet-server-'+name
 const validName=name=>typeof name==='string'&&/^[a-z](?:[a-z0-9-]{0,45}[a-z0-9])?$/.test(name)
 function routes(raw){
- if(typeof raw!=='string'||raw.length>4096)throw Error('请检查端口映射。')
+ if(typeof raw!=='string'||raw.length>4096)throw Error('invalidRoutes')
  const ports=new Set()
  return raw?raw.split(',').map(item=>{
   const m=/^([1-9]\d{0,4})=([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?):([1-9]\d{0,4})$/.exec(item)
-  if(!m||+m[1]>65535||+m[3]>65535||ports.has(m[1])||/^\d+$/.test(m[2])||['agent','localhost','ip6-localhost'].includes(m[2]))throw Error('检查 Docker 别名和端口范围，私网端口不能重复。')
+  if(!m||+m[1]>65535||+m[3]>65535||ports.has(m[1])||/^\d+$/.test(m[2])||['agent','localhost','ip6-localhost'].includes(m[2]))throw Error('invalidRoute')
   ports.add(m[1])
   return {port:+m[1],target:m[2]+':'+m[3]}
  }):[]
@@ -34,7 +34,18 @@ function endpoint(dst){
  if(!isIP(ip)||!portOK(port))throw Error('invalid endpoint')
  return {ip,port}
 }
+// Only exact one-way, one-protocol and one-port managed tag grants
+// qualify as server links. Leave broader external rules for manual review.
+function serverLink(rule){
+ if(rule.action!=='accept'||!['tcp','udp'].includes(rule.proto)||!Array.isArray(rule.src)||rule.src.length!==1||
+   !Array.isArray(rule.dst)||rule.dst.length!==1||Object.keys(rule).length!==4)return
+ const source=/^tag:islet-server-([a-z0-9-]+)$/.exec(rule.src[0])
+ const target=/^tag:islet-server-([a-z0-9-]+):([1-9][0-9]{0,4})$/.exec(rule.dst[0])
+ if(!source||!target||!validName(source[1])||!validName(target[1])||source[1]===target[1]||!portOK(target[2]))return
+ return {source:source[1],target:target[1],proto:rule.proto,port:+target[2]}
+}
 function reverseRule(rule){
+ if(serverLink(rule))return false
  return ['tcp','udp'].includes(rule.proto)&&rule.src?.length===1&&/^tag:islet-server-[a-z0-9-]+$/.test(rule.src[0])&&
  rule.dst.length>0&&rule.dst.every(d=>!!endpoint(d))
 }
@@ -49,6 +60,7 @@ function grants(policy,name,devices,owner=null,proto='tcp'){
   map[port]=[...new Set([...(map[port]||[]),...ids.map(d=>d.id)])]
  }
  for(const rule of policy.acls){
+  if(serverLink(rule)){other.push(rule);continue}
   const reverse=rule.src?.includes(tag)
   if(!reverse&&!rule.dst?.some(d=>d.startsWith(tag+':'))){other.push(rule);continue}
   check(rule.action==='accept'&&['tcp','udp'].includes(rule.proto)&&Array.isArray(rule.src)&&rule.dst.length&&
@@ -91,4 +103,4 @@ function change(policy,name,devices,port,ids,{owner=null,account=false,reverse=f
  }
  return {...policy,acls:other}
 }
-export {routes,validName,clients,revision,tagFor,grants,change,principal,reverseRule}
+export {routes,validName,clients,revision,tagFor,grants,change,principal,reverseRule,serverLink}

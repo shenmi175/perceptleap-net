@@ -1,5 +1,5 @@
 const pairView=(()=>{
- const call=(op,fields={})=>network.call('pair',{op,...fields}).catch(()=>({code:'unreachable',error:'暂时无法连接配对服务。'}))
+ const call=(op,fields={})=>network.call('pair',{op,...fields}).catch(()=>({code:'unreachable',error:L('pairing.serviceUnavailable')}))
  const primary=$('#setPrimary'),hint=$('#primaryState')
  let current=false,changing=false,stopWatch,onClose,recovery,serial=0
  const temporary=r=>['dns','timeout','unreachable','failed','offline','locked','limit','busy'].includes(r.code)
@@ -16,7 +16,7 @@ const pairView=(()=>{
    tick(1000)
  }
  let clearCode=()=>{}
- network.onPairLock?.(()=>clearCode('屏幕已锁定，组网码已隐藏。'))
+ network.onPairLock?.(()=>clearCode(L('pairing.locked')))
  modal.addEventListener('close',()=>{
    clearCode('')
    stopWatch?.()
@@ -27,13 +27,13 @@ const pairView=(()=>{
    recovery=null
    current=!!r.primary
    showRotation(current?r.rotation:null)
-   primary.textContent=current?'取消主设备':r.assigned?'改用本机':'设为主设备'
-   hint.textContent=current?'本机为主设备':r.assigned?'已有主设备，重新登录可将授权转移到本机。':'每个账号一台主设备，设置时需要重新登录。'
+   primary.textContent=current?L('pairing.unset'):r.assigned?L('pairing.transfer'):L('settings.setPrimary')
+   hint.textContent=current?L('pairing.primary'):r.assigned?L('pairing.transferHint'):L('pairing.primaryHint')
  }
  let cachedKey='',until=0
  function invalidate(){
    serial++;until=0;cachedKey='';current=false;recovery=null
-   primary.disabled=true;primary.textContent='设为主设备'
+   primary.disabled=true;primary.textContent=L('settings.setPrimary')
    hint.textContent='';showRotation(null)
  }
  async function status(){
@@ -46,7 +46,7 @@ const pairView=(()=>{
    if(!data.self?.nodeId||data.state!=='Running'){
      current=false
      primary.disabled=true
-     hint.textContent='请先连接本机。'
+     hint.textContent=L('pairing.connectFirst')
      return
    }
    primary.disabled=true
@@ -57,8 +57,8 @@ const pairView=(()=>{
      else{
        until=0
        recovery=r.login?manager.authorize:status
-       primary.textContent=r.login?'登录账号':'重试'
-       hint.textContent=r.error||'暂时无法获取主设备状态。'
+       primary.textContent=r.login?L('pairing.signIn'):L('common.retry')
+       hint.textContent=r.error||L('pairing.unavailable')
      }
    }
  }
@@ -66,12 +66,12 @@ const pairView=(()=>{
    if(recovery)return recovery()
    until=0;serial++
    changing=primary.disabled=true
-   hint.textContent=current?'正在核对设备…':'请重新登录确认身份…'
+   hint.textContent=current?L('pairing.checking'):L('pairing.signingIn')
    const r=await call(current?'unsetPrimary':'setPrimary')
    changing=primary.disabled=false
    if(r.error||r.login){
-     hint.textContent=r.error||'请重新登录确认身份。'
-     if(r.login){recovery=manager.authorize;primary.textContent='登录账号'}
+     hint.textContent=r.error||L('pairing.verify')
+     if(r.login){recovery=manager.authorize;primary.textContent=L('pairing.signIn')}
      return
    }
    if(r.cancel){await status();return}
@@ -81,8 +81,8 @@ const pairView=(()=>{
  }
  function stages(box,index){
    const progress=el('ol',null,'pair-stages')
-   progress.setAttribute('aria-label','配对进度')
-   for(const [i,label] of ['已生成','待确认','已批准','已上线'].entries()){
+   progress.setAttribute('aria-label',L('pairing.progress'))
+   for(const [i,label] of [L('pairing.generated'),L('common.pending'),L('pairing.approved'),L('pairing.online')].entries()){
      const li=el('li',(i<index?'✓ ':'')+label)
      if(i===index)li.setAttribute('aria-current','step')
      progress.append(li)
@@ -92,23 +92,23 @@ const pairView=(()=>{
  }
  function offer(){
    const box=el('div',null,'pair-block')
-   const progress=el('small','正在生成组网码…')
+   const progress=el('small',L('pairing.generating'))
    progress.setAttribute('role','status')
    box.append(progress)
    async function issue(){
      if(!box.isConnected||!modal.open)return
      box.replaceChildren(progress)
-     progress.textContent='正在生成组网码…'
-     const timer=setTimeout(()=>{progress.textContent='正在等待服务器响应…'},3000)
+     progress.textContent=L('pairing.generating')
+     const timer=setTimeout(()=>{progress.textContent=L('pairing.waiting')},3000)
      const r=await call('issue')
      clearTimeout(timer)
      if(!box.isConnected||!modal.open){if(r.ok)call('cancel',{ref:r.invite});return}
      if(r.ok){host(box,r);return}
-     progress.textContent=r.error||'暂时无法生成组网码。'
-     if(r.code==='primary'||r.login)box.append(button('查看主设备设置',()=>{
+     progress.textContent=r.error||L('pairing.failed')
+     if(r.code==='primary'||r.login)box.append(button(L('pairing.primarySettings'),()=>{
        modal.close();page('settings');section('identity');primary.scrollIntoView({block:'center'})
      },'link'))
-     else box.append(button('重试',issue))
+     else box.append(button(L('common.retry'),issue))
    }
    queueMicrotask(()=>{const extra=content.querySelector('.setup-extra');if(extra)extra.hidden=false;issue()})
    return box
@@ -122,73 +122,73 @@ const pairView=(()=>{
    stopWatch=()=>{onState=null;network.call('stopPolling').catch(()=>{})}
    onState=async({result:r,expired,delay})=>{
      if(!progress.isConnected||!modal.open)return stopWatch()
-     if(expired){stopWatch();finish('配对已过期，请重新生成组网码。');return}
+     if(expired){stopWatch();finish(L('pairing.expired'));return}
      if(!r?.ok){
-       if(!r||!temporary(r)){stopWatch();finish(r?.error||'配对已结束。');return}
-       progress.textContent=r.error+' '+Math.ceil(delay/1000)+' 秒后重试'
+       if(!r||!temporary(r)){stopWatch();finish(r?.error||L('pairing.ended'));return}
+       progress.textContent=L('pairing.retryAfter',{message:r.error,count:Math.ceil(delay/1000)})
        return
      }
-     progress.textContent=op==='pending'&&r.state==='waiting'?'':'剩余 '+Math.max(0,Math.ceil((end-Date.now())/1000))+' 秒'
+     progress.textContent=op==='pending'&&r.state==='waiting'?'':L('pairing.seconds',{count:Math.max(0,Math.ceil((end-Date.now())/1000))})
      const listener=onState
      if(await receive(r)===false&&listener===onState)stopWatch()
    }
-   network.call('watchPair',{id,op,until:end,...fields}).catch(()=>{if(id===watchId&&onState)finish('配对服务暂不可用。')})
+   network.call('watchPair',{id,op,until:end,...fields}).catch(()=>{if(id===watchId&&onState)finish(L('pairing.serviceOffline'))})
  }
  function approved(box,id,os,invite){
    content.querySelector('.feedback')?.remove()
    stopWatch?.();onClose=null
-   const state=el('strong','已批准，等待设备上线')
+   const state=el('strong',L('pairing.waitingDevice'))
    box.replaceChildren(state);stages(box,2);state.setAttribute('role','status')
    if(os==='server'){
-     state.textContent='已批准服务器，正在等待 Agent 上报…'
+     state.textContent=L('pairing.waitingAgent')
      const progress=el('small')
      box.append(progress)
      const finish=()=>{
-       state.textContent='已批准，暂未确认服务器上线'
-       progress.textContent='请查看设备列表和服务器 Agent 状态，无需重新配对。'
+       state.textContent=L('pairing.unconfirmedServer')
+       progress.textContent=L('pairing.checkAgent')
        fleet.sync(true)
      }
      poll('pending',Date.now()+120000,progress,r=>{
        if(r.state==='starting')return
        if(r.state!=='online'||!r.nodeId){finish();return false}
        stages(box,3)
-       state.textContent=r.name+' 已上线'
-       progress.textContent='可在设备详情查看服务和授权端口。'
+       state.textContent=L('pairing.joined',{name:r.name})
+       progress.textContent=L('pairing.viewDetails')
        fleet.sync(true)
        return false
      },finish,{invite,followServer:true})
      return
    }
-   if(!id){box.append(el('small','暂未获取节点编号，请在设备列表核对。'));return}
+   if(!id){box.append(el('small',L('pairing.missingId')));return}
    const owner=data.self?.nodeId,site=data.siteId,deadline=Date.now()+60000
    watch(async()=>{
      await refresh()
      if(!state.isConnected)return false
      if(site!==data.siteId||owner!==data.self?.nodeId||Date.now()>deadline){
-       state.textContent='已批准，上线待确认。请查看设备列表。';return false
+       state.textContent=L('pairing.pending');return false
      }
      if(data.state==='Running'&&!data.stale&&data.self?.online&&data.peers?.some(n=>n.nodeId===id&&n.online)){
-       state.textContent='已批准，新设备已上线';stages(box,3);return false
+       state.textContent=L('pairing.connected');stages(box,3);return false
      }
    })
  }
  function host(box,invitation){
    onClose=()=>call('cancel',{ref:invitation.invite})
    const note=el('small'),actions=el('div',null,'actions')
-   const cancel=button('取消配对',async()=>{
+   const cancel=button(L('audit.cancelPair'),async()=>{
      const r=await call('cancel',{ref:invitation.invite})
      if(r.ok){onClose=null;stopWatch();modal.close()}else notify(r.error)
    })
-   const copy=button('复制组网码',async()=>{
+   const copy=button(L('pairing.copy'),async()=>{
      const r=await call('copyGroup')
-     notify(r.ok?'已复制，请通过可信渠道发送。':r.error)
+     notify(r.ok?L('pairing.copied'):r.error)
    })
    actions.append(copy,cancel)
    const codes=el('div',null,'pair-codes')
    if(invitation.qr){
      const canvas=el('canvas'),rows=invitation.qr,size=rows.length+8
      canvas.width=canvas.height=size*5
-     canvas.setAttribute('aria-label','使用屿连 Android 客户端扫描此码')
+     canvas.setAttribute('aria-label',L('pairing.scan'))
      const ctx=canvas.getContext('2d')
      ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height)
      ctx.fillStyle='#000'
@@ -198,7 +198,7 @@ const pairView=(()=>{
    codes.append(el('code',invitation.group,'group-code'))
    box.replaceChildren(codes,note,actions)
    clearCode('')
-   const timeout=setTimeout(()=>clearCode('组网码已失效。'),Math.max(0,invitation.until-Date.now()))
+   const timeout=setTimeout(()=>clearCode(L('pairing.invalid')),Math.max(0,invitation.until-Date.now()))
    clearCode=message=>{
      clearTimeout(timeout)
      codes.replaceChildren(el('small',message))
@@ -210,34 +210,34 @@ const pairView=(()=>{
    box.append(progress);stages(box,0)
    function remaining(){
      const s=Math.max(0,Math.ceil((invitation.until-Date.now())/1000))
-     note.textContent='等待新设备 · '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+' 后失效'
+     note.textContent=L('pairing.countdown',{minutes:Math.floor(s/60),seconds:String(s%60).padStart(2,'0')})
    }
    remaining()
    poll('pending',invitation.until,progress,r=>{
      if(submitting)return
-     if(r.reserved||r.state!=='waiting')clearCode('组网码已使用，等待新设备提交请求。')
-     if(r.state==='uncertain'){onClose=null;box.replaceChildren(el('strong','注册结果待核对，请先查看设备列表并在新设备重连。避免重复注册。'));return false}
+     if(r.reserved||r.state!=='waiting')clearCode(L('pairing.used'))
+     if(r.state==='uncertain'){onClose=null;box.replaceChildren(el('strong',L('pairing.unknown')));return false}
      if(r.state==='approved'){approved(box,r.nodeId,r.os,invitation.invite);return false}
      if(['failed','rejected'].includes(r.state)){
        onClose=null
-       box.replaceChildren(el('strong',({approved:'已批准，等待设备上线',failed:'注册失败，请重新生成组网码。',rejected:'请求已拒绝或核对次数已用完。'})[r.state]))
-       box.append(button('重新配对',()=>box.replaceWith(offer())));return false
+       box.replaceChildren(el('strong',({approved:L('pairing.waitingDevice'),failed:L('pairing.registrationFailed'),rejected:L('pairing.rejected')})[r.state]))
+       box.append(button(L('pairing.retry'),()=>box.replaceWith(offer())));return false
      }
-     if(r.state==='ended'){onClose=null;box.replaceChildren(el('p','配对已结束。'),button('重新配对',()=>box.replaceWith(offer())));return false}
+     if(r.state==='ended'){onClose=null;box.replaceChildren(el('p',L('pairing.ended')),button(L('pairing.retry'),()=>box.replaceWith(offer())));return false}
      if(r.state==='waiting'){remaining();return}
      if(r.state==='requested'&&reconcile){reconcile();reconcile=null}
      if(r.state!=='requested'||requested)return
      requested=true
      content.querySelector('.feedback')?.remove()
      const extra=content.querySelector('.setup-extra');if(extra)extra.hidden=true
-     const approve=button('允许加入',()=>decide('approve'),'primary')
-     const reject=button('拒绝',()=>decide('reject'),'danger')
+     const approve=button(L('pairing.approve'),()=>decide('approve'),'primary')
+     const reject=button(L('audit.denied'),()=>decide('reject'),'danger')
      async function decide(op){
        if(reject.disabled||submitting)return
        submitting=true
        approve.disabled=reject.disabled=true
-       note.textContent=op==='approve'?'正在核对授权并提交请求…':'正在拒绝请求…'
-       approve.textContent=op==='approve'?'正在批准…':'允许加入'
+       note.textContent=op==='approve'?L('pairing.submitting'):L('pairing.rejecting')
+       approve.textContent=op==='approve'?L('pairing.approving'):L('pairing.approve')
        const result=await call(op,{ref:r.ref,server:r.os==='server'})
        submitting=false
        if(!approve.isConnected)return
@@ -245,84 +245,84 @@ const pairView=(()=>{
          if(op==='approve'){approved(box,result.nodeId,r.os,invitation.invite);return}
          onClose=null
          stopWatch()
-         box.replaceChildren(el('strong','已拒绝请求'),button('重新配对',()=>box.replaceWith(offer())))
+         box.replaceChildren(el('strong',L('pairing.denied')),button(L('pairing.retry'),()=>box.replaceWith(offer())))
          await refresh()
        }else if(temporary(result)&&result.code!=='locked'){
-         note.textContent='提交结果待确认，正在查询服务端…'
+         note.textContent=L('pairing.checkingResult')
          reconcile=()=>{
            approve.disabled=reject.disabled=false
-           approve.textContent='允许加入';note.textContent='请求仍待处理，请再次核对后确认。'
+           approve.textContent=L('pairing.approve');note.textContent=L('pairing.stillPending')
          }
        }else{
          approve.disabled=reject.disabled=false
-         approve.textContent='允许加入'
-         note.textContent=result.cancel?'尚未批准，可继续核对或拒绝。':result.error||'未能完成操作，请重试。'
+         approve.textContent=L('pairing.approve')
+         note.textContent=result.cancel?L('pairing.awaiting'):result.error||L('pairing.actionFailed')
        }
      }
      note.textContent=''
      note.setAttribute('role','status')
      actions.replaceChildren(reject,approve)
-     box.replaceChildren(el('strong',r.name+' · '+(r.os==='server'?(r.kind==='native'?'Linux 服务器 · 原生网卡':'Docker 服务器'):r.os==='win32'?'Windows':r.os==='android'?'Android':'Linux')),
-       el('small',r.kind==='native'?'接入宿主机，默认未授权端口。':r.os==='server'?'服务映射：'+(r.routes||'无')+'。未新增端口授权。':'只批准自己正在操作的设备。新设备可按当前策略访问同账号的个人设备。'),note,progress,actions)
+     box.replaceChildren(el('strong',r.name+' · '+(r.os==='server'?(r.kind==='native'?L('pairing.native'):L('pairing.docker')):r.os==='win32'?'Windows':r.os==='android'?'Android':'Linux')),
+       el('small',r.kind==='native'?L('pairing.hostHint'):r.os==='server'?L('pairing.mappings',{routes:r.routes||L('common.none')}):L('pairing.reviewHint')),note,progress,actions)
      stages(box,1)
    },message=>{
      onClose=null
-     box.replaceChildren(el('p',message),button('重新配对',()=>box.replaceWith(offer())))
+     box.replaceChildren(el('p',message),button(L('pairing.retry'),()=>box.replaceWith(offer())))
    },{invite:invitation.invite})
  }
  function retry(){
-   panel('加入网络')
+   panel(L('pairing.join'))
    const target=el('input')
-   target.placeholder='粘贴组网码'
+   target.placeholder=L('pairing.paste')
    target.oninput=()=>{
-     go.textContent=target.value.trim()?'请求加入':'登录并注册设备'
+     go.textContent=target.value.trim()?L('pairing.request'):L('pairing.register')
      if(isGroupCode(target.value))go.click()
    }
-   const go=button('登录并注册设备',async()=>{
+   const go=button(L('pairing.register'),async()=>{
      if(!target.value.trim()){modal.close();return perform('login')}
      target.disabled=go.disabled=true
-     go.textContent='正在请求配对…'
+     go.textContent=L('pairing.requesting')
      const r=await call('reserve',{target:target.value})
      target.disabled=go.disabled=false
-     go.textContent='请求配对'
+     go.textContent=L('audit.request')
      if(!go.isConnected||!modal.open){if(r.ok)call('withdraw');return}
-     if(!r.ok){notify(r.error||'已取消配对。');return}
+     if(!r.ok){notify(r.error||L('pairing.cancelled'));return}
      showGuest(r)
    },'primary')
-   content.append(el('small','输入组网码后自动请求加入。'),target,go)
+   content.append(el('small',L('pairing.automatic')),target,go)
  }
  async function attach(){
-   panel('加入网络')
-   content.append(el('p','正在发送本机注册请求…'))
+   panel(L('pairing.join'))
+   content.append(el('p',L('pairing.submittingDevice')))
    showGuest(await call('attach'))
  }
  function showGuest(r){
    if(!modal.open){if(r.ok)call('withdraw');return}
-   if(!r.ok){content.replaceChildren(el('p',r.error||'配对失败'),button('重新配对',retry));return}
-   if(r.state==='approved'){onClose=null;modal.close();notify('已确认注册，正在恢复连接。');refresh();return}
+   if(!r.ok){content.replaceChildren(el('p',r.error||L('audit.failed')),button(L('pairing.retry'),retry));return}
+   if(r.state==='approved'){onClose=null;modal.close();notify(L('pairing.resuming'));refresh();return}
    if(r.state==='registering'||r.state==='uncertain'){
-     content.replaceChildren(el('p','注册请求已提交，请先核对设备列表。'),button('重新查询',attach));return
+     content.replaceChildren(el('p',L('pairing.submitted')),button(L('pairing.query'),attach));return
    }
-   if(!r.match){content.replaceChildren(el('p',r.state==='rejected'?'主设备已拒绝':'请求未完成'),button('重新配对',retry));return}
+   if(!r.match){content.replaceChildren(el('p',r.state==='rejected'?L('pairing.refused'):L('pairing.incomplete')),button(L('pairing.retry'),retry));return}
    onClose=()=>call('withdraw')
-   const cancel=button('撤回请求',async()=>{
+   const cancel=button(L('pairing.withdraw'),async()=>{
      const result=await call('withdraw')
      if(!result.ok){notify(result.error);return}
      onClose=null
      modal.close()
    })
-   content.replaceChildren(el('p','等待主设备批准加入…'),cancel)
+   content.replaceChildren(el('p',L('pairing.waitingApproval')),cancel)
    const progress=el('small')
    content.append(progress)
    function finish(message){
      onClose=null
-     content.replaceChildren(el('p',message),button('重新配对',retry))
+     content.replaceChildren(el('p',message),button(L('pairing.retry'),retry))
    }
    poll('poll',r.until,progress,async next=>{
-     if(next.state==='approved'){onClose=null;modal.close();notify('配对成功，正在连接网络。');await refresh();return false}
-     if(next.state==='uncertain'){finish('注册结果待核对，请先重连并查看设备列表。');return false}
+     if(next.state==='approved'){onClose=null;modal.close();notify(L('pairing.success'));await refresh();return false}
+     if(next.state==='uncertain'){finish(L('pairing.checkResult'));return false}
      if(!next.ok||['failed','rejected'].includes(next.state)){
-       finish(next.state==='rejected'?'主设备已拒绝':'注册失败，请重新配对。')
+       finish(next.state==='rejected'?L('pairing.refused'):L('pairing.startOver'))
        return false
      }
    },finish)

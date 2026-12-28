@@ -19,21 +19,16 @@ export function deviceGroups(db){
   db.prepare('DELETE FROM group_rules WHERE gid=?').run(id)
   db.prepare('DELETE FROM device_groups WHERE id=?').run(id)
  }
- function atomic(fn){
-  db.exec('BEGIN IMMEDIATE')
-  try{fn();db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}
- }
+ // Called only by the policy transaction after controller readback.
  function forget(id){
-  atomic(()=>{
    for(const group of list()){
     if(!group.ids.includes(id))continue
     const ids=group.ids.filter(i=>i!==id)
     if(!ids.length)remove(group.id)
     else db.prepare('UPDATE device_groups SET members=? WHERE id=?').run(JSON.stringify(ids),group.id)
    }
-  })
  }
- async function edit(s,subject,c,{one,binding,access,write}){
+ async function edit(s,subject,c,{one,binding,access,write,peers}){
   ensure(s.rev===c.revision,409,'stale')
   const current=list(),previous=current.find(g=>g.id===c.group)
   ensure(!c.group||previous,409,'stale')
@@ -58,13 +53,14 @@ export function deviceGroups(db){
    if(ids.some(id=>!existing.includes(id)))ensure(n.online&&row.seen>Date.now()-95000,409,'stale')
    p=change(p,r.server,s.devices,r.port,ids,{owner,reverse,proto:r.proto})
   }
-  if(p!==s.p)await write(s,p)
-  atomic(()=>{
-   if(deleting)remove(previous.id)
-   else db.prepare('INSERT INTO device_groups VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET label=excluded.label,members=excluded.members')
-     .run(previous?.id||randomUUID(),label,JSON.stringify(ids))
-  })
+  const next=peers.regroup(s,previous,ids,p)
+  await write(s,next.p,{peers:next.peers,edit:{id:previous?.id||randomUUID(),deleting,label,ids}})
   return {ok:true}
  }
- return {list,assignment,forget,edit,drop:name=>db.prepare('DELETE FROM group_rules WHERE server=?').run(name)}
+ function save({id,deleting,label,ids}){
+  if(deleting)remove(id)
+  else db.prepare('INSERT INTO device_groups VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET label=excluded.label,members=excluded.members')
+    .run(id,label,JSON.stringify(ids))
+ }
+ return {list,assignment,forget,edit,save,drop:name=>db.prepare('DELETE FROM group_rules WHERE server=?').run(name)}
 }

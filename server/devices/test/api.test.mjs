@@ -74,7 +74,8 @@ test('signed OIDC callback requires nonce/state, allowed group and single-use fl
    const input=b64({alg:'RS256',kid:'1'})+'.'+b64({iss:issuer,sub:'me',aud:'test',groups:[group],auth_time:now-age,iat:now,exp:now+300,nonce})
    return Response.json({access_token:'test',token_type:'Bearer',id_token:input+'.'+sign('RSA-SHA256',Buffer.from(input),privateKey).toString('base64url')})
  }
- const auth=sessions({origin,issuer,group:'net-users'},async()=>cfg)
+ let boundary=0
+ const auth=sessions({origin,issuer,group:'net-users',cutoff:who=>who===subject?boundary:0},async()=>cfg)
  const res={writeHead(status,headers){this.headers=headers},end(){}}
  let age=0
  async function flow(silent=false,step=false){
@@ -101,7 +102,27 @@ test('signed OIDC callback requires nonce/state, allowed group and single-use fl
  const fresh={headers:{cookie:res.headers['set-cookie'][0].split(';')[0]}}
  auth.consumeStep(fresh)
  assert.throws(()=>auth.consumeStep(fresh),/reauth/)
- auth.clear(req);assert.throws(()=>auth.subject(req))
+ auth.revoke(subject,fresh)
+ assert.throws(()=>auth.subject(req),/login/)
+ assert.equal(auth.subject(fresh),subject)
+ const pending=await flow(true)
+ boundary=Math.floor(Date.now()/1000)+1
+ await pending()
+ assert.equal(res.headers.location,prefix+'required')
+ boundary=Math.floor(Date.now()/1000)
+ age=100
+ await (await flow(true))()
+ assert.equal(res.headers.location,prefix+'required')
+ await (await flow())()
+ assert.equal(new URL(res.headers.location).searchParams.get('prompt'),'login')
+ age=0
+ await (await flow(true))()
+ assert.equal(res.headers.location,prefix+'complete')
+ const renewed={headers:{cookie:res.headers['set-cookie'][0].split(';')[0]}}
+ assert.equal(auth.subject(renewed),subject)
+ auth.clear(renewed)
+ assert.throws(()=>auth.subject(renewed),/login/)
+ boundary=0
  group='other'
  await assert.rejects((await flow())(),/forbidden/)
  group='net-users'

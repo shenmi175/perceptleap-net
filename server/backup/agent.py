@@ -17,6 +17,9 @@ from archive import BASE, LIMIT, M, encode, require, seal, sha, snapshot
 ROOT = Path('/var/lib/isletlink-backup')
 CONF = Path('/etc/isletlink-backup')
 ZONE = dt.timezone(dt.timedelta(hours=8))
+# The old desktop reads failure as a label. Store stable codes and keep the
+# v1 label on the wire while earlier clients and old manifests are supported.
+V1_FAILURE = {'busy':'部署或轮换中，请稍后重试','snapshot':'请检查空间、限额与快照一致性'}
 
 
 def following(s,now):
@@ -130,7 +133,7 @@ class Agent:
                 except Exception as e:
                     traceback.print_exc()
                     s = self.load()
-                    s['failure'] = '部署或轮换中，请稍后重试' if isinstance(e,BlockingIOError) else '请检查空间、限额与快照一致性'
+                    s['failure'] = 'busy' if isinstance(e,BlockingIOError) else 'snapshot'
                     if op=='tick':
                         s['next']=now+300
                     self.save(s)
@@ -144,7 +147,10 @@ class Agent:
         return self.status(s)
 
     def status(self,s):
+        value=s.get('failure','')
+        code=value if value in V1_FAILURE else next((k for k,v in V1_FAILURE.items() if v==value),'')
         return {**{k:v for k,v in s.items() if k not in ('keys','site')},
+                'failureCode':code,'failure':V1_FAILURE.get(code,value),
                 'ok':True,'used':sum(p['size'] for p in s['points']),'ready':'keys' in s}
 
 

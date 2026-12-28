@@ -15,7 +15,13 @@ cleanup(){
 }
 trap cleanup EXIT
 trap "exit 143" TERM INT
-docker network create --internal "$name" >/dev/null
+source tests/lab-network.sh
+mobile=()
+if [[ ${ISLET_MOBILE_LAB:-0} == 1 ]];then
+ CGO_ENABLED=0 go test -c -o "$work/bridge.test" mobile/android/bridge/*.go
+ mobile=(--tmpfs /tmp:mode=0700 -v "$work/bridge.test:/bridge.test:ro" -e MOBILE_LAB=1)
+fi
+lab_network "$name"
 common=(--network "$name" --pull=never --log-opt max-size=1m)
 docker run -d "${common[@]}" --name "$name-control" -v "$PWD/.cache/headscale-0298:/bin/hs:ro" "$base" sleep 900 >/dev/null
 ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$name-control")
@@ -51,7 +57,7 @@ sleep 1
 docker exec -d "$name-guest" sh -c "/engine/tailscale up --hostname=lab-new --login-server=$url --netfilter-mode=off --timeout=60s --json >/tmp/reg"
 sleep 3
 docker exec "$name-guest" /engine/tailscale status --json > "$work/status"
-docker run --rm "${common[@]}" --read-only --cap-drop ALL \
+docker run --rm "${common[@]}" "${mobile[@]}" --read-only --cap-drop ALL \
   -e LAB_URL="$url" -e NODE_EXTRA_CA_CERTS=/lab.crt -v "$work/key-api:/lab-token:ro" -v "$work/status:/status:ro" \
   -v "$PWD/desktop/pair-keys.js:/lab-keys.cjs:ro" -v "$PWD/server/devices:/api:ro" node:22.17.0-alpine3.22 node /api/test/pair-lab.mjs
 sleep 2

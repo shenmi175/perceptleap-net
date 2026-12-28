@@ -81,8 +81,11 @@ const assert=require('node:assert/strict')
      await p.click('#workspace [data-open=addDevice]')
      await p.waitForSelector('.group-code:text("net.test/ABCD-EFGH-2345")')
      await p.waitForSelector('.pair-codes canvas')
-     const size=await p.locator('.pair-codes canvas').boundingBox()
-     assert(size.width>=170&&size.width===size.height)
+     // Compare CSS box dimensions without animation transforms or subpixel rounding.
+     const size=await p.locator('.pair-codes canvas').evaluate(el=>({
+       width:el.clientWidth,height:el.clientHeight,square:el.width===el.height
+     }))
+     assert(size.width>=170&&size.width===size.height&&size.square,JSON.stringify(size))
      assert(await p.locator('.pair-block').evaluate(n=>n.scrollWidth<=n.clientWidth+1))
    }
    await issue()

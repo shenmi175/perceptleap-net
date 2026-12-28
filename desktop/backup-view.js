@@ -6,25 +6,27 @@ function setupBackup(prefs){
  const message=root.querySelector('p'),points=el('points'),plan=el('plan')
  let generation=0,state,login=false,busy=false,dirty=false,next=0
  plan.addEventListener('input',()=>{dirty=true})
- const when=t=>t?new Date(t*1000).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}):'—'
- const size=n=>n<1048576?Math.ceil(n/1024)+' KiB':(n/1048576).toFixed(2)+' MiB'
- function render(s){
-   state=s;dirty=false
-   plan.hidden=false
-   el('enabled').checked=s.enabled
-   for(const key of ['keep','period','time'])el(key).value=s[key]
+ const when=t=>t?new Date(t*1000).toLocaleString(L.locale,{timeZone:'Asia/Shanghai',hour12:false}):'—'
+ const size=n=>n<1048576?L.number(Math.ceil(n/1024))+' KiB':L.number(n/1048576,{minimumFractionDigits:2,maximumFractionDigits:2})+' MiB'
+ function render(s,translate=false){
+   if(!translate){
+     state=s;dirty=false
+     plan.hidden=false
+     el('enabled').checked=s.enabled
+     for(const key of ['keep','period','time'])el(key).value=s[key]
+   }
    el('passwords').hidden=s.ready
-   el('summary').textContent=(s.enabled?'已开启':'已关闭')+' · '+size(s.used)+' / 64 MiB · 下次 '+when(s.next)+' (UTC+8)'
-   el('refresh').textContent='刷新'
+   el('summary').textContent=L('backup.status',{state:s.enabled?L('common.on'):L('common.off'),size:size(s.used),time:when(s.next)})
+   el('refresh').textContent=L('common.refresh')
    points.replaceChildren()
    for(const entry of s.points){
      const row=document.createElement('div'),name=document.createElement('span')
      name.textContent=when(entry.at)
      const detail=document.createElement('small')
-     detail.textContent=({manual:'手动',scheduled:'定时',initial:'首次'})[entry.source]+' · '+size(entry.size)+' · 格式 v1'
+     detail.textContent=L('backup.entry',{kind:({manual:L('backup.manual'),scheduled:L('backup.scheduled'),initial:L('backup.initial')})[entry.source],size:size(entry.size)})
      name.append(detail)
      row.append(name)
-     for(const [op,title] of [['check','预检'],['export','导出']]){
+     for(const [op,title] of [['check',L('backup.preflight')],['export',L('backup.export')]]){
        const b=document.createElement('button')
        b.textContent=title
        b.onclick=()=>run(op,entry.id)
@@ -32,7 +34,9 @@ function setupBackup(prefs){
      }
      points.append(row)
    }
-   message.textContent=s.failure?'上次未完成 · '+s.failure:s.points.length?'最近成功 '+when(s.points[0].at)+' · 建议导出到其他设备。':'暂无恢复点。首次开启会立即备份。'
+   const code=s.failureCode||Object.keys(L.v1.backup).find(k=>L.v1.backup[k]===s.failure)
+   const reason=code==='busy'?L('backup.failureBusy'):code==='snapshot'?L('backup.failureSnapshot'):s.failure
+   message.textContent=reason?L('backup.failure',{reason}):s.points.length?L('backup.lastSuccess',{time:when(s.points[0].at)}):L('backup.empty')
  }
  async function run(op,id,passive=false){
    if(busy||passive&&(dirty||login||Date.now()<next))return
@@ -46,35 +50,36 @@ function setupBackup(prefs){
      if(add&&!state.ready){
        input.password=el('pass').value
        if(input.password.trim().length<16||input.password!==el('repeat').value){
-         message.textContent='请两次输入相同的恢复口令，至少 16 个字符。'
+         message.textContent=L('backup.mismatch')
          return
        }
      }
      const retired=state.points.slice((op==='manual'?state.keep:keep)-Number(add))
-     if(retired.length)input.warning='将淘汰 '+retired.map(p=>when(p.at)).join('、')+'。'
+     if(retired.length)input.warning=L('backup.retire',{points:L.list(retired.map(p=>when(p.at)))})
    }
    busy=true
    root.inert=!passive
    if(!passive)el('pass').value=el('repeat').value=''
-   message.textContent='正在处理…'
+   message.textContent=L('common.processing')
    try{
      const r=await network.call('backup',input)
      if(generation!==current)return
-     if(passive&&dirty){message.textContent='已保留未提交的修改。';return}
-     if(r.cancel){message.textContent='操作已取消。';return}
+     if(passive&&dirty){message.textContent=L('backup.preserved');return}
+     if(r.cancel){message.textContent=L('common.cancelled');return}
      if(!r.ok){
        if(r.denied){root.hidden=true;plan.hidden=true;return}
        login=!!r.login
        plan.hidden=true
-       el('summary').textContent='状态未知'
-       el('refresh').textContent=login?'验证备份权限':'重试'
-       message.textContent=login?'仅备份管理员需要验证，不影响组网。':r.error
+       el('summary').textContent=L('common.unknownStatus')
+       el('refresh').textContent=login?L('backup.verify'):L('common.retry')
+       message.textContent=login?L('backup.verifyHint'):r.error
        return
      }
      login=false
-     if(r.saved)message.textContent='加密包已导出。请在异机完成解密预检。'
-     else if(r.checked)message.textContent='服务器文件大小与摘要一致。解密和数据库校验需在离线端执行。'
-     else render(r)
+     if(r.saved)message.textContent=L('backup.exported')
+     else if(r.checked)message.textContent=L('backup.verified')
+     else if(Array.isArray(r.points))render(r)
+     else message.textContent=L('errors.backupUnknown')
    }finally{busy=false;root.inert=false}
  }
  for(const [name,op] of [['refresh','status'],['save','save'],['manual','manual']])el(name).onclick=()=>run(op)
@@ -84,9 +89,15 @@ function setupBackup(prefs){
    generation++;state=null;login=false;dirty=false;next=0
    el('pass').value=el('repeat').value=''
    plan.hidden=true;points.replaceChildren()
-   el('summary').textContent='仅备份屿连站点，独立身份服务另行管理。'
-   el('refresh').textContent='查看备份'
-   message.textContent='仅服务器备份管理员可用。'
+   el('summary').textContent=L('backup.scope')
+   el('refresh').textContent=L('backup.list')
+   message.textContent=L('backup.restricted')
  }
+ L.onChange(()=>{
+   if(busy||root.hidden)return
+   if(state&&!plan.hidden)render(state,true)
+   else if(login){message.textContent=L('backup.verifyHint');el('refresh').textContent=L('backup.verify')}
+   else {el('summary').textContent=L('backup.scope');el('refresh').textContent=L('backup.list');message.textContent=L('backup.restricted')}
+ })
  return sync
 }
