@@ -55,6 +55,7 @@ cpj="$jar:$tmp/islet.jar:$d/zxing.jar"
 javac --release 11 -encoding UTF-8 -cp "$cpj" -d "$tmp/classes" "${sources[@]}"
 javac --release 11 -cp "$tmp/classes:$cpj" -d "$tmp/test" "$src"/tests/*.java
 java -ea -cp "$tmp/test:$tmp/classes:$cpj" link.islet.app.JoinTest
+java -ea -cp "$tmp/test:$tmp/classes:$cpj" link.islet.app.UpdateTransferTest
 node -e "console.log(require('./desktop/qr')('isletlink://pair/net.test.org/000000000/'+'ab'.repeat(32)+'#ABCDEFGH2345').join('\n'))" > "$tmp/matrix"
 java -ea -cp "$tmp/test:$tmp/classes:$cpj" link.islet.app.QrTest "$tmp/matrix"
 jar cf "$tmp/java.jar" -C "$tmp/classes" .

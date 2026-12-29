@@ -8,6 +8,8 @@ def include(name, path):
 
 include('IsletLink',Path('LICENSE'))
 include('Go',Path(sys.argv[1])/'LICENSE')
+print('Google Material Design Icons, Copyright Google LLC (Apache-2.0).')
+print('Source: @material-design-icons/svg 0.14.15. Converted to Android VectorDrawable.')
 print('ZXing Core 3.5.3, Copyright ZXing authors')
 include('ZXing',Path('/usr/share/common-licenses/Apache-2.0'))
 for line in sorted(set(sys.stdin)):

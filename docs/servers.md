@@ -11,7 +11,7 @@
 
 两种模式都需要主设备批准。初次安装需要服务器本地管理权限，可用云控制台或 SSH。日常在桌面授权端口无需配置 SSH。不要在两个引擎上同时启动同一份身份。
 
-升级到 [v0.36.0](https://github.com/shenmi175/perceptleap-net/releases/tag/v0.36.0) 后，可在[访问策略](infrastructure-035.md)中管理个人设备和服务器之间的访问。接入已有 HTTP 应用也可使用 [NAS 私网 HTTPS 网关](../docker/nas/README.md)。原生 Agent 0.36.0 和 Docker Agent 0.8.0 的提示语言见[语言设置](localization.md)。
+升级到 [v0.37.0](https://github.com/shenmi175/perceptleap-net/releases/tag/v0.37.0) 后，可在[访问策略](infrastructure-035.md)中管理个人设备和服务器之间的访问。接入已有 HTTP 应用也可使用 [NAS 私网 HTTPS 网关](../docker/nas/README.md)。原生 Agent 0.37.0 和 Docker Agent 0.8.0 的提示语言见[语言设置](localization.md)。
 
 ## 授予服务器管理权限
 

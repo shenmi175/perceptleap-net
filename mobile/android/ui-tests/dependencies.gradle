@@ -1,0 +1,28 @@
+// Test-only classpath. Gradle never packages the app or reads signing material.
+repositories {
+    mavenCentral { content { excludeGroupByRegex("androidx.*") } }
+    google { content { includeGroupByRegex("androidx.*") } }
+}
+configurations {
+    libs {
+        attributes {
+            attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+            attribute(org.gradle.api.attributes.java.TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE,
+                objects.named(org.gradle.api.attributes.java.TargetJvmEnvironment, 'standard-jvm'))
+        }
+    }
+    image { transitive = false }
+    minimum { transitive = false }
+}
+dependencies {
+    libs 'junit:junit:4.13.2'
+    libs 'org.robolectric:robolectric:4.16'
+    minimum 'org.robolectric:android-all-instrumented:8.0.0_r4-robolectric-r1-i7'
+    image 'org.robolectric:android-all-instrumented:16-robolectric-13921718-i7'
+}
+tasks.register("resolve", Sync) {
+    from(configurations.libs) { into 'libs' }
+    from(configurations.image) { into 'sdk' }
+    from(configurations.minimum) { into 'sdk' }
+    into 'deps'
+}

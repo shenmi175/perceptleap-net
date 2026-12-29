@@ -167,7 +167,7 @@ final class Join {
         try{body.put("proof",new JSONObject(Libtailscale.pairProof(key,cmd.toString())));}
         finally{Arrays.fill(key,(byte)0);}
         String raw=new Join(e.origin,"").request("pair",body);
-        JSONObject dns=e.call("GET","dns-config",null);
+        JSONObject dns=Tunnel.dns(t)?e.call("GET","dns-config",null):new JSONObject();
         String fresh=e.status().toString();
         if(t!=Tunnel.active||!t.tun||t.ending)throw new IOException("offline");
         return new JSONArray(Libtailscale.projectServices(raw,fresh,dns.toString(),id));

@@ -125,13 +125,19 @@ final class Engine implements libtailscale.AppContext {
         return new JSONObject(new String(raw,UTF_8));
     }
     JSONObject status()throws Exception{return call("GET","status",null);}
-    void running(boolean enabled)throws Exception{
-        call("PATCH","prefs",new JSONObject().put("WantRunning",enabled).put("WantRunningSet",true));
+    void running(boolean enabled,boolean dns)throws Exception{
+        JSONObject mask=new JSONObject().put("WantRunning",enabled).put("WantRunningSet",true);
+        if(enabled)mask.put("CorpDNSSet",true).put("CorpDNS",dns);
+        call("PATCH","prefs",mask);
     }
-    void login()throws Exception{
+    void setDns(boolean enabled)throws Exception{
+        JSONObject prefs=call("PATCH","prefs",new JSONObject().put("CorpDNSSet",true).put("CorpDNS",enabled));
+        if(!prefs.has("CorpDNS")||prefs.getBoolean("CorpDNS")!=enabled)throw new IOException("dns");
+    }
+    void login(boolean dns)throws Exception{
         JSONObject mask=new JSONObject();
         for(String name:new String[]{"ControlURL","Hostname","CorpDNS","RouteAll","ShieldsUp"})mask.put(name+"Set",true);
-        mask.put("ControlURL",origin).put("Hostname",getDeviceName()).put("CorpDNS",true).put("RouteAll",false).put("ShieldsUp",true);
+        mask.put("ControlURL",origin).put("Hostname",getDeviceName()).put("CorpDNS",dns).put("RouteAll",false).put("ShieldsUp",true);
         JSONObject prefs=call("PATCH","prefs",mask);
         if(!origin.equals(prefs.optString("ControlURL")))throw new IOException("control");
         prefs.put("WantRunning",true);

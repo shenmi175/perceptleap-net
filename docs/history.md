@@ -4,6 +4,8 @@
 
 历史记录描述当时的实现。各平台独立构建，版本号与 GitHub 已发布附件可能不同。
 
+**[v0.37.0](https://github.com/shenmi175/perceptleap-net/releases/tag/v0.37.0)** 重构 [Android 客户端](../mobile/android/README.md)。独立设置页可调整外观、私网 DNS、连接恢复和更新偏好。设备支持搜索、收藏和路径检测。在线更新增加进度、暂停、续传和安装前复核。桌面、原生 Linux Agent 与手机版本同步，Docker Agent 继续使用 0.8.0。
+
 **[v0.36.0](https://github.com/shenmi175/perceptleap-net/releases/tag/v0.36.0)** 和 **[Docker Agent 0.8.0](https://github.com/shenmi175/perceptleap-net/releases/tag/agent-v0.8.0)** 带来[桌面、Android、安装器和运维工具的中英文支持](localization.md)，并包含下列 0.35.0 试用功能。已有站点请先备份并更新[设备服务](../server/devices/README.md)。
 
 [0.35.0 本地试用 · 全网策略、挂失、自动恢复与私网服务](infrastructure-035.md)

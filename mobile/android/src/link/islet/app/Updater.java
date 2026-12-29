@@ -1,121 +1,167 @@
 package link.islet.app;
 
-import android.app.*;
 import android.content.*;
-import android.content.pm.*;
-import android.net.Uri;
-import android.provider.Settings;
+import android.content.pm.PackageManager;
+import android.net.ConnectivityManager;
+import android.os.Handler;
+import android.os.Looper;
 import java.io.*;
-import java.net.URL;
-import java.security.MessageDigest;
-import java.util.*;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ExecutorService;
-import javax.net.ssl.HttpsURLConnection;
-import org.json.*;
-import libtailscale.Libtailscale;
+import java.util.concurrent.*;
+import static link.islet.app.UpdateTransfer.*;
 
+/** One process-wide operation. It holds the application context, never a window. */
 final class Updater {
-    private static final String ROOT="https://github.com/shenmi175/perceptleap-net/releases/";
-    private static final ExecutorService queue=Executors.newSingleThreadExecutor();
-    private static HttpsURLConnection open(String path)throws Exception{
-        URL url=new URL(ROOT+path);
-        for(int i=0;i<5;i++){
-            if(!"https".equals(url.getProtocol())||url.getUserInfo()!=null||url.getPort()!=-1||
-                !Arrays.asList("github.com","release-assets.githubusercontent.com","objects.githubusercontent.com").contains(url.getHost()))throw new IOException();
-            HttpsURLConnection c=(HttpsURLConnection)url.openConnection();
-            c.setInstanceFollowRedirects(false);c.setConnectTimeout(9000);c.setReadTimeout(20000);
-            c.setRequestProperty("Accept-Encoding","identity");
-            int status=c.getResponseCode();
-            if(status==200)return c;
-            String location=c.getHeaderField("Location");
-            c.disconnect();
-            if(status<301||status>308||location==null)throw new IOException();
-            url=new URL(url,location);
+    enum Step { IDLE, CHECKING, CURRENT, AVAILABLE, DOWNLOADING, PAUSED, VERIFYING, READY, ERROR }
+    static final class State {
+        final Step step;
+        final AndroidRelease release;
+        final int bytes;
+        final Issue issue;
+        State(Step step,AndroidRelease release,int bytes,Issue issue){
+            this.step=step;this.release=release;this.bytes=bytes;this.issue=issue;
         }
-        throw new IOException();
+        boolean busy(){return step==Step.CHECKING||step==Step.DOWNLOADING||step==Step.VERIFYING;}
+        boolean offered(){return release!=null&&step!=Step.CURRENT;}
     }
-    static boolean newer(String current,String next)throws Exception{
-        if(!next.matches("[0-9]{1,6}([.][0-9]{1,6}){2}"))throw new IOException();
-        String[] a=current.split("[.]"),b=next.split("[.]");
-        for(int i=0;i<3;i++){
-            int diff=Integer.parseInt(b[i])-Integer.parseInt(a[i]);
-            if(diff!=0)return diff>0;
+    private static final ExecutorService executor=Executors.newSingleThreadExecutor();
+    private static volatile State state=new State(Step.IDLE,null,0,null);
+    private static volatile UpdateTransfer current;
+    private static boolean initialized;
+    private static final long DAY=86400000L;
+    private static final String CACHE="envelope";
+    static State state(){return state;}
+    static String version(Context context){
+        try{return context.getPackageManager().getPackageInfo(context.getPackageName(),0).versionName;}
+        catch(PackageManager.NameNotFoundException e){return "";}
+    }
+    static boolean newer(String current,String next)throws IOException{return AndroidRelease.newer(current,next);}
+    static SharedPreferences prefs(Context c){return c.getSharedPreferences("application-updates",0);}
+    private static File part(Context c){return new File(c.getCacheDir(),"upgrade.part.apk");}
+    static long checked(Context c){return prefs(c).getLong("checked",0);}
+    static boolean automatic(Context c){return prefs(c).getBoolean("auto",false);}
+    static boolean due(long now,long checked,long attempted){
+        return (now<checked||now-checked>=DAY)&&(now<attempted||now-attempted>=3600000L);
+    }
+    static void checkIfDue(Context c){
+        State before=state;
+        if(!automatic(c)||before.busy()||(before.offered()&&before.step!=Step.AVAILABLE))return;
+        long now=System.currentTimeMillis();
+        if(!due(now,checked(c),prefs(c).getLong("attempted",0)))return;
+        ConnectivityManager network=c.getSystemService(ConnectivityManager.class);
+        if(network!=null&&network.getActiveNetwork()!=null&&!network.isActiveNetworkMetered()){
+            synchronized(Updater.class){
+                if(state==before)check(c);
+            }
         }
-        return false;
     }
-    static void check(Main a){
-        new AlertDialog.Builder(a).setTitle(a.getString(R.string.update_check)).setMessage(a.getString(R.string.update_privacy))
-            .setNegativeButton(a.getString(R.string.cancel),null).setPositiveButton(a.getString(R.string.check),(d,w)->{
-                a.toast(a.getString(R.string.checking_update));
-                queue.execute(()->inspect(a));
-            }).show();
+    private static void clear(Context app){
+        part(app).delete();UpdateFile.apk(app).delete();
     }
-    private static void inspect(Main a){
+    private static int retained(Context app,AndroidRelease release){
+        File temp=part(app);
+        long bytes=temp.length();
+        if(bytes>release.size||!release.sha256.equals(prefs(app).getString("transfer",""))){
+            temp.delete();return 0;
+        }
+        return (int)bytes;
+    }
+    static synchronized void initialize(Context c){
+        if(initialized)return;
+        initialized=true;
+        Context app=c.getApplicationContext();
+        String raw=prefs(app).getString(CACHE,"");
+        if(raw.isEmpty()){
+            executor.execute(()->clear(app));return;
+        }
+        state=new State(Step.VERIFYING,null,0,null);
+        executor.execute(()->inspect(app,raw,null));
+    }
+    static synchronized void check(Context c){
+        if(state.busy())return;
+        Context app=c.getApplicationContext();
+        State previous=state;
+        state=new State(Step.CHECKING,null,0,null);
+        prefs(app).edit().putLong("attempted",System.currentTimeMillis()).apply();
+        executor.execute(()->inspect(app,null,previous));
+    }
+    private static void inspect(Context app,String saved,State previous){
         try{
-            HttpsURLConnection c=open("latest/download/update.json");
-            ByteArrayOutputStream data=new ByteArrayOutputStream();
-            try(InputStream in=c.getInputStream()){
-                byte[] b=new byte[2048];int n;
-                while((n=in.read(b))!=-1){if(data.size()+n>16384)throw new IOException();data.write(b,0,n);}
-            }finally{c.disconnect();}
-            String key;
-            try(Scanner s=new Scanner(a.getAssets().open("release-key.txt"),"UTF-8")){key=s.nextLine().trim();}
-            JSONObject m=new JSONObject(Libtailscale.verifyUpdate(data.toString("UTF-8"),key));
-            if(!"perceptleap-net".equals(m.getString("name")))throw new IOException();
-            String v=m.getString("version"),file="IsletLink-Android-"+v+"-arm64.apk";
-            if(!newer(a.getPackageManager().getPackageInfo(a.getPackageName(),0).versionName,v)||!m.getJSONObject("assets").has(file)){
-                a.runOnUiThread(()->a.toast(a.getString(R.string.up_to_date)));return;
+            String raw=saved==null?new UpdateTransfer().manifest():saved;
+            AndroidRelease release=AndroidRelease.verifyManifest(app,raw);
+            SharedPreferences.Editor edit=prefs(app).edit();
+            if(saved==null)edit.putLong("checked",System.currentTimeMillis());
+            if(!newer(version(app),release.version)){
+                clear(app);
+                edit.remove("transfer").putString(CACHE,raw).apply();
+                state=new State(Step.CURRENT,release,0,null);return;
             }
-            JSONObject asset=m.getJSONObject("assets").getJSONObject(file);
-            int size=asset.getInt("size");
-            String hash=asset.getString("sha256");
-            if(size<=0||size>150*1024*1024||!hash.matches("[0-9a-f]{64}"))throw new IOException();
-            a.runOnUiThread(()->{
-                if(a.isDestroyed()||a.isFinishing())return;
-                new AlertDialog.Builder(a).setTitle(a.getString(R.string.update_version,v)).setMessage(a.getString(R.string.update_size,(size+1048575)/1048576))
-                    .setNegativeButton(a.getString(R.string.cancel),null).setPositiveButton(a.getString(R.string.download),(d,w)->{
-                        a.toast(a.getString(R.string.downloading));
-                        queue.execute(()->download(a,v,file,size,hash));
-                    }).show();
-            });
-        }catch(Exception e){a.runOnUiThread(()->a.toast(a.getString(R.string.update_failed)));}
-    }
-    @SuppressWarnings("deprecation")
-    private static void download(Main a,String v,String file,int size,String hash){
-        File tmp=new File(a.getCacheDir(),"upgrade.part.apk");
-        try{
-            HttpsURLConnection c=open("download/v"+v+"/"+file);
-            MessageDigest digest=MessageDigest.getInstance("SHA-256");
-            int count=0;
-            try(InputStream in=c.getInputStream();OutputStream out=new FileOutputStream(tmp)){
-                byte[] buf=new byte[65536];int n;
-                while((n=in.read(buf))!=-1){
-                    count+=n;if(count>size)throw new IOException();
-                    out.write(buf,0,n);digest.update(buf,0,n);
-                }
-            }finally{c.disconnect();}
-            StringBuilder got=new StringBuilder();
-            for(byte b:digest.digest())got.append(String.format(Locale.US,"%02x",b&255));
-            if(count!=size||!hash.equals(got.toString()))throw new IOException();
-            PackageManager pm=a.getPackageManager();
-            PackageInfo pack=pm.getPackageArchiveInfo(tmp.getPath(),PackageManager.GET_SIGNATURES);
-            PackageInfo self=pm.getPackageInfo(a.getPackageName(),PackageManager.GET_SIGNATURES);
-            if(pack==null||!self.packageName.equals(pack.packageName)||pack.versionCode<=self.versionCode||
-                !v.equals(pack.versionName)||self.signatures==null||self.signatures.length!=1||
-                !Arrays.equals(pack.signatures,self.signatures)||!tmp.renameTo(UpdateFile.apk(a)))throw new IOException();
-            a.runOnUiThread(()->install(a));
-        }catch(Exception e){a.runOnUiThread(()->a.toast(a.getString(R.string.download_failed)));}
-        finally{tmp.delete();}
-    }
-    static void install(Main a){
-        if(a.isDestroyed()||a.isFinishing())return;
-        try{
-            if(!a.getPackageManager().canRequestPackageInstalls()){
-                a.startActivityForResult(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+a.getPackageName())),12);return;
+            int bytes=retained(app,release);
+            File verified=UpdateFile.apk(app);
+            boolean ready=false;
+            if(verified.exists()){
+                try{release.verifyPackage(app,verified);ready=true;}
+                catch(Failure invalid){verified.delete();}
             }
-            a.startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(UpdateFile.URI,"application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
-        }catch(Exception e){a.toast(a.getString(R.string.install_denied));}
+            edit.putString(CACHE,raw).putString("transfer",release.sha256).apply();
+            state=new State(ready?Step.READY:bytes>0?Step.PAUSED:Step.AVAILABLE,release,ready?release.size:bytes,null);
+        }catch(Exception e){
+            if(saved!=null){prefs(app).edit().remove(CACHE).remove("transfer").apply();clear(app);}
+            Issue failure=issue(e);
+            if(previous!=null&&previous.offered()&&
+                    (failure==Issue.NETWORK||failure==Issue.TIMEOUT||failure==Issue.RATE)){
+                // A failed refresh does not discard a verified offer or a resumable download.
+                state=new State(previous.step,previous.release,previous.bytes,failure);
+            }else state=new State(Step.ERROR,null,0,failure);
+        }
+    }
+    static synchronized void download(Context c){
+        if(state.busy()||!state.offered()||state.step==Step.READY)return;
+        Context app=c.getApplicationContext();
+        AndroidRelease release=state.release;
+        UpdateTransfer transfer=new UpdateTransfer();
+        current=transfer;
+        state=new State(Step.DOWNLOADING,release,state.bytes,null);
+        executor.execute(()->{
+            File temp=part(app);
+            try{
+                transfer.download(release.asset(),temp,release.size,
+                        count->state=new State(Step.DOWNLOADING,release,count,null));
+                if(transfer.paused())throw new InterruptedIOException();
+                state=new State(Step.VERIFYING,release,release.size,null);
+                release.verifyPackage(app,temp);
+                if(!temp.renameTo(UpdateFile.apk(app)))throw new Failure(Issue.STORAGE);
+                state=new State(Step.READY,release,release.size,null);
+            }catch(Exception e){
+                Issue problem=issue(e);
+                if(problem==Issue.DIGEST||problem==Issue.PACKAGE||problem==Issue.SOURCE||problem==Issue.TRUST)temp.delete();
+                int bytes=retained(app,release);
+                state=transfer.paused()?new State(Step.PAUSED,release,bytes,null):new State(Step.ERROR,release,bytes,problem);
+            }finally{if(current==transfer)current=null;}
+        });
+    }
+    static void pause(){
+        UpdateTransfer transfer=current;
+        if(transfer!=null&&state.step==Step.DOWNLOADING)transfer.pause();
+    }
+    /** Recheck the signed manifest, installed signer and cached file after the settings round trip. */
+    static synchronized void prepareInstall(Context context,Runnable onReady){
+        if(state.step!=Step.READY||state.release==null)return;
+        Context app=context.getApplicationContext();
+        final AndroidRelease expected=state.release;
+        state=new State(Step.VERIFYING,expected,expected.size,null);
+        executor.execute(()->{
+            File file=UpdateFile.apk(app);
+            try{
+                AndroidRelease release=AndroidRelease.verifyManifest(app,prefs(app).getString(CACHE,""));
+                if(!release.sha256.equals(expected.sha256)||!release.version.equals(expected.version))throw new Failure(Issue.TRUST);
+                release.verifyPackage(app,file);
+                State ready=new State(Step.READY,release,release.size,null);
+                state=ready;
+                new Handler(Looper.getMainLooper()).post(()->{if(state==ready)onReady.run();});
+            }catch(Exception e){
+                file.delete();
+                state=new State(Step.ERROR,expected,0,issue(e));
+            }
+        });
     }
 }

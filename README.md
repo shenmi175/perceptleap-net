@@ -23,20 +23,22 @@
 
 ## 下载与平台
 
-**[屿连 v0.36.0](https://github.com/shenmi175/perceptleap-net/releases/tag/v0.36.0)** · **[Docker Agent 0.8.0](https://github.com/shenmi175/perceptleap-net/releases/tag/agent-v0.8.0)** · [历史版本](https://github.com/shenmi175/perceptleap-net/releases)
+**[屿连 v0.37.0](https://github.com/shenmi175/perceptleap-net/releases/tag/v0.37.0)** · **[Docker Agent 0.8.0](https://github.com/shenmi175/perceptleap-net/releases/tag/agent-v0.8.0)** · [历史版本](https://github.com/shenmi175/perceptleap-net/releases)
 
-新版本支持[简体中文和英文](docs/localization.md)，增加[终端访问策略、设备挂失、安全记录、自动恢复和私网服务目录](docs/infrastructure-035.md)。已有站点请先备份并更新[设备服务](server/devices/README.md)，再原地升级客户端。正常入网的电脑无需重新配对。首次安装无需单独提供 `site.json`。
+本版重构了 [Android 客户端](mobile/android/README.md)。手机底部可切换「网络、设备、服务、设置」。从 v0.36.0 升级，请用右上角「设置 → 检查更新」，或下载同签名 APK 直接覆盖。无需卸载，也无需重设站点。新版入口在「设置 → 软件更新」。
+
+各端提供[简体中文和英文](docs/localization.md)。已部署 v0.36.0 的站点升级手机无需改服务器。更早的站点如需[访问策略、设备挂失和私网服务目录](docs/infrastructure-035.md)，请先备份并更新[设备服务](server/devices/README.md)。首次安装无需单独提供 `site.json`。
 
 | 平台 | 文件 | 适用场景 |
 | --- | --- | --- |
-| Ubuntu 24.04 amd64 | [`perceptleap-net_amd64.deb`](https://github.com/shenmi175/perceptleap-net/releases/download/v0.36.0/perceptleap-net_amd64.deb) | [桌面、主设备与网络管理](docs/getting-started.md) |
-| Windows x64 | [`PerceptLeap-Net-Setup-x64.exe`](https://github.com/shenmi175/perceptleap-net/releases/download/v0.36.0/PerceptLeap-Net-Setup-x64.exe) | [桌面、主设备与网络管理](docs/getting-started.md) |
-| Android 8+ ARM64 | [`IsletLink-Android-0.36.0-arm64.apk`](https://github.com/shenmi175/perceptleap-net/releases/download/v0.36.0/IsletLink-Android-0.36.0-arm64.apk) | [手机主动访问私网服务](mobile/android/README.md) |
-| Linux amd64 + systemd | [`isletlink-native-linux-amd64.tar.gz`](https://github.com/shenmi175/perceptleap-net/releases/download/v0.36.0/isletlink-native-linux-amd64.tar.gz) | [让宿主机拥有私网网卡](native/README.md) |
+| Ubuntu 24.04 amd64 | [`perceptleap-net_amd64.deb`](https://github.com/shenmi175/perceptleap-net/releases/download/v0.37.0/perceptleap-net_amd64.deb) | [桌面、主设备与网络管理](docs/getting-started.md) |
+| Windows x64 | [`PerceptLeap-Net-Setup-x64.exe`](https://github.com/shenmi175/perceptleap-net/releases/download/v0.37.0/PerceptLeap-Net-Setup-x64.exe) | [桌面、主设备与网络管理](docs/getting-started.md) |
+| Android 8+ ARM64 | [`IsletLink-Android-0.37.0-arm64.apk`](https://github.com/shenmi175/perceptleap-net/releases/download/v0.37.0/IsletLink-Android-0.37.0-arm64.apk) | [手机主动访问私网服务](mobile/android/README.md) |
+| Linux amd64 + systemd | [`isletlink-native-linux-amd64.tar.gz`](https://github.com/shenmi175/perceptleap-net/releases/download/v0.37.0/isletlink-native-linux-amd64.tar.gz) | [让宿主机拥有私网网卡](native/README.md) |
 | Linux amd64 + Docker Compose v2 | [Docker Agent 安装脚本与离线包](https://github.com/shenmi175/perceptleap-net/releases/tag/agent-v0.8.0) | [只共享指定的 TCP 服务](docker/agent/SERVER.md) |
-| NAS 上的 HTTP 应用 | [`IsletLink-NAS-HTTPS.tar.gz`](https://github.com/shenmi175/perceptleap-net/releases/download/v0.36.0/IsletLink-NAS-HTTPS.tar.gz) | [通过 Docker Agent 和 HTTPS 网关接入](docker/nas/README.md) |
+| NAS 上的 HTTP 应用 | [`IsletLink-NAS-HTTPS.tar.gz`](https://github.com/shenmi175/perceptleap-net/releases/download/v0.37.0/IsletLink-NAS-HTTPS.tar.gz) | [通过 Docker Agent 和 HTTPS 网关接入](docker/nas/README.md) |
 
-安装前请核对对应清单。下载[屿连 SHA256SUMS](https://github.com/shenmi175/perceptleap-net/releases/download/v0.36.0/SHA256SUMS) 或 [Docker Agent SHA256SUMS](https://github.com/shenmi175/perceptleap-net/releases/download/agent-v0.8.0/SHA256SUMS)。Windows 安装程序没有 Authenticode 发布者签名。
+安装前请核对对应清单。下载[屿连 SHA256SUMS](https://github.com/shenmi175/perceptleap-net/releases/download/v0.37.0/SHA256SUMS) 或 [Docker Agent SHA256SUMS](https://github.com/shenmi175/perceptleap-net/releases/download/agent-v0.8.0/SHA256SUMS)。Windows 安装程序没有 Authenticode 发布者签名。
 
 当前未提供 iOS、iPadOS 或 macOS 自有安装包。Linux 桌面和原生 Agent 请选择其一。旧包名和目录沿用 PerceptLeap Net，方便原地升级。
 

@@ -1,92 +1,131 @@
 package link.islet.app;
 
-import android.app.AlertDialog;
-import android.content.*;
-import android.net.Uri;
+import android.os.SystemClock;
+import android.view.*;
 import android.widget.*;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.*;
 import org.json.*;
 
-/** An on-demand, memory-only view. Recheck authorization even for copying. */
+/** Authorization is refreshed before every action. A paused screen cannot launch a browser. */
 final class ServiceList {
     private static final ExecutorService worker=Executors.newSingleThreadExecutor();
-    private final Main app;
-    private final Tunnel tunnel;
-    private final LinearLayout rows;
-    private final TextView note;
-    private final AlertDialog dialog;
-    private boolean busy;
-
-    ServiceList(Main main,Tunnel current){
-        app=main;tunnel=current;
-        ScrollView scroll=new ScrollView(app);
-        rows=app.stack(false);
-        rows.setPadding(app.dp(22),0,app.dp(22),app.dp(16));
-        scroll.addView(rows);
-        note=app.text(app.getString(R.string.loading_access),14,app.muted,false);
-        dialog=new AlertDialog.Builder(app).setTitle(app.getString(R.string.services)).setView(scroll)
-            .setPositiveButton(app.getString(R.string.close),null).setNeutralButton(app.getString(R.string.refresh),null).show();
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->load(null,false));
+    private final Main a;
+    private Tunnel owner;
+    private TextView note;
+    private LinearLayout rows;
+    private int generation;
+    private boolean busy,loaded;
+    private long refreshAfter;
+    private String lastMode="";
+    ServiceList(Main main){a=main;}
+    static boolean available(Tunnel t){
+        JSONObject self=Tunnel.state.optJSONObject("Self");
+        return t!=null&&t==Tunnel.active&&NetworkView.live()&&t.engine!=null&&self!=null&&
+                self.optBoolean("Online")&&t.engine.store.contains("directory-reader");
+    }
+    void resume(){lastMode="";}
+    void leave(){
+        generation++;busy=false;loaded=false;lastMode="";owner=null;refreshAfter=0;
+        if(rows!=null)rows.removeAllViews();
+        rows=null;note=null;
+    }
+    void show(boolean replace){
+        Tunnel t=Tunnel.active;
+        String mode=!NetworkView.live()?"offline":!available(t)?"missing":t.uid;
+        if(!replace&&lastMode.equals(mode)){
+            if(!busy&&rows!=null&&SystemClock.elapsedRealtime()>=refreshAfter)load(null,false);
+            return;
+        }
+        leave();lastMode=mode;a.page.removeAllViews();
+        if(!NetworkView.live()){a.offline();return;}
+        if(!available(t)){
+            boolean reading=t!=null&&t.engine!=null&&t.engine.store.contains("directory-reader");
+            a.empty(R.drawable.ic_apps,reading?R.string.directory_failed:R.string.catalog_limited,
+                    reading?R.string.network_changed:R.string.no_directory_key);
+            a.put(a.page,a.button(a.tr(R.string.devices),false,v->a.go(Main.Page.DEVICES)),12);
+            return;
+        }
+        owner=t;
+        build();
         load(null,false);
     }
-    private boolean current(){
-        return tunnel==Tunnel.active&&tunnel.tun&&!tunnel.ending&&Tunnel.foreground&&!app.isFinishing()&&!app.isDestroyed()&&dialog.isShowing();
+    private void build(){
+        note=a.note(a.page,a.tr(R.string.loading_access),6);
+        note.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        rows=a.stack(false);a.put(a.page,rows,2);
     }
+    void refresh(){if(!busy)show(true);}
     private void load(JSONObject choice,boolean open){
-        if(busy||!current())return;
-        busy=true;
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
-        if(choice==null){rows.removeAllViews();app.put(rows,note,12);}
-        note.setText(choice==null?app.getString(R.string.loading_access):app.getString(R.string.verifying_service));
+        Tunnel t=owner;
+        if(busy||!available(t)||!a.shown||a.current!=Main.Page.SERVICES)return;
+        int token=++generation;busy=true;
+        if(choice==null&&!loaded)note.setText(R.string.loading_access);
+        if(choice!=null)note.setText(R.string.verifying_service);
         worker.execute(()->{
-            JSONArray entries=null;
-            try{if(tunnel==Tunnel.active&&tunnel.tun&&!tunnel.ending)entries=Join.directory(tunnel);}
-            catch(Exception ignored){}
-            final JSONArray result=entries;
-            app.runOnUiThread(()->{
+            JSONArray items=null;
+            try{if(available(t))items=Join.directory(t);}catch(Exception ignored){}
+            final JSONArray entries=items;
+            a.runOnUiThread(()->{
+                if(token!=generation||a.isFinishing()||a.isDestroyed()||!a.shown||a.current!=Main.Page.SERVICES)return;
                 busy=false;
-                if(!current()){dialog.dismiss();return;}
-                dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(true);
-                rows.removeAllViews();
-                app.put(rows,note,10);
-                if(result==null){note.setText(app.getString(R.string.directory_failed));return;}
-                note.setText(result.length()==0?app.getString(R.string.no_services):app.getString(R.string.allowed_services));
-                JSONObject fresh=null;
-                for(int i=0;i<result.length();i++){
-                    JSONObject v=result.optJSONObject(i);
-                    if(v==null)continue;
-                    entry(v);
-                    if(choice!=null&&v.optString("ID").equals(choice.optString("ID"))&&
-                       v.optString("To").equals(choice.optString("To"))&&
-                       v.optString("Proto").equals(choice.optString("Proto"))&&
-                       v.optString("Address").equals(choice.optString("Address")))fresh=v;
-                }
+                if(!available(t)){show(true);return;}
+                refreshAfter=SystemClock.elapsedRealtime()+60000;
+                JSONObject fresh=present(entries,choice);
                 if(choice==null)return;
-                if(fresh==null){note.setText(app.getString(R.string.service_changed));return;}
+                if(fresh==null){note.setText(R.string.service_changed);return;}
                 String address=fresh.optString("Address");
-                if(!open){app.copy(address,app.getString(R.string.service_address));return;}
-                if(!fresh.optBoolean("Online")||!"https".equals(fresh.optString("Proto"))||!address.startsWith("https://")){
-                    note.setText(app.getString(R.string.cannot_open));return;
-                }
-                try{
-                    // The system browser validates the certificate using its own trust store.
-                    app.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE));
-                }catch(ActivityNotFoundException e){app.toast(app.getString(R.string.no_browser));}
+                if(!open){a.copy(address,a.tr(R.string.service_address));return;}
+                if(!canOpen(fresh)){note.setText(R.string.cannot_open);return;}
+                a.browse(address);
             });
         });
     }
-    private void entry(JSONObject v){
-        boolean online=v.optBoolean("Online");
-        String proto=v.optString("Proto");
-        app.put(rows,app.text(online?v.optString("Label"):app.getString(R.string.service_offline,v.optString("Label")),17,app.ink,true),20);
-        app.put(rows,app.text(proto.toUpperCase(java.util.Locale.US)+"  ·  "+v.optString("Address"),13,app.muted,false),5);
-        LinearLayout actions=app.stack(true);
-        if(online&&proto.equals("https")){
-            app.flex(actions,app.button(app.getString(R.string.open),true,x->load(v,true)));
-            actions.addView(new android.view.View(app),app.dp(10),1);
+    /** Render only the entries returned by the engine's filtered service projection. */
+    JSONObject present(JSONArray entries,JSONObject choice){
+        if(rows==null)build();
+        loaded=entries!=null;
+        rows.removeAllViews();
+        if(entries==null){
+            note.setText(R.string.directory_failed);
+            a.put(rows,a.button(a.tr(R.string.retry),false,v->refresh()),16);return null;
         }
-        app.flex(actions,app.button(app.getString(R.string.copy_address),false,x->load(v,false)));
-        app.put(rows,actions,10);
+        note.setText(entries.length()==0?R.string.no_services:R.string.allowed_services);
+        if(!Tunnel.dns(a))note.setText(note.getText()+"\n"+a.tr(R.string.dns_services_off));
+        JSONObject fresh=null;
+        for(int i=0;i<entries.length();i++){
+            JSONObject entry=entries.optJSONObject(i);
+            if(entry==null)continue;
+            item(entry);
+            if(choice!=null&&sameTarget(choice,entry))fresh=entry;
+        }
+        return fresh;
+    }
+    static boolean sameTarget(JSONObject a,JSONObject b){
+        for(String k:new String[]{"ID","To","Proto","Address"})
+            if(a.optString(k).isEmpty()||!a.optString(k).equals(b.optString(k)))return false;
+        return true;
+    }
+    private boolean canOpen(JSONObject entry){
+        return Tunnel.dns(a)&&entry.optBoolean("Online")&&"https".equals(entry.optString("Proto"))&&
+                entry.optString("Address").startsWith("https://");
+    }
+    private void item(JSONObject entry){
+        boolean online=entry.optBoolean("Online");
+        LinearLayout c=a.card(rows,12,16),line=a.stack(true);
+        line.addView(a.glyph(R.drawable.ic_apps,online?a.accent:a.muted),a.dp(22),a.dp(22));a.gap(line,8);
+        a.flex(line,a.text(entry.optString("Label"),17,a.ink,true));
+        a.gap(line,6);
+        line.addView(a.text(a.tr(online?R.string.online:R.string.offline),13,online?a.accent:a.muted,false));
+        a.put(c,line,0);
+        NetworkView.Node host=a.network.find(entry.optString("To"));
+        String protocol=entry.optString("Proto").toUpperCase(java.util.Locale.ROOT);
+        a.note(c,host==null?protocol:protocol+" · "+host.title(),8);
+        a.put(c,a.text(entry.optString("Address"),14,a.ink,false),6);
+        LinearLayout actions=a.stack(true);
+        if(canOpen(entry)){
+            a.flex(actions,a.button(a.tr(R.string.open),true,v->load(entry,true)));a.gap(actions,10);
+        }
+        a.flex(actions,a.button(a.tr(R.string.copy_address),false,v->load(entry,false)));
+        a.put(c,actions,14);
     }
 }

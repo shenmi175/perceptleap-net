@@ -70,5 +70,5 @@ bash docker/agent/package.sh
 
 - 桌面自动检查开启后会定期联系 GitHub。直接访问失败时可能通过配置的代理重试。GitHub 能看到请求来源和发布文件名。检查更新、下载安装包和组网是独立操作。
 - 自维护分支需要核对桌面和 Go 服务使用的发布源与更新公钥。检查 `desktop/updates.js` 和 `agent/`，保持 `desktop/update-public.pem` 与 `agent/update-public.pem` 相同。不要把更新私钥放进仓库。
-- 维护者需将两端桌面包和同版本 Android APK 放在一起。运行 `bash packaging/trial.sh collect` 验证并归集，再用 `node packaging/sign-release.cjs /path/to/signing.key dist/0.36.0` 生成并验证三端签名清单，按实际版本替换目录。正式附件包括三个客户端安装包、`update.json` 和 `SHA256SUMS`。原生 Agent 和独立的 NAS 网关压缩包随主版本发布，各自附带 SHA-256 文件，并列入正式版 SHA256SUMS。原生 Agent 的自动更新使用独立的站点签名，Docker 单独发布。应用内签名校验与操作系统的发布者签名是不同机制。
+- 维护者需将两端桌面包和同版本 Android APK 放在一起。运行 `bash packaging/trial.sh collect` 验证并归集，再用 `node packaging/sign-release.cjs /path/to/signing.key dist/0.37.0` 生成并验证三端签名清单，按实际版本替换目录。正式附件包括三个客户端安装包、`update.json` 和 `SHA256SUMS`。原生 Agent 和独立的 NAS 网关压缩包随主版本发布，各自附带 SHA-256 文件，并列入正式版 SHA256SUMS。原生 Agent 的自动更新使用独立的站点签名，Docker 单独发布。应用内签名校验与操作系统的发布者签名是不同机制。
 - 构建会清理本次临时解压目录。保留依赖缓存可以加快下次打包。不要将整个工作目录交给用户。

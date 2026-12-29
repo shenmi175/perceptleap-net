@@ -6,7 +6,7 @@
 
 ## 安装
 
-[获取 Linux 原生包与校验文件](https://github.com/shenmi175/perceptleap-net/releases/tag/v0.36.0) · [配置服务器管理员](../docs/servers.md#授予服务器管理权限) · [启用测速和 MTU 响应](../docs/net-01-07.md#启用原生响应端)
+[获取 Linux 原生包与校验文件](https://github.com/shenmi175/perceptleap-net/releases/tag/v0.37.0) · [配置服务器管理员](../docs/servers.md#授予服务器管理权限) · [启用测速和 MTU 响应](../docs/net-01-07.md#启用原生响应端)
 
 在构建机运行 `./native/build.sh`，将 dist 下的 tar.gz 和 .sha256 通过可信通道传到服务器。校验和用于检查传输，请独立核对可信构建机的摘要。桌面及设备服务需要支持原生 Agent。主设备账号需具备服务器管理权限。
 

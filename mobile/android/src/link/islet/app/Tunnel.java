@@ -42,6 +42,30 @@ public final class Tunnel extends android.net.VpnService implements IPNService {
         });
     }
     static SharedPreferences prefs(Context c){return c.getSharedPreferences("islet",0);}
+    static boolean dns(Context c){return prefs(c).getBoolean("dns",true);}
+    static volatile boolean dnsBusy;
+    static void setDns(Context context,boolean enabled,java.util.function.Consumer<Boolean> complete){
+        Context app=context.getApplicationContext();
+        if(dnsBusy){complete.accept(false);return;}
+        final Tunnel original=active;
+        dnsBusy=true;
+        worker.execute(()->{
+            boolean changed=false;
+            try{
+                if(active!=original)throw new IOException("changed");
+                if(original!=null){
+                    if(original.engine==null||!original.tun||original.ending)throw new IOException("offline");
+                    original.engine.setDns(enabled);
+                }
+                prefs(app).edit().putBoolean("dns",enabled).apply();
+                changed=true;
+            }catch(Exception ignored){}
+            final boolean ok=changed;
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(()->{
+                dnsBusy=false;complete.accept(ok);
+            });
+        });
+    }
     static String host(Context c){return prefs(c).getString("host","");}
     final String uid=UUID.randomUUID().toString();
     volatile boolean ending,tun;
@@ -159,9 +183,9 @@ public final class Tunnel extends android.net.VpnService implements IPNService {
                     deadline=join.pairing()?join.expires:System.currentTimeMillis()+300000;
                     if(!ending){
                         if(!prefs(this).edit().putBoolean("recover",true).commit())throw new IOException("disk");
-                        engine.login();
+                        engine.login(dns(this));
                     }
-                }else engine.running(true);
+                }else engine.running(true,dns(this));
                 if(ending)return;
                 Libtailscale.requestVPN(this);
                 attached=true;
@@ -307,7 +331,7 @@ public final class Tunnel extends android.net.VpnService implements IPNService {
         if(tick!=null)tick.cancel(false);
         worker.execute(()->{
             if(engine!=null&&(!retain||approved))try{engine.encryptToPref("pending-pair","");}catch(Exception ignored){}
-            if(engine!=null)try{engine.running(false);}catch(Exception ignored){}
+            if(engine!=null)try{engine.running(false,dns(this));}catch(Exception ignored){}
             if(attached)Libtailscale.serviceDisconnect(this);
             Join cancelled=join;
             if(active==this){state=new JSONObject();status=R.string.disconnected;error=reason;browser=match="";active=null;}

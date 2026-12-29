@@ -18,7 +18,9 @@ Source support, downloadable releases and tested deployments differ. Check relea
 - [Copyable Chinese deployment prompts](https://github.com/shenmi175/perceptleap-net/blob/main/docs/ai-deploy.md): new site, client, workload host, audit and evaluation.
 - [Build from source](https://github.com/shenmi175/perceptleap-net/blob/main/docs/build.md): artifacts, prerequisites and update signing.
 
-For [v0.36.0](https://github.com/shenmi175/perceptleap-net/releases/tag/v0.36.0) and [Docker Agent 0.8.0](https://github.com/shenmi175/perceptleap-net/releases/tag/agent-v0.8.0), see [Language selection and localization](docs/localization.md) for desktop, Android and command-line preferences. Translate only display text. Preserve machine values, identifiers and user-provided device names.
+See the [Android guide](mobile/android/README.md) for joining, device details, the service directory and updates. The Android app can check GitHub without joining a network. Automatic checks are opt-in. Use the same package name and signing certificate for an in-place upgrade. Do not uninstall or clear data to update.
+
+For [v0.37.0](https://github.com/shenmi175/perceptleap-net/releases/tag/v0.37.0) and [Docker Agent 0.8.0](https://github.com/shenmi175/perceptleap-net/releases/tag/agent-v0.8.0), see [Language selection and localization](docs/localization.md) for desktop, Android and command-line preferences. Translate only display text. Preserve machine values, identifiers and user-provided device names.
 
 For endpoint controls and application access, read [Access, loss and application onboarding](docs/infrastructure-035.md) and [Private NAS gateway](docker/nas/README.md) locally. The directory is filtered by access rules. Adding an entry does not open a port. Existing networks retain their policy until an administrator changes it. Upgrade the device service before using the new management features.
 

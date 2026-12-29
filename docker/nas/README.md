@@ -12,7 +12,7 @@
 ## 开始前
 
 - 使用 Linux amd64，准备 Docker Engine、Compose v2（支持 `up --wait`）、Python 3.10+ 和可管理 Docker 的终端。适用于具备这些条件的 NAS。已在等效隔离容器网络验证，具体固件仍需实机测试。
-- 主设备已经入网并获服务器管理权限。准备一份与设备服务匹配的通用 Docker Agent 安装脚本、压缩包和校验清单。从 [Docker Agent 0.8.0](https://github.com/shenmi175/perceptleap-net/releases/tag/agent-v0.8.0) 获取这三个文件。网关模板和对应摘要请从 [v0.36.0](https://github.com/shenmi175/perceptleap-net/releases/tag/v0.36.0) 下载。只在服务器本机输入组网码。
+- 主设备已经入网并获服务器管理权限。准备一份与设备服务匹配的通用 Docker Agent 安装脚本、压缩包和校验清单。从 [Docker Agent 0.8.0](https://github.com/shenmi175/perceptleap-net/releases/tag/agent-v0.8.0) 获取这三个文件。网关模板和对应摘要请从 [v0.37.0](https://github.com/shenmi175/perceptleap-net/releases/tag/v0.37.0) 下载。只在服务器本机输入组网码。
 - 选用独立目录，限制管理权限，不要把它放在 SMB 共享、同步或相册索引目录。先备份应用和数据库。下例用全新节点名 `nas` 和新网络 `islet-edge`，避免覆盖已有 Agent。
 - 网关镜像在 [compose.yaml](compose.yaml) 中固定为 Caddy 2.11.9 的摘要。首次启动会从镜像仓库下载。离线环境需预先在目标机准备对应的镜像并核对摘要。网关证书由[本地 CA 签发](https://caddyserver.com/docs/caddyfile/directives/tls)，无需公网域名解析、开放 80/443 或配置 DNS 提供商密钥。
 

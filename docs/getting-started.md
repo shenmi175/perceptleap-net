@@ -4,7 +4,7 @@
 
 **已有组网码**的用户完成安装后直接看[加入已有网络](#加入已有网络)。**自己管理站点**的用户先完成[云端部署](../server/README.md)，再[初始化首台电脑](#初始化首台电脑)。
 
-[v0.36.0](https://github.com/shenmi175/perceptleap-net/releases/tag/v0.36.0) 支持简体中文与英文。电脑可在首次接入时选择语言，之后在「设置 → 常规 → 语言」切换。Android 打开「设置 → 语言」。详见[语言设置](localization.md)。
+[v0.37.0](https://github.com/shenmi175/perceptleap-net/releases/tag/v0.37.0) 支持简体中文与英文。电脑可在首次接入时选择语言，之后在「设置 → 常规 → 语言」切换。Android 打开「设置 → 语言」。详见[语言设置](localization.md)。
 
 ## 安装客户端
 
@@ -83,6 +83,6 @@ Get-FileHash .\PerceptLeap-Net-Setup-x64.exe -Algorithm SHA256
 
 - Ubuntu 用上方安装命令覆盖升级。普通卸载 `sudo apt remove perceptleap-net` 保留本机身份和站点，彻底清除用 `sudo apt purge perceptleap-net`。清除后再安装需重新入网。
 - Windows 在兼容的旧版安装目录选择原地更新。卸载时根据是否重装选择保留或清除身份。旧版兼容范围见[安装器逻辑](../packaging/windows/reinstall.nsh)。
-- Android 覆盖安装需同包名、同签名及更高版本号。
+- Android 打开「设置 → 软件更新 → 检查更新」。v0.36.0 使用右上角「设置 → 检查更新」。无内置入口时用同包名、同签名、更高版本号的 APK 覆盖安装。[保留身份与失败排查](../mobile/android/README.md#在线更新)
 
 卸载不会自动移除服务器上的设备记录。转让设备前先转移主设备资格、撤销会话、移除原节点，再清除本机身份。重装后出现同名节点时，根据节点 ID、IP 和注册时间核对后处理。
